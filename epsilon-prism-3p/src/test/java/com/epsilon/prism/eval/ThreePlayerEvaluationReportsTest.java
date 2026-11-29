@@ -4,8 +4,8 @@ import static com.epsilon.prism.eval.ThreePlayerFrozenLadderTest.concat;
 import static com.epsilon.prism.eval.ThreePlayerFrozenLadderTest.table;
 
 import com.epsilon.agent.app.Exit;
-import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
+import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.DuelResult;
 import com.epsilon.agent.eval.DuelSizing;
 import com.epsilon.agent.eval.Sequential;

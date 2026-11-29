@@ -12,10 +12,8 @@ import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
 import com.epsilon.agent.play.TableSettings;
-import com.epsilon.agent.runtime.EventCacheSettings;
 import com.epsilon.agent.runtime.InferenceSettings;
 import com.epsilon.agent.runtime.Kernels;
-import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.runtime.Precision;
 import com.epsilon.agent.runtime.RuntimeSettings;
 import com.epsilon.agent.settings.Fixtures.Cohort;
@@ -149,33 +147,6 @@ public class BindingTest {
     assertEquals(settings.change("evaluation.tables.x1n3.stop.evenMargin"), Change.SCHEDULE);
     assertEquals(settings.change("riichi.token"), Change.MACHINE);
     assertNull(settings.change("fit"));
-  }
-
-  @Test
-  public void eventCacheSettingsReachTheInferenceRuntime() {
-    EventCacheSettings defaults = bind(minimal()).value().inference().eventCache();
-    assertEquals(defaults, new EventCacheSettings(EventCacheSettings.Mode.CAUSAL, 0, 1.0 / 16));
-    Settings<Root> bound =
-        bind(
-            minimal(),
-            set(
-                "inference.eventCache.mode=OFF",
-                "inference.eventCache.eventsPerLane=113",
-                "inference.eventCache.reserveFraction=0.25"));
-    var inference = bound.value().inference();
-    try (var runtime = new NetworkRuntime(inference)) {
-      assertEquals(
-          runtime.eventCache(), new EventCacheSettings(EventCacheSettings.Mode.OFF, 113, 0.25));
-    }
-    for (String key : List.of("mode", "eventsPerLane", "reserveFraction")) {
-      assertEquals(bound.change("inference.eventCache." + key), Change.MACHINE);
-    }
-    for (String invalid :
-        List.of("eventsPerLane=-1", "reserveFraction=-0.01", "reserveFraction=1.01", "mode=ON")) {
-      assertTrue(
-          problems(List.of(minimal(), set("inference.eventCache." + invalid))).stream()
-              .anyMatch(message -> message.contains("inference.eventCache." + invalid)));
-    }
   }
 
   @Test

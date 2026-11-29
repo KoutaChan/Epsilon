@@ -270,18 +270,19 @@ public class PrismSettingsTest {
     Assert.assertEquals(TestSettings.of().network().shape(), PrismShape.standard(2));
     Assert.assertEquals(
         TestSettings.of("network.depth=3").network().shape(), PrismShape.standard(3));
-    Assert.assertEquals(TestSettings.of("network.shape=V3").network().shape(), ShapeArm.V3.shape());
-    Assert.assertEquals(
-        TestSettings.of(
-                "network.shape=V4_CORE",
-                "network.hidden=512",
-                "network.layer0Ffn=640",
-                "network.depth=3",
-                "network.eventAttention=BIDIRECTIONAL")
-            .network()
-            .shape(),
-        new PrismShape.V4(512, 640, 3, PrismShape.EventAttention.BIDIRECTIONAL));
+    for (ShapeArm arm : ShapeArm.values()) {
+      PrismShape expected = arm.shape();
+      Assert.assertEquals(
+          TestSettings.of("network.shape=" + arm.name()).network().shape(), expected, arm.name());
+      if (arm.selectableDepth()) {
+        Assert.assertEquals(
+            TestSettings.of("network.shape=" + arm, "network.depth=3").network().shape(),
+            arm.shape(3));
+      }
+    }
     rejects("network.depth", "does not apply", "network.shape=V3_ONE_STAGE", "network.depth=3");
+    rejects("network.depth", "does not apply", "network.shape=V4", "network.depth=2");
+    rejects("network.shape", "one of", "network.shape=v3");
   }
 
   /**

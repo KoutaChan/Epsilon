@@ -279,7 +279,7 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
             kind,
             group,
             false,
-            policy.admission(observation, run.game().wall()),
+            policy.admission(observation),
             records,
             record,
             observation);

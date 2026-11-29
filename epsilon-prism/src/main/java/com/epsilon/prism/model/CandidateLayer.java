@@ -33,6 +33,12 @@ final class CandidateLayer extends Module {
   /** 遷移のフィールドの埋め込みの次元。 */
   static final int DIMENSION = 8;
 
+  /** 遷移の埋め込みの表のパラメーターの名前。 */
+  static final String TABLE = "table";
+
+  /** 遷移の Linear の重みのパラメーターの名前。 */
+  static final String PROJECTION = "project";
+
   /** Attention のキーとバリューの補正表と、各遷移のキーから表を引くための行番号。 */
   record Offsets(NDArray table, NDArray ids) {}
 
@@ -106,8 +112,8 @@ final class CandidateLayer extends Module {
     epsilon = shape.epsilon();
     int scalars = format.width(Tensor.TRANSITION_SCALAR) + format.width(Tensor.DISCARD_EXACT);
     int inputs = pack.inputWidth(DIMENSION, scalars);
-    table = table("table", pack.tableRows(), DIMENSION);
-    project = weight("project", new Shape(hidden, inputs));
+    table = table(TABLE, pack.tableRows(), DIMENSION);
+    project = weight(PROJECTION, new Shape(hidden, inputs));
     projectBias = bias("projectBias", hidden);
     tileEntry = weight("tileEntry", new Shape(hidden, hidden));
     queryNorm = gain("queryNorm", hidden);

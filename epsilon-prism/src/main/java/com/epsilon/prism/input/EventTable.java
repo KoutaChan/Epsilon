@@ -81,13 +81,6 @@ public final class EventTable {
   private final int[] lastDiscard;
   private final int[] riichiDeclaration;
 
-  /**
-   * 記録 {@code mark}（{@link #load(Observation, TileCounts, SeatFacts, int)}）より前の、席ごとの最後の打牌と立直の宣言牌（記録の
-   * イベントの番号。無ければ −1）。
-   */
-  private final int[] lastDiscardBefore;
-
-  private final int[] riichiBefore;
   private final int[] meldCount;
   private final Meld[] melds;
   private final int[] meldEvent;
@@ -120,8 +113,6 @@ public final class EventTable {
     discards = new int[seats];
     lastDiscard = new int[seats];
     riichiDeclaration = new int[seats];
-    lastDiscardBefore = new int[seats];
-    riichiBefore = new int[seats];
     meldCount = new int[seats];
     melds = new Meld[seats * Variant.MAX_MELDS];
     meldEvent = new int[seats * Variant.MAX_MELDS];
@@ -151,45 +142,17 @@ public final class EventTable {
    *     枚数・面子が上限を超えるとき
    */
   public void load(Observation o, TileCounts tiles, SeatFacts seats) {
-    load(o, tiles, seats, 0);
-  }
-
-  /**
-   * {@link #load(Observation, TileCounts, SeatFacts)} と同じ値を作り、記録 {@code mark} の前の時点の、席ごとの最後の打牌と立直の
-   * 宣言牌も覚える（{@link #lastDiscardBefore}・{@link #riichiBefore}）。
-   *
-   * @param mark 覚える時点の記録の番号（0 以上、記録の数以下）
-   */
-  void load(Observation o, TileCounts tiles, SeatFacts seats, int mark) {
     begin(o);
-    Objects.checkIndex(mark, events + 1);
     tiles.begin(o);
     seats.begin(o);
     for (int e = 0; e < events; e++) {
-      if (e == mark) remember();
       read(o, e);
       tiles.add(record);
       seats.add(record);
     }
-    if (mark == events) remember();
     tiles.finish(o);
     seats.finish(o);
     placeIndicators(o);
-  }
-
-  private void remember() {
-    System.arraycopy(lastDiscard, 0, lastDiscardBefore, 0, lastDiscard.length);
-    System.arraycopy(riichiDeclaration, 0, riichiBefore, 0, riichiDeclaration.length);
-  }
-
-  /** 記録 {@code mark}（{@link #load(Observation, TileCounts, SeatFacts, int)}）より前の、その席の最後の打牌（無ければ −1）。 */
-  int lastDiscardBefore(int seat) {
-    return lastDiscardBefore[seat];
-  }
-
-  /** 記録 {@code mark} より前の、その席の立直の宣言牌（無ければ −1）。 */
-  int riichiBefore(int seat) {
-    return riichiBefore[seat];
   }
 
   private void begin(Observation o) {

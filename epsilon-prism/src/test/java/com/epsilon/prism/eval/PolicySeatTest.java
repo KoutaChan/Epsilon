@@ -63,11 +63,6 @@ public class PolicySeatTest {
     }
 
     @Override
-    public int admission(Observation observation, long wall) {
-      return Math.floorMod(wall, 4);
-    }
-
-    @Override
     public int maxBatch(int admission) {
       return admission + 3;
     }
@@ -157,18 +152,6 @@ public class PolicySeatTest {
         UnsupportedOperationException.class, () -> seat.evaluateInline(batch.getFirst()));
     seat.close();
     Assert.assertTrue(policy.closed);
-  }
-
-  /** 牌山の番号を引き継ぐ区分は、席から方策へそのまま渡る（イベントを保存する方策は、この区分で GPU とレーンを選ぶ）。 */
-  @Test
-  public void wallAdmissionsReachTheBatchedPolicy() {
-    var seat = new PolicySeat(new LastLegal());
-    Observation o = new Observation(TENHOU_4P);
-    var request = requests(1).getFirst();
-    for (long wall : new long[] {0, 1, 2, 3, 6, -1}) {
-      Assert.assertEquals(seat.admission(request.bind(o), wall), Math.floorMod(wall, 4));
-    }
-    Assert.assertEquals(new PolicySeat(new Hashed()).admission(null, 5), 0);
   }
 
   @Test

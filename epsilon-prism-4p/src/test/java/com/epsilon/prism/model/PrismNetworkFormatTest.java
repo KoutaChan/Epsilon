@@ -15,8 +15,6 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.List;
-import java.util.Set;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -56,21 +54,20 @@ public class PrismNetworkFormatTest {
   }
 
   @Test
-  public void experimentalInputsRoundTripAndRejectAnotherFingerprint() throws IOException {
+  public void boardInputsRoundTripAndRejectAnotherFingerprint() throws IOException {
     Path root = Files.createTempDirectory("prism-v4-schema");
     try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
-      for (ShapeArm arm : List.of(ShapeArm.V4_S, ShapeArm.V4_M)) {
-        Path directory = root.resolve(arm.name());
-        PrismNetwork net = network(arm.shape(), manager);
-        net.save(directory);
-        var loaded = PrismNetwork.load(directory, manager);
-        Assert.assertEquals(loaded.shape(), arm.shape());
-        Assert.assertSame(loaded.format(), net.format());
-        String fingerprint = net.format().fingerprint();
-        Assert.assertNotEquals(fingerprint, FOUR_PLAYER.fingerprint());
-        replace(directory, fingerprint, FOUR_PLAYER.fingerprint());
-        Assert.assertThrows(IOException.class, () -> PrismNetwork.readHeader(directory));
-      }
+      var shape = new PrismShape.V4();
+      Path directory = root.resolve("V4");
+      PrismNetwork net = network(shape, manager);
+      net.save(directory);
+      var loaded = PrismNetwork.load(directory, manager);
+      Assert.assertEquals(loaded.shape(), shape);
+      Assert.assertSame(loaded.format(), net.format());
+      String fingerprint = net.format().fingerprint();
+      Assert.assertNotEquals(fingerprint, FOUR_PLAYER.fingerprint());
+      replace(directory, fingerprint, FOUR_PLAYER.fingerprint());
+      Assert.assertThrows(IOException.class, () -> PrismNetwork.readHeader(directory));
     } finally {
       Snapshot.deleteTree(root);
     }
@@ -110,28 +107,6 @@ public class PrismNetworkFormatTest {
       thrown = Assert.expectThrows(IOException.class, () -> PrismNetwork.readShape(untyped));
       Assert.assertTrue(
           thrown.getMessage().contains("unknown PRISM architecture"), thrown.getMessage());
-    } finally {
-      Snapshot.deleteTree(root);
-    }
-  }
-
-  @Test
-  public void coreMetadataRequiresItsDeclaredFields() throws IOException {
-    Path root = Files.createTempDirectory("prism-sized-core");
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
-      Path directory = root.resolve("medium");
-      network(ShapeArm.V4_M.shape(), manager).save(directory);
-      Path metadata = directory.resolve("model.json");
-      var header = JsonParser.parseString(Files.readString(metadata)).getAsJsonObject();
-      JsonObject saved = header.getAsJsonObject("shape");
-      Assert.assertEquals(saved.keySet(), Set.of("hidden", "layer0Ffn", "depth", "eventAttention"));
-      var width = saved.remove("layer0Ffn");
-      Files.writeString(metadata, header.toString());
-      Assert.assertThrows(IOException.class, () -> PrismNetwork.readHeader(directory));
-      saved.add("layer0Ffn", width);
-      saved.addProperty("reread", false);
-      Files.writeString(metadata, header.toString());
-      Assert.assertThrows(IOException.class, () -> PrismNetwork.readHeader(directory));
     } finally {
       Snapshot.deleteTree(root);
     }
@@ -228,11 +203,14 @@ public class PrismNetworkFormatTest {
       Assert.assertEquals(architecture(directory), shape.architecture().id());
       PrismNetwork loaded = PrismNetwork.load(directory, manager);
       ParameterStore store = new ParameterStore(manager, false);
-      Pass pass = Pass.inference(Precision.FLOAT32);
       NetworkInputs inputs = NetworkInputs.of(manager, PinnedUploads.on(manager), host);
-      Assert.assertEquals(
-          loaded.forward(store, inputs, pass).scores().toFloatArray(),
-          network.forward(store, inputs, pass).scores().toFloatArray());
+      for (Precision precision : Precision.values()) {
+        Pass pass = Pass.inference(precision);
+        Assert.assertEquals(
+            loaded.forward(store, inputs, pass).scores().toByteBuffer(),
+            network.forward(store, inputs, pass).scores().toByteBuffer(),
+            precision.name());
+      }
       for (String key : loaded.inferenceParameters().keys()) {
         Assert.assertFalse(key.contains("reading_") || key.contains("outcome_"));
       }
@@ -260,8 +238,7 @@ public class PrismNetworkFormatTest {
                     v3.context(),
                     v3.candidate(),
                     v3.reread());
-            case PrismShape.V4 v4 ->
-                new PrismShape.V4(v4.hidden(), 2 * v4.layer0Ffn(), v4.depth(), v4.eventAttention());
+            case PrismShape.V4 v4 -> PrismShape.standard();
           };
       Path directory = root.resolve("built");
       Path wrong = root.resolve("other");
@@ -274,7 +251,9 @@ public class PrismNetworkFormatTest {
       Assert.assertEquals(PrismNetwork.readShape(directory), built);
       IOException thrown =
           Assert.expectThrows(IOException.class, () -> PrismNetwork.load(directory, manager));
-      Assert.assertTrue(thrown.getMessage().contains("shape"), thrown.getMessage());
+      Assert.assertTrue(
+          thrown.getMessage().contains(built instanceof PrismShape.V4 ? "weights" : "shape"),
+          thrown.getMessage());
     } finally {
       Snapshot.deleteTree(root);
     }

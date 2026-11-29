@@ -233,8 +233,7 @@ public record FitPlateau(
                       teacher,
                       List.of(devices.primary()),
                       Precision.BFLOAT16,
-                      BatchPlan.Capacity.standard(teacher.format()),
-                      null)
+                      BatchPlan.Capacity.standard(teacher.format()))
                   .map(CollectionPlans::backend);
         }
         var network = new PrismNetwork(InputFormat.of(header.format().variant()), student);

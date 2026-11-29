@@ -24,32 +24,11 @@ public record InferenceSettings(
         int slots,
     @Key(doc = "GPU ごとに、符号化を終えて実行を待てるバッチの数（同時に実行するバッチの数以上）", value = "4", change = Change.MACHINE)
         @Range(min = 1)
-        int readyBatches,
-    @Key(doc = "因果的なイベントの推論キャッシュ", change = Change.MACHINE) EventCacheSettings eventCache) {
-
-  public InferenceSettings(
-      List<String> devices,
-      Precision precision,
-      Kernels kernels,
-      int maxBatch,
-      int encoders,
-      int slots,
-      int readyBatches) {
-    this(
-        devices,
-        precision,
-        kernels,
-        maxBatch,
-        encoders,
-        slots,
-        readyBatches,
-        EventCacheSettings.DEFAULT);
-  }
+        int readyBatches) {
 
   public InferenceSettings {
     devices = List.copyOf(devices);
     Objects.requireNonNull(precision, "precision");
-    Objects.requireNonNull(eventCache, "eventCache");
     Objects.requireNonNull(kernels, "kernels");
     try {
       NetworkDevices.parse(String.join(",", devices));

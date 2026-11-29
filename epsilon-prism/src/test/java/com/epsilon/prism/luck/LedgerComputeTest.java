@@ -119,6 +119,7 @@ public class LedgerComputeTest {
     private final long[] drawsVsPhi;
 
     private final LedgerTracker[] trackers = new LedgerTracker[RECORDINGS.size()];
+
     private final List<List<LedgerGames.Seat>> seats = new ArrayList<>();
 
     Side(Variant variant, long[][] differences, long[] nonzero, long[] drawsVsPhi) {

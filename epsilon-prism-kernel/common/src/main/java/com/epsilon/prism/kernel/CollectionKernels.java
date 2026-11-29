@@ -12,6 +12,24 @@ import java.util.Set;
 public final class CollectionKernels {
   private CollectionKernels() {}
 
+  /** 盤の段を実行できる形か（折り込む幅・全トークンの層が 1 つ・ΣC と区分の表を持つ候補層・因果マスク無し）。 */
+  private static boolean supportsBoard(ModelSchema.Model m) {
+    var board = m.boards().getFirst();
+    long allTokenLayers =
+        m.layers().stream()
+            .filter(layer -> layer.queries() == ModelSchema.Queries.ALL_TOKENS)
+            .count();
+    boolean typedLast = m.layers().getLast().ffn() == ModelSchema.FeedForward.BY_TOKEN;
+    return CollectionCapabilities.foldsLayerZero(m.hidden())
+        && !m.segments().isEmpty()
+        && m.layers().getFirst().mask() == ModelSchema.Mask.ALL_KEYS
+        && allTokenLayers == 1
+        && (board.layerStages() == 0 || !typedLast)
+        && board.channels() % CollectionArchitecture.HEAD_WIDTH == 0
+        && board.channels() <= CollectionCapabilities.limit("MaxBoardChannels")
+        && board.entryStages() <= CollectionArchitecture.MAX_DEPTH;
+  }
+
   public static Capabilities capabilities(Request request, Backend backend) {
     var m = request.model();
     boolean segments = !m.segments().isEmpty();
@@ -27,11 +45,12 @@ public final class CollectionKernels {
       return new Capabilities(
           Set.of(), "The compiled collection kernels do not support this model, use or precision");
     boolean causal = m.layers().getFirst().mask() == ModelSchema.Mask.PUBLIC_PREFIX;
+    boolean board = !m.boards().isEmpty();
     if (!m.stages().equals(CollectionOrder.stages(segments, reread))
         || !m.arithmetic()
             .equals(
                 CollectionOrder.arithmetic(
-                    CollectionCapabilities.foldsLayerZero(m.hidden()), causal, segments))
+                    CollectionCapabilities.foldsLayerZero(m.hidden()), causal, segments, board))
         || m.layers().stream().skip(1).anyMatch(layer -> layer.mask() != ModelSchema.Mask.ALL_KEYS))
       return new Capabilities(
           Set.of(), "The collection plan cannot reproduce the declared stages, mask or arithmetic");
@@ -70,6 +89,7 @@ public final class CollectionKernels {
         || m.roles().size() > CollectionArchitecture.MAX_ROLES
         || gates == 0
         || (causal && reread)
+        || (board && !supportsBoard(m))
         || (segments
             && (m.countWidth() != CollectionCapabilities.COUNT_WIDTH
                 || m.tileKeyFirstCode() >= m.keyCodes())))

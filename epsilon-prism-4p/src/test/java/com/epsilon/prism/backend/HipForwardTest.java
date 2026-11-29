@@ -191,10 +191,7 @@ public class HipForwardTest {
   @DataProvider
   public Object[][] v4KernelArms() {
     return new Object[][] {
-      {"V4_S", new PrismShape.V4()},
-      {"V4_M", new PrismShape.V4(384)},
-      {"V4_S_BIDIRECTIONAL", com.epsilon.prism.model.ModelShapes.bidirectional(256)},
-      {"V4_M_BIDIRECTIONAL", com.epsilon.prism.model.ModelShapes.bidirectional(384)}
+      {"V4", new PrismShape.V4()},
     };
   }
 
@@ -212,19 +209,6 @@ public class HipForwardTest {
         PrismNetwork trained = PrismNetwork.load(checkpoint, manager);
         Assert.assertEquals(trained.shape(), shape);
         checkV4KernelScores(arm + "/trained", trained, eager, rows);
-      }
-    }
-  }
-
-  @Test(groups = "rocm")
-  public void v4DepthThreeScoresMatchEager() {
-    List<long[]> rows = HipFixtures.longMixedRows();
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
-        NDManager eager = NDManager.newBaseManager(Device.gpu(0), "PyTorch")) {
-      for (int hidden : new int[] {256, 384}) {
-        var shape = new PrismShape.V4(hidden, 2 * hidden, 3, PrismShape.EventAttention.CAUSAL);
-        checkV4KernelScores(
-            "V4/" + hidden + "/depth3", HipFixtures.network(manager, shape, 77), eager, rows);
       }
     }
   }
@@ -314,13 +298,7 @@ public class HipForwardTest {
                     0,
                     arm.label() + " blank score " + a + " = " + s[a]);
               }
-              Runnable stale = lane.prepare(batch, NativeLane.scores(batch), null);
-              lane.publish(network, 1);
-              Assert.expectThrows(IllegalStateException.class, stale::run);
-              log.info(
-                  "PRISM-HIP-T5 blank arm {}: {} scores are +0.0f; stale generation rejected",
-                  arm.label(),
-                  s.length);
+              log.info("PRISM-HIP-T5 blank arm {}: {} scores are +0.0f", arm.label(), s.length);
             }
           }
         });
@@ -710,11 +688,11 @@ public class HipForwardTest {
   @DataProvider
   public Object[][] cohortArms() {
     List<Object[]> cases = new ArrayList<>();
-    for (ShapeArm arm : List.of(ShapeArm.V3, ShapeArm.V4_S, ShapeArm.V4_M)) {
+    for (ShapeArm arm : List.of(ShapeArm.V3, ShapeArm.V4)) {
       cases.add(new Object[] {arm, null});
     }
     String checkpoint = System.getProperty("prism.hip.checkpoint");
-    if (checkpoint != null) cases.add(new Object[] {ShapeArm.V4_S, checkpoint});
+    if (checkpoint != null) cases.add(new Object[] {ShapeArm.V4, checkpoint});
     return cases.toArray(Object[][]::new);
   }
 

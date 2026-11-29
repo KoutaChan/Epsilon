@@ -10,10 +10,8 @@ public enum ShapeArm {
   V3_ONE_STAGE(new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false)),
   /** V3 の局・席の FFN を 512 にした形。 */
   V3_CONTEXT_512(new PrismShape.V3(256, 512, 512, 768, 512, 1024, true)),
-  /** 幅 256 の V4。 */
-  V4_S(new PrismShape.V4()),
-  /** 幅 384 の V4。 */
-  V4_M(new PrismShape.V4(384));
+  /** 盤の4段と双方向注意を持つ形。 */
+  V4(new PrismShape.V4());
 
   /** V3 で始まるアームの深さ。 */
   public static final int V3_DEPTH = PrismShape.V3.DEPTH;

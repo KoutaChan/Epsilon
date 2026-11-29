@@ -59,11 +59,15 @@ public class FitGpuTest {
     }
   }
 
+  @Test(groups = "rocm", timeOut = 600_000)
+  public void gpuLearnerUpdatesTheBoardAndEvents() throws IOException {
+    gpuLearnerUpdatesTheNetwork(ShapeArm.V4.shape());
+  }
+
   /** 乱した重みから学習し、損失が下がり各部の重みが動くことを確かめる。 */
   @Test(groups = "rocm", timeOut = 600_000, dataProvider = "gpuShapes")
   public void gpuLearnerUpdatesTheNetwork(PrismShape shape) throws IOException {
-    if (Engine.getInstance().getGpuCount() == 0
-        || (shape.supportsAttentionTape() && !HipLibrary.bundled())) {
+    if (Engine.getInstance().getGpuCount() == 0 || !HipLibrary.bundled()) {
       throw new SkipException("needs a GPU and the bundled libprism_hip.so");
     }
     FitPlan plan =
@@ -115,8 +119,7 @@ public class FitGpuTest {
     return new Object[][] {
       {new PrismShape.V2(64, 128, 64, 2)},
       {new PrismShape.V3(64, 128, 64, 128, 256, 128, true)},
-      {ShapeArm.V3.shape()},
-      {ShapeArm.V4_S.shape()}
+      {ShapeArm.V3.shape()}
     };
   }
 

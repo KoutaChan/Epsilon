@@ -184,6 +184,24 @@ CandidatePackLayout describeCandidatePack(const PlanShape& shape, const WidthCap
                 static_cast<size_t>(options.countOffset),
         "candidate weight ranges overlap");
   }
+  if (shape.hasBoard()) {
+    const auto& s = shape.board;
+    require(segments && capability.folded && !options.has(PlanOptions::kCausal) && a.allTokenLayers() == 1 &&
+                (s.boards == s.entries || !a.typed(a.depth - 1)),
+            "unsupported board encoder layout");
+    int meldKinds = 0;
+    for (int kind = 0; kind < board::kMeldKinds; ++kind) meldKinds += (s.meldKinds >> kind) & 1;
+    require(s.meldKinds >= 0 && s.meldKinds < (1 << board::kMeldKinds) &&
+                s.rawChannels == board::kMeldChannel + a.seats * meldKinds && s.channels > s.rawChannels &&
+                s.channels <= kMaxBoardChannels && s.channels % 16 == 0 && s.groups > 0 && s.groups < 31 &&
+                s.entries > 0 && s.entries <= kMaxDepth && (s.boards == s.entries || s.boards == s.entries + a.depth),
+            "invalid board stages");
+    require(a.tiles <= 64 && s.nuki >= -1 && s.nuki < a.tiles &&
+                shape.memberships.size() == static_cast<size_t>(a.tiles) * a.tiles,
+            "invalid board tile layout");
+    for (int bits : shape.memberships)
+      require(bits >= 0 && (static_cast<unsigned>(bits) >> s.groups) == 0, "invalid board membership");
+  }
   return pack;
 }
 
@@ -219,6 +237,11 @@ ExecutionPlan::ExecutionPlan(const PlanShape& shape, const WidthCapability& capa
   if (!capability.folded) steps.back().outputs |= regionBit(R::kNormalized);
   if (pages) steps.back().outputs |= regionBit(capability.folded ? R::kAttention : R::kState);
   add(Kernel::kRelation, 0, false, {R::kInput}, {R::kRelationCode});
+  // 盤の入口の段は、関係のコードと同じ提出で牌の残差を混ぜ、固定トークンの層 0 の QKV を作る。
+  if (shape.hasBoard()) {
+    steps.back().inputs |= regionBit(R::kResidual);
+    steps.back().outputs |= regionBit(R::kResidual) | regionBit(R::kQkv0);
+  }
   for (int l = 0; l < depth; ++l) {
     const auto& layer = layers[l];
     bool all = layer.queries == schema::Queries::ALL_TOKENS;

@@ -75,6 +75,7 @@ Plan::Plan(int device, gpu::Stream stream, const PlanShape& shape)
                      "the QKV weight fragments");
     allocateRequired(&packed_.mlp, mlpFragmentBytes + kSlack, "the MLP weight fragments");
     allocateRequired(&rowOrder_, static_cast<size_t>(shape.rows) * sizeof(int32_t) + kSlack, "the row order");
+    if (shape_.hasBoard()) allocateBoard();
     if (shape_.options.has(PlanOptions::kSegments)) {
       if (auto classifier = hotCodeClassifier(a.tiles)) {
         candidateOffsets_ =
@@ -104,11 +105,16 @@ Plan::~Plan() {
 
 void Plan::release() noexcept {
   // 解放の前に、この計画が積んだ処理が終わるのを待つ（作業領域を使うカーネルが残らないように）。
-  if (workspace_ != nullptr || packed_.data != nullptr || countWorkspace_ != nullptr ||
+  if (workspace_ != nullptr || packed_.data != nullptr || countWorkspace_ != nullptr || boardStorage_ != nullptr ||
       packed_.relationBias != nullptr || packed_.qkv != nullptr || packed_.mlp != nullptr || rowOrder_ != nullptr) {
     (void)gpu::synchronize(stream_);
   }
   candidateOffsets_.reset();
+  if (boardStorage_ != nullptr) {
+    (void)gpu::release(boardStorage_);
+    boardStorage_ = nullptr;
+    boardScratch_ = nullptr;
+  }
   if (pageStorage_ != nullptr) {
     (void)gpu::release(pageStorage_);
     pageStorage_ = nullptr;
@@ -154,6 +160,8 @@ size_t Plan::regionBytes(Region region) const {
 
 void Plan::uploadWeights(const void* host, size_t bytes, int64_t version) {
   PackHeader header = packed_.inspect(shape_, execution_.candidate, kernels_.capability.folded, host, bytes, version);
+  auto boardWeights = shape_.hasBoard() ? inspectBoardWeights(static_cast<const char*>(host), bytes, header)
+                                        : std::vector<board::BoardWeights>{};
   const size_t embedShared = kernels_.embedBytes ? kernels_.embedBytes(shape_.hidden(), header.embedding) : 0;
   require(embedShared + sizeof(EmbeddingSpec) <= sharedBytes_,
           "embedding needs " + std::to_string(embedShared) + " bytes of shared memory for the dense weights");
@@ -171,6 +179,7 @@ void Plan::uploadWeights(const void* host, size_t bytes, int64_t version) {
         gpu::clear(projectionCache_.tags, 0, size_t(projectionCache_.rows) * sizeof(*projectionCache_.tags), stream_));
   packed_.header = header;
   packed_.bytes = bytes;
+  boardWeights_.swap(boardWeights);
   embedShared_ = embedShared;
   PRISM_GPU(gpu::copy(packed_.data, host, bytes, gpu::hostToDevice, stream_));
   // バイアスの表と、QKV・MLP の重みをフラグメントの順に並べた写しは重みだけで決まる。重みを替える手段はここだけなので、公開のたびに
@@ -203,6 +212,110 @@ void Plan::uploadWeights(const void* host, size_t bytes, int64_t version) {
   PRISM_GPU(gpu::synchronize(stream_));
   packed_.version = version;
   pagesUsable_ = true;
+}
+
+void Plan::allocateBoard() {
+  const Architecture& a = shape_.architecture;
+  const int groups = shape_.board.groups;
+  // 空の集合、牌 1 枚ずつの集合、その後に 2 枚以上の異なる集合を並べ、クエリの牌と組から集合の番号を引く表を作る。
+  std::vector<uint64_t> sets{0};
+  std::vector<uint16_t> indices;
+  for (int k = 0; k < a.tiles; ++k) sets.push_back(uint64_t{1} << k);
+  for (int q = 0; q < a.tiles; ++q) {
+    for (int g = 0; g < groups; ++g) {
+      uint64_t members = 0;
+      for (int k = 0; k < a.tiles; ++k)
+        if (shape_.memberships[q * a.tiles + k] & (1 << g)) members |= uint64_t{1} << k;
+      auto found = std::find(sets.begin(), sets.end(), members);
+      indices.push_back(static_cast<uint16_t>(found - sets.begin()));
+      if (found == sets.end()) sets.push_back(members);
+    }
+  }
+  const size_t alignment = kPackAlignment;
+  const size_t scratch =
+      (board::scratchElements(shape_.board, a.hidden) * sizeof(uint16_t) + alignment - 1) / alignment * alignment;
+  const size_t setBytes = sets.size() * sizeof(uint64_t);
+  const size_t indexBytes = indices.size() * sizeof(uint16_t);
+  allocateRequired(&boardStorage_, scratch + setBytes + indexBytes, "the board workspace");
+  boardScratch_ = reinterpret_cast<uint16_t*>(boardStorage_);
+  auto* bits = reinterpret_cast<uint64_t*>(boardStorage_ + scratch);
+  auto* lookup = reinterpret_cast<uint16_t*>(bits + sets.size());
+  PRISM_GPU(gpu::copy(bits, sets.data(), setBytes, gpu::hostToDevice, stream_));
+  PRISM_GPU(gpu::copy(lookup, indices.data(), indexBytes, gpu::hostToDevice, stream_));
+  PRISM_GPU(gpu::synchronize(stream_));
+  boardNeighbors_ = {bits, lookup, static_cast<int>(sets.size())};
+}
+
+std::vector<board::BoardWeights> Plan::inspectBoardWeights(const char* host, size_t bytes,
+                                                           const PackHeader& header) const {
+  const auto& s = shape_.board;
+  const size_t h = shape_.hidden(), c = s.channels;
+  const auto alignUp = [](size_t value) { return (value + kPackAlignment - 1) / kPackAlignment * kPackAlignment; };
+  size_t at = alignUp(shape_.options.segmentsOffset + execution_.candidate.segmentsBytes());
+  for (int column : {s.hand, s.unseen, s.dora, s.red, s.meld, s.green})
+    require(column >= 0 && column < header.width(Section::kTileCategory), "board input column out of range");
+  require(s.meld <= header.width(Section::kTileCategory) - shape_.architecture.seats,
+          "board meld columns out of range");
+  const auto floats = [&](size_t count) {
+    require(at <= bytes && count <= (bytes - at) / sizeof(float), "truncated board weights");
+    for (size_t i = 0; i < count; ++i) {
+      float value;
+      std::memcpy(&value, host + at + i * sizeof(value), sizeof(value));
+      require(std::isfinite(value), "non-finite board gain");
+    }
+    auto* device = reinterpret_cast<const float*>(packed_.data + at);
+    at += count * sizeof(float);
+    return device;
+  };
+  const auto matrix = [&](size_t count) {
+    require(at <= bytes && count <= (bytes - at) / sizeof(uint16_t), "truncated board weights");
+    for (size_t i = 0; i < count; ++i) {
+      uint16_t value;
+      std::memcpy(&value, host + at + i * sizeof(value), sizeof(value));
+      require((value & 0x7f80u) != 0x7f80u, "non-finite board matrix");
+    }
+    auto* device = reinterpret_cast<const uint16_t*>(packed_.data + at);
+    at += count * sizeof(uint16_t);
+    return device;
+  };
+  std::vector<board::BoardWeights> stages;
+  for (int i = 0; i < s.boards; ++i) {
+    const size_t learned = i < s.entries ? c - s.rawChannels : c;
+    const float* gain = floats(h);
+    const uint16_t* down = matrix(learned * h);
+    const uint16_t* mix = matrix(c * c * s.groups);
+    const uint16_t* up = matrix(h * c);
+    stages.push_back({gain, down, mix, up});
+  }
+  require(alignUp(at) == bytes, "board weights differ from the declared stages");
+  return stages;
+}
+
+void Plan::mixBoard(int stage, const BatchShape& batch) {
+  const Architecture& a = shape_.architecture;
+  auto* tiles = regionSpan<uint16_t>(Region::kResidual, size_t(1 + a.seats) * batch.rows * a.hidden).data;
+  board::mix(shape_.board, boardWeights_.at(stage), stage < shape_.board.entries, boardNeighbors_,
+             section<uint8_t>(batch, Section::kTileCategory).data, packed_.header.width(Section::kTileCategory),
+             batch.rows, a.seats, a.tiles, a.hidden, a.epsilon(), tiles, boardScratch_, stream_);
+}
+
+void Plan::prepareBoard(const BatchShape& batch) {
+  const Architecture& a = shape_.architecture;
+  for (int i = 0; i < shape_.board.entries; ++i) mixBoard(i, batch);
+  const int width = 3 * a.attention();
+  board::normalizedProjection(
+      regionSpan<uint16_t>(Region::kResidual, 0).data, weight<float>(Weight::kAttentionNorm, 0).data, a.epsilon(),
+      weight<uint16_t>(Weight::kQkv, 0).data, weight<float>(Weight::kQkvBias, 0).data, a.fixed() * batch.rows, a.hidden,
+      width, regionSpan<uint16_t>(Region::kQkv0, 0).data, boardScratch_, stream_);
+}
+
+void Plan::mixBoardAfterLayer(int layer, const BatchShape& batch, const MlpArgs& args) {
+  if (shape_.board.boards <= shape_.board.entries) return;
+  const Architecture& a = shape_.architecture;
+  mixBoard(shape_.board.entries + layer, batch);
+  const size_t first = size_t(1 + a.seats) * batch.rows * a.hidden;
+  board::normalize(args.x.data + first, args.nextNorm.data, a.epsilon(), a.tiles * batch.rows, a.hidden,
+                   args.normalized.data + first, stream_);
 }
 
 void Plan::chooseHotOffsets(const void* input, const BatchShape& batch) {
@@ -438,8 +551,10 @@ void Plan::submitEmbed(const PlanStep&, const BatchShape& batch) {
     Region residual =
         paged_ && kernels_.pageMlp && e < ordinal(EmbeddingSlot::kEvent) ? Region::kState : Region::kResidual;
     args.out[e] = regionSpan<uint16_t>(transition ? Region::kStatic : residual, starts[e] * hidden);
-    args.qkv0[e] =
-        transition ? Span<uint16_t>{nullptr, 0} : regionSpan<uint16_t>(Region::kQkv0, starts[e] * 3 * attention);
+    // 盤を持つ形では、固定トークンの層 0 の QKV は盤の入口の段の後に作る（prepareBoard）。埋め込みはイベントの分だけを書く。
+    const bool afterBoard = boardScratch_ != nullptr && static_cast<EmbeddingSlot>(e) != EmbeddingSlot::kEvent;
+    args.qkv0[e] = transition || afterBoard ? Span<uint16_t>{nullptr, 0}
+                                            : regionSpan<uint16_t>(Region::kQkv0, starts[e] * 3 * attention);
   }
   args.blockStart[kEmbeddingSlots] = blocks;
   args.epsilon = a.epsilon();
@@ -506,6 +621,7 @@ void Plan::submitRelation(const PlanStep&, const BatchShape& batch) {
   else
     launchRelation(args, stream_);
   launchRowOrder(order, stream_);
+  if (boardScratch_ != nullptr) prepareBoard(batch);
 }
 
 void Plan::submitAttention(const PlanStep& step, const BatchShape& batch) {
@@ -620,6 +736,7 @@ void Plan::submitMlpAll(const PlanStep& step, const BatchShape& batch) {
     kernels_.mlp(hidden, args, stream_);
   }
   if (paged_) exchangePages(batch, false);
+  mixBoardAfterLayer(layer, batch, args);
 }
 
 void Plan::submitMlpFixed(const PlanStep& step, const BatchShape& batch) {
@@ -638,6 +755,7 @@ void Plan::submitMlpFixed(const PlanStep& step, const BatchShape& batch) {
   args.normalizedTokens = fixed;
   args.epsilon = a.epsilon();
   kernels_.mlp(hidden, args, stream_);
+  mixBoardAfterLayer(layer, batch, args);
 }
 
 void Plan::submitMlpLast(const PlanStep& step, const BatchShape& batch) {
@@ -645,6 +763,25 @@ void Plan::submitMlpLast(const PlanStep& step, const BatchShape& batch) {
   const Architecture& a = shape_.architecture;
   const int hidden = shape_.hidden();
   const TokenLayout tokens = layout(batch);
+  if (shape_.board.boards > shape_.board.entries) {
+    // 最後の層の後にも盤の段があるので、FFN で残差を更新してから盤を通し、最後の正規化と候補のキー・バリューを別々に作る。
+    const int fixed = tokens.fixed() * batch.rows;
+    MlpArgs mlp{};
+    mlp.x = regionSpan<uint16_t>(Region::kResidual, 0);
+    mlp.o = regionSpan<const uint16_t>(Region::kAttention, 0);
+    mlp.segments = segments(layer, batch, false, mlp.segment);
+    mlp.residualTokens = fixed;
+    mlp.epsilon = a.epsilon();
+    kernels_.mlp(hidden, mlp, stream_);
+    mixBoard(shape_.board.entries + layer, batch);
+    auto* state = regionSpan<uint16_t>(Region::kState, 0).data;
+    board::normalize(mlp.x.data, weight<float>(Weight::kFinalNorm, ordinal(TokenGroup::kAll)).data, a.epsilon(), fixed,
+                     hidden, state, stream_);
+    board::candidateMemory(state, weight<uint16_t>(Weight::kKeyValue, 0).data,
+                           weight<float>(Weight::kKeyValueBias, 0).data, batch.rows, a.seats, a.tiles, hidden,
+                           regionSpan<uint16_t>(Region::kMemory, 0).data, boardScratch_, stream_);
+    return;
+  }
   MlpKvArgs args{};
   args.x = regionSpan<const uint16_t>(Region::kResidual, 0);
   args.o = regionSpan<const uint16_t>(Region::kAttention, 0);

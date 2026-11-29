@@ -101,12 +101,6 @@ public final class PrismPolicy implements BatchedPolicy {
     return 0;
   }
 
-  /** イベントを保存するネットワークでは、牌山の番号で GPU とレーンを選ぶ（{@link NetworkPolicy#admission(Observation, long)}）。 */
-  @Override
-  public int admission(Observation observation, long wall) {
-    return network.admission(observation, wall);
-  }
-
   @Override
   public int maxBatch(int admission) {
     return network.maxBatch(admission);

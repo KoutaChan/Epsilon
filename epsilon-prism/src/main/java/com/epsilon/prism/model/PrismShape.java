@@ -1,19 +1,16 @@
 package com.epsilon.prism.model;
 
-import com.epsilon.agent.facts.MahjongTileRelation;
 import com.epsilon.prism.input.InputFeature;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.TileTokens;
 import com.epsilon.prism.kernel.CandidateStages;
 import com.epsilon.prism.kernel.CollectionArchitecture;
-import com.epsilon.prism.kernel.CollectionCapabilities;
 import com.epsilon.prism.kernel.EncoderLayerShape;
 import com.epsilon.prism.kernel.FeedForwardShape;
 import com.epsilon.prism.kernel.LayerRole;
 import com.epsilon.prism.kernel.TokenCounts;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -168,11 +165,6 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
     return inputFeatures().contains(InputFeature.CANDIDATE_SEGMENTS);
   }
 
-  /** バックボーンの Attention と正規化を {@link AttentionTape} に渡せる形なら true。 */
-  default boolean supportsAttentionTape() {
-    return true;
-  }
-
   int ffn();
 
   int depth();
@@ -204,7 +196,7 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
               new EncoderLayerShape(LayerRole.FIXED_TOKENS, new FeedForwardShape.Shared(v2.ffn())));
         }
         case V4 v4 -> {
-          layers.add(allTokens(v4.layer0Ffn()));
+          layers.add(allTokens(v4.ffn()));
           for (int layer = 1; layer < v4.depth(); layer++) {
             layers.add(
                 new EncoderLayerShape(
@@ -224,51 +216,26 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
     }
   }
 
-  /** イベント同士が層 0 で読める範囲。固定トークンはどちらでも全イベントを読む。 */
-  enum EventAttention {
-    /** 自分と、それ以前に公開されたイベントを読む。 */
-    CAUSAL,
-    /** 全イベントを双方向に読む。 */
-    BIDIRECTIONAL
-  }
-
-  /**
-   * 全ての関係区分を持つ幹と、牌の非正規化和（ΣC）・関係表（K）を併用する一段の候補層。
-   *
-   * @param hidden 隠れ状態の幅。S は 256、M は 384、L は 512
-   * @param layer0Ffn イベントも更新する最初の層の FFN 幅。後続の層と候補層の幅は hidden の 2 倍
-   * @param depth 幹の層数（2 または 3）。層 1 以降は固定トークンだけを更新する
-   * @param eventAttention イベントの Attention で各クエリが読めるイベントの範囲
-   */
-  record V4(int hidden, int layer0Ffn, int depth, EventAttention eventAttention)
-      implements TokenTrunk {
-    public V4 {
-      Math.multiplyExact(hidden, 2);
-      requireWidths(hidden, layer0Ffn, hidden);
-      if (depth < MIN_DEPTH || depth > MAX_DEPTH) {
-        throw new IllegalArgumentException("V4 depth must be 2 or 3: " + depth);
-      }
-      Objects.requireNonNull(eventAttention, "eventAttention");
-    }
-
-    /** 指定した幅の 2 倍を層 0 の FFN 幅とし、2 層の幹でイベントに因果マスクを適用する。 */
-    public V4(int hidden) {
-      this(hidden, Math.multiplyExact(2, hidden), DEFAULT_DEPTH, EventAttention.CAUSAL);
-    }
-
-    /** S の既定形。 */
-    public V4() {
-      this(256);
+  /** 入口と幹の各層の後に牌の近傍和を取り、全トークンの双方向の Attention で公開履歴を読む。 */
+  record V4() implements TokenTrunk {
+    @Override
+    public int hidden() {
+      return 256;
     }
 
     @Override
     public int ffn() {
-      return 2 * hidden;
+      return 512;
     }
 
     @Override
     public int gate() {
-      return hidden;
+      return hidden();
+    }
+
+    @Override
+    public int depth() {
+      return 2;
     }
 
     @Override
@@ -277,26 +244,14 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
     }
 
     @Override
-    public EncoderLayer encoder(int layer, InputFormat format) {
-      return causalEvents() && layer == 0
-          ? new CausalEventLayer(this, layer, format)
-          : new EncoderLayer(this, layer, format);
-    }
-
-    public boolean causalEvents() {
-      return eventAttention == EventAttention.CAUSAL;
-    }
-
-    @Override
-    public boolean supportsAttentionTape() {
-      return CollectionCapabilities.supports(hidden(), candidateSegments(), reread());
-    }
-
-    @Override
     public Set<InputFeature> inputFeatures() {
-      return causalEvents()
-          ? Set.of(InputFeature.CANDIDATE_SEGMENTS, InputFeature.PUBLIC_ORDER_EVENTS)
-          : Set.of(InputFeature.CANDIDATE_SEGMENTS);
+      return Set.of(
+          InputFeature.CANDIDATE_SEGMENTS,
+          InputFeature.PUBLIC_ORDER_EVENTS,
+          InputFeature.TILE_RANK_SUIT,
+          InputFeature.CROSS_SUIT_RANK_DELTA,
+          InputFeature.ABORTIVE_DISCARDS,
+          InputFeature.BOARD_TILES);
     }
 
     @Override
@@ -397,7 +352,7 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
 
   /**
    * 入力形式で決まる、推論カーネルが使うトークンや関係の種類の数とイベント数の上限を返す。牌の数は 1 行あたりの牌のトークンの数で、牌の関係の表（{@link TileTokens#relations()}）
-   * はその 2 乗の大きさになる。関係のクラスの数は {@link MahjongTileRelation} の数で、四人打ちと三人打ちで同じ。
+   * はその 2 乗の大きさになる。関係のクラスの数は、形式の関係の集合（{@link InputFormat#tileRelations}）が持つ種類の数。
    *
    * @param format 入力形式
    * @return 席の数、牌の数、遷移のキーのコードの数、牌の関係のクラスの数、イベントの数の上限
@@ -413,7 +368,7 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
         keys.seat(),
         keys.tile(),
         keys.codes(),
-        MahjongTileRelation.values().length,
+        format.tileRelations().classes(),
         format.maxEvents());
   }
 }

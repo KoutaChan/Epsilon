@@ -7,6 +7,7 @@ import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
 import com.epsilon.mahjong.engine.TurnEvent;
+import com.epsilon.mahjong.rules.AbortiveDraw;
 import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.RuleFlag;
 import com.epsilon.mahjong.rules.Variant;
@@ -147,6 +148,43 @@ public final class InputSchema {
         case THIRD -> Integer.bitCount(TileTokens.of(variant).movableSuits()) == Tiles.NUMBER_SUITS;
         default -> true;
       };
+    }
+  }
+
+  /** 打牌が通ったら起きる途中流局。そのルールにある途中流局だけが語彙に入る。 */
+  public enum PassedAbort implements Scoped {
+    FOUR_WINDS(AbortiveDraw.FOUR_WINDS),
+    FOUR_RIICHI(AbortiveDraw.FOUR_RIICHI),
+    FOUR_KANS(AbortiveDraw.FOUR_KANS);
+
+    private final AbortiveDraw draw;
+
+    PassedAbort(AbortiveDraw draw) {
+      this.draw = draw;
+    }
+
+    /**
+     * 途中流局から値を返す。
+     *
+     * @param draw 途中流局（無ければ null）
+     * @return 値。途中流局が無ければ null
+     * @throws IllegalArgumentException 打牌が通って起きる途中流局でないとき
+     */
+    public static PassedAbort of(AbortiveDraw draw) {
+      if (draw == null) {
+        return null;
+      }
+      for (PassedAbort abort : values()) {
+        if (abort.draw == draw) {
+          return abort;
+        }
+      }
+      throw new IllegalArgumentException(draw + " does not follow a passed discard");
+    }
+
+    @Override
+    public boolean in(Variant variant) {
+      return variant.aborts(draw);
     }
   }
 
@@ -389,7 +427,12 @@ public final class InputSchema {
         v -> FieldSpec.ids(TileTokens.of(v).count()),
         (r, c) -> {
           for (int token = 0; token < r.tileCount; token++) c.id(token, token);
-        }),
+        }) {
+      @Override
+      public boolean enabled(Set<InputFeature> features) {
+        return !features.contains(InputFeature.BOARD_TILES);
+      }
+    },
     /** 自分の手の枚数（ツモ牌を含む）。 */
     HAND(
         v -> FieldSpec.count(Tiles.COPIES),
@@ -438,9 +481,40 @@ public final class InputSchema {
     /** 今の手の形の待ち（13 枚の判断だけ）。 */
     CURRENT_WAIT(v -> FieldSpec.flag(), (r, c) -> c.flags(r, r.currentWaits)),
     /** 今の手の受け入れ（13 枚の判断だけ）。 */
-    CURRENT_UKEIRE(v -> FieldSpec.flag(), (r, c) -> c.flags(r, r.currentUkeire));
+    CURRENT_UKEIRE(v -> FieldSpec.flag(), (r, c) -> c.flags(r, r.currentUkeire)),
+    /** 数牌の数字（1〜9 の番号。字牌は 0）。 */
+    RANK(
+        v -> FieldSpec.ids(Tiles.SUIT_SIZE),
+        (r, c) -> {
+          for (int token = 0; token < r.tileCount; token++) {
+            int kind = r.tokens.kind(token);
+            if (Tiles.Group.of(kind).suited()) c.id(token, Tiles.number(kind));
+          }
+        },
+        InputFeature.TILE_RANK_SUIT),
+    /** 牌の色（正準化した色の順の萬子・筒子・索子と、風牌、三元牌）。 */
+    SUIT(
+        v -> FieldSpec.ids(Tiles.Group.values().length),
+        (r, c) -> {
+          for (int token = 0; token < r.tileCount; token++)
+            c.id(token, Tiles.Group.of(r.tokens.kind(token)).ordinal());
+        },
+        InputFeature.TILE_RANK_SUIT),
+    HONOR(
+        v -> FieldSpec.ids(Tiles.KINDS - Tiles.TON),
+        (r, c) -> {
+          for (int kind = Tiles.TON; kind < Tiles.KINDS; kind++)
+            c.id(r.token(kind), kind - Tiles.TON);
+        },
+        InputFeature.BOARD_TILES),
+    MELDS(
+        v -> FieldSpec.count(v.has(RuleFlag.NUKI) ? 39 : 7).times(v.seats()),
+        RowFacts::melds,
+        InputFeature.BOARD_TILES),
+    GREEN(v -> FieldSpec.flag(), (r, c) -> c.flags(r, Tiles.GREEN), InputFeature.BOARD_TILES);
 
     private final InputColumn.Source source;
+    private final InputFeature feature;
 
     @Override
     public InputColumn.Source source() {
@@ -450,8 +524,18 @@ public final class InputSchema {
     private final Function<Variant, FieldSpec> spec;
 
     TileField(Function<Variant, FieldSpec> spec, InputColumn.Source source) {
+      this(spec, source, null);
+    }
+
+    TileField(Function<Variant, FieldSpec> spec, InputColumn.Source source, InputFeature feature) {
       this.source = source;
       this.spec = spec;
+      this.feature = feature;
+    }
+
+    @Override
+    public InputFeature feature() {
+      return feature;
     }
 
     @Override
@@ -468,7 +552,7 @@ public final class InputSchema {
     KIND(
         v -> oneOf(PublicEvent.class, v),
         (r, c) -> {
-          for (int p = r.fromPosition; p < r.events.publicEvents(); p++) {
+          for (int p = 0; p < r.events.publicEvents(); p++) {
             int e = r.events.entity(p);
             c.value(p, e < 0 ? PublicEvent.DORA_INDICATOR : r.events.kind(e));
           }
@@ -477,7 +561,7 @@ public final class InputSchema {
     AUTHOR(
         v -> FieldSpec.ids(v.seats()),
         (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
+          for (int e = 0; e < r.events.events(); e++)
             c.id(r.events.position(e), r.events.author(e));
         }),
     /** 打牌・副露の最小牌・ドラ表示牌。基本形式は正準化した牌、公開順の形式は物理牌。 */
@@ -494,13 +578,12 @@ public final class InputSchema {
     AKA(
         v -> FieldSpec.flag(),
         (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.flag(r.events.position(e), r.events.aka(e));
+          for (int e = 0; e < r.events.events(); e++) c.flag(r.events.position(e), r.events.aka(e));
         }),
     TSUMOGIRI(
         v -> FieldSpec.flag(),
         (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
+          for (int e = 0; e < r.events.events(); e++)
             c.flag(r.events.position(e), r.events.tsumogiri(e));
         }),
     RIICHI_DECLARATION(
@@ -508,18 +591,18 @@ public final class InputSchema {
         (r, c) -> {
           for (int seats = r.events.declaredSeats(); seats != 0; seats &= seats - 1) {
             int position = r.declaration[Integer.numberOfTrailingZeros(seats)];
-            if (position >= r.fromPosition) c.flag(position, true);
+            c.flag(position, true);
           }
         }),
     /** この打牌を鳴いた相対席。公開順の形式では、鳴いた席を副露イベントに置く。 */
     CALLED_BY(
         v -> FieldSpec.ids(v.seats()),
         (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
+          for (int e = 0; e < r.events.events(); e++)
             c.id(r.events.position(e), r.events.calledBy(e));
         },
         (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
+          for (int i = 0; i < r.events.meldEntries(); i++) {
             int e = r.events.meldEntry(i);
             switch (r.events.kind(e)) {
               case CHI, PON, DAIMINKAN -> c.id(r.events.position(e), r.events.author(e));
@@ -538,7 +621,7 @@ public final class InputSchema {
           }
         },
         (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
+          for (int i = 0; i < r.events.meldEntries(); i++) {
             int e = r.events.meldEntry(i);
             Meld meld = r.events.meld(e);
             c.id(r.events.position(e), r.tokens.token(meld.called()));
@@ -548,7 +631,7 @@ public final class InputSchema {
     SOURCE(
         v -> FieldSpec.ids(v.seats()),
         (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
+          for (int i = 0; i < r.events.meldEntries(); i++) {
             int e = r.events.meldEntry(i);
             Meld meld = r.events.meld(e);
             if (meld.source() != Meld.RelativeSource.NONE)
@@ -559,7 +642,7 @@ public final class InputSchema {
     AKA_SOURCE(
         v -> oneOf(Meld.AkaSource.class, v),
         (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
+          for (int i = 0; i < r.events.meldEntries(); i++) {
             int e = r.events.meldEntry(i);
             Meld meld = r.events.meld(e);
             c.value(r.events.position(e), meld.aka());
@@ -569,7 +652,7 @@ public final class InputSchema {
     DISCARD_INDEX(
         v -> FieldSpec.ids(v.maxDiscards()),
         (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
+          for (int e = 0; e < r.events.events(); e++)
             c.id(r.events.position(e), r.events.discardIndex(e));
         }),
     /** イベントを起こした席が、この時点で立直している。 */
@@ -577,7 +660,7 @@ public final class InputSchema {
         v -> FieldSpec.flag(),
         (r, c) -> {
           if (r.events.declaredSeats() == 0) return;
-          for (int e = r.fromRecord; e < r.events.events(); e++) {
+          for (int e = 0; e < r.events.events(); e++) {
             int declaration = r.events.riichiDeclaration(r.events.author(e));
             c.flag(r.events.position(e), declaration >= 0 && declaration < e);
           }
@@ -654,12 +737,25 @@ public final class InputSchema {
     /** この手で和了するときの役満の倍率。 */
     WIN_YAKUMAN(v -> FieldSpec.count(ObservationSchema.MAX_YAKUMAN)),
     /** 立直して和了したときに開く裏ドラ表示の数。 */
-    URA_INDICATORS(v -> FieldSpec.count(Limits.MAX_INDICATORS));
+    URA_INDICATORS(v -> FieldSpec.count(Limits.MAX_INDICATORS)),
+    /** この手の打牌に誰もロンしなかったら起きる途中流局（打牌の無い手と、起きない手は 0）。 */
+    ABORTS(v -> oneOf(PassedAbort.class, v), InputFeature.ABORTIVE_DISCARDS);
 
     private final Function<Variant, FieldSpec> spec;
+    private final InputFeature feature;
 
     TransitionField(Function<Variant, FieldSpec> spec) {
+      this(spec, null);
+    }
+
+    TransitionField(Function<Variant, FieldSpec> spec, InputFeature feature) {
       this.spec = spec;
+      this.feature = feature;
+    }
+
+    @Override
+    public InputFeature feature() {
+      return feature;
     }
 
     @Override
@@ -691,7 +787,7 @@ public final class InputSchema {
         v -> FieldSpec.ids(v.seats()),
         (r, c) -> {
           for (int seat = 0; seat < r.seatCount; seat++) c.id(r.firstSeat + seat, seat);
-          for (int e = r.fromRecord; e < r.events.events(); e++)
+          for (int e = 0; e < r.events.events(); e++)
             c.id(r.firstEvent + r.events.position(e), r.events.author(e));
         }),
     /** イベントの番号（局のトークンでは、今までのイベントの数）。 */
@@ -699,7 +795,7 @@ public final class InputSchema {
         v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1) + 1),
         (r, c) -> {
           c.id(0, r.events.publicEvents());
-          for (int p = r.fromPosition; p < r.events.publicEvents(); p++) c.id(r.firstEvent + p, p);
+          for (int p = 0; p < r.events.publicEvents(); p++) c.id(r.firstEvent + p, p);
         }),
     /** 席の立直宣言の位置。公開順の形式では、そのイベントまでに判明した位置を使う。 */
     OWNER_RIICHI_EVENT(
@@ -720,7 +816,7 @@ public final class InputSchema {
         v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1)),
         (r, c) -> {
           if (r.events.meldEntries() == 0) return;
-          for (int p = r.fromPosition; p < r.events.publicEvents(); p++) {
+          for (int p = 0; p < r.events.publicEvents(); p++) {
             int e = r.events.entity(p);
             int link = e < 0 ? r.events.kanEvent(-1 - e) : r.events.link(e);
             c.id(r.firstEvent + p, r.events.position(link));

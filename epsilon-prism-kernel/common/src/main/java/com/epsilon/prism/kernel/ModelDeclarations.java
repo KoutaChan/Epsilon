@@ -1,5 +1,6 @@
 package com.epsilon.prism.kernel;
 
+import com.epsilon.prism.kernel.ModelSchema.Board;
 import com.epsilon.prism.kernel.ModelSchema.Element;
 import com.epsilon.prism.kernel.ModelSchema.FeedForward;
 import com.epsilon.prism.kernel.ModelSchema.Input;
@@ -104,6 +105,19 @@ public final class ModelDeclarations {
         || model.stages().contains(Stage.SEGMENT_BIAS) != !model.segments().isEmpty()
         || model.stages().contains(Stage.COUNT_TILES) != (model.countWidth() > 0))
       throw new IllegalArgumentException("Candidate axes do not match stages");
+    if (model.boards().size() > 1) throw new IllegalArgumentException("More than one board");
+    for (Board board : model.boards()) {
+      long pairs = (long) model.tiles() * model.tiles();
+      if ((board.layerStages() != 0 && board.layerStages() != model.layers().size())
+          || board.rawChannels() >= board.channels()
+          || board.groups() >= Integer.SIZE - 1
+          || board.nukiTile() > model.tiles()
+          || board.memberships().size() != pairs)
+        throw new IllegalArgumentException("Invalid board stages or tile groups");
+      for (int bits : board.memberships())
+        if (bits >>> board.groups() != 0)
+          throw new IllegalArgumentException("Board membership outside its groups");
+    }
     weightBytes(model);
   }
 

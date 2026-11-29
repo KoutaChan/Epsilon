@@ -46,7 +46,7 @@ public final class GrpBackground implements AutoCloseable {
   /** 閉じるときに実行中の作業を待つ間、ログを 1 行書く間隔（秒）。 */
   private static final long CLOSE_NOTE_SECONDS = 60;
 
-  /** 学び直しの途中で、要求が取り消されたかを control から読む間隔（ナノ秒）。 */
+  /** 学び直しの途中で、頼みが取り消されたかを control から読む間隔（ナノ秒）。 */
   private static final long CANCEL_CHECK_NANOS = TimeUnit.SECONDS.toNanos(1);
 
   /** 作業の合間に通るゲート。run が一時停止している間は戻らない。 */

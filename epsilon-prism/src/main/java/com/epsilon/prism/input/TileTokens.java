@@ -73,7 +73,7 @@ public final class TileTokens {
   }
 
   /** ドラ表示の枚数に抜きドラの 1 翻を加えて書く牌のトークン。該当する牌がなければ −1。 */
-  int nukiDoraToken() {
+  public int nukiDoraToken() {
     return nukiDoraToken;
   }
 

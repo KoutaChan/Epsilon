@@ -571,10 +571,6 @@ public final class HipReference {
           float[] logits = new float[tokens];
           float maximum = Float.NEGATIVE_INFINITY;
           for (int j = 0; j < tokens; j++) {
-            if (options.causal() && i >= fixed && (j < fixed || j > i)) {
-              logits[j] = Float.NEGATIVE_INFINITY;
-              continue;
-            }
             int[] segments = pairs[j];
             float dot = 0f;
             for (int d = 0; d < 16; d++) {

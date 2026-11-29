@@ -21,7 +21,6 @@ import com.epsilon.prism.hip.HipLibrary;
 import com.epsilon.prism.input.BatchPlan;
 import com.epsilon.prism.input.HostInputs;
 import com.epsilon.prism.kernel.KernelProvider.Backend;
-import com.epsilon.prism.model.ModelShapes;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
@@ -46,7 +45,7 @@ import org.testng.annotations.Test;
  * ネットワークから作る重みの束とバージョン番号、ページ固定の blob の中のバッチの領域、バッチの順に並べた s と答え。
  *
  * <ul>
- *   <li>乱数を足した V2・V3・V4_S の重みで、s が参照の s とビットで同じ。参照の s は、同じ重みの束で、同じ O を
+ *   <li>乱数を足した V2・V3 の重みで、s が参照の s とビットで同じ。参照の s は、同じ重みの束で、同じ O を
  *       要求の順に 1 つのバッチにして直に計算したもの。トークンの上限でバッチを分けても（S の順に並べ替える）ビットで同じ。参照は行ごとに
  *       閉じた計算だから。σ は貪欲に選んだ手の one-hot。
  *   <li>重みの束は読んだネットワークと合う。s と eager の BF16 の s の差は相対 RMS 4e-2 以内。層 0 の q・k・v は折り込んだ表から 1 回の
@@ -72,7 +71,7 @@ public class NetworkPolicyHipTest {
 
   @DataProvider
   public Object[][] shapes() {
-    return new Object[][] {{ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4_S}};
+    return new Object[][] {{ShapeArm.V2}, {ShapeArm.V3}};
   }
 
   @Test(timeOut = 900_000, dataProvider = "shapes")
@@ -191,9 +190,9 @@ public class NetworkPolicyHipTest {
     }
   }
 
-  @Test(dataProvider = "eagerArms", dataProviderClass = ModelShapes.class)
-  public void unsupportedShapesSelectEagerBeforePacking(PrismShape shape) {
-    PrismNetwork network = new PrismNetwork(FOUR_PLAYER, shape);
+  @Test
+  public void unsupportedShapesSelectEagerBeforePacking() {
+    PrismNetwork network = new PrismNetwork(FOUR_PLAYER, new PrismShape.V2(64, 128, 64, 2));
     assertTrue(
         CollectionPlans.select(
                 network.declaration(),
@@ -201,7 +200,6 @@ public class NetworkPolicyHipTest {
                 Precision.BFLOAT16,
                 KernelInputs.capacity(
                     network.format(), BatchPlan.Capacity.standard(network.format())),
-                false,
                 Backend.HIP,
                 List.of())
             .isEmpty());

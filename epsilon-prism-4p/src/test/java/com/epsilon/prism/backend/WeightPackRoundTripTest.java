@@ -38,8 +38,7 @@ public class WeightPackRoundTripTest {
       {ShapeArm.V3.shape(ShapeArm.V3_DEPTH)},
       {ShapeArm.V3_ONE_STAGE.shape(ShapeArm.V3_DEPTH)},
       {ShapeArm.V3_CONTEXT_512.shape(ShapeArm.V3_DEPTH)},
-      {ShapeArm.V4_S.shape()},
-      {ShapeArm.V4_M.shape()},
+      {ShapeArm.V4.shape()},
     };
   }
 
@@ -56,7 +55,7 @@ public class WeightPackRoundTripTest {
 
   @DataProvider
   public Object[][] packFormats() {
-    return new Object[][] {{PrismShape.standard(2)}, {ShapeArm.V4_S.shape()}};
+    return new Object[][] {{PrismShape.standard(2)}};
   }
 
   /**

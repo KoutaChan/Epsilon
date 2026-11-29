@@ -72,7 +72,7 @@ public class ThreePlayerFirstSwitchTest {
                 "phi.grp.threads=1"));
     assignments.addAll(List.of(more));
     PrismSettings settings = ThreePlayerSettings.of(assignments.toArray(String[]::new));
-    return new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed());
+    return settings.phiSetup();
   }
 
   /** g000 を書き、state.json の次のコホートを {@code next} にする。 */
@@ -313,9 +313,7 @@ public class ThreePlayerFirstSwitchTest {
   public void threePlayerScoreSmoothIsAProblemWithAnEnglishReason() {
     String reason = "The score-smooth sigma is not measured for TENHOU_3P";
     PrismSettings direct = ThreePlayerSettings.of("phi.source=SCORE_SMOOTH");
-    List<String> problems =
-        PhiControl.problems(
-            new PhiSetup(direct.phi(), direct.run().variant(), direct.run().seed()));
+    List<String> problems = PhiControl.problems(direct.phiSetup());
     Assert.assertEquals(problems.size(), 1, problems.toString());
     Assert.assertTrue(
         problems.getFirst().startsWith("The Φ of the settings cannot be opened: "),
@@ -326,9 +324,7 @@ public class ThreePlayerFirstSwitchTest {
         PhiControl.problems(setup("phi.start.kind=SCORE_SMOOTH")).getFirst().endsWith(reason));
     Assert.assertEquals(PhiControl.problems(setup()), List.of());
     PrismSettings rank = ThreePlayerSettings.of("phi.source=SCORE_RANK");
-    Assert.assertEquals(
-        PhiControl.problems(new PhiSetup(rank.phi(), rank.run().variant(), rank.run().seed())),
-        List.of());
+    Assert.assertEquals(PhiControl.problems(rank.phiSetup()), List.of());
     IllegalArgumentException opened =
         Assert.expectThrows(
             IllegalArgumentException.class,

@@ -18,7 +18,6 @@ import com.epsilon.prism.core.CrnSeeds;
 import com.epsilon.prism.grp.ActivePhi;
 import com.epsilon.prism.grp.GameLogObserver;
 import com.epsilon.prism.grp.GrpFiles;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.luck.LedgerFit;
 import com.epsilon.prism.luck.LuckSettlement;
 import com.epsilon.prism.policy.NetworkPolicy;
@@ -184,7 +183,7 @@ final class CollectStep implements Step<PrismIteration> {
 
   /** コホート {@code t} で主経路の半荘を記録するオブザーバーを開く。記録しない run では null。開けなければ警告を 1 回ログに書いて null を返す。 */
   private static GameLogObserver gameLog(int t, ActivePhi phi, PrismSettings settings) {
-    if (!new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()).records()) {
+    if (!settings.phiSetup().records()) {
       return null;
     }
     try {

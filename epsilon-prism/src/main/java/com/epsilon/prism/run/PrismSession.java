@@ -16,7 +16,6 @@ import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.prism.eval.EvaluationJobs;
 import com.epsilon.prism.grp.GrpBackground;
 import com.epsilon.prism.grp.GrpFiles;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.learn.Fit;
 import com.epsilon.prism.luck.LedgerCalibrator;
 import com.epsilon.prism.luck.LedgerReport;
@@ -85,10 +84,7 @@ final class PrismSession implements RunSession<PrismSettings, PrismState, PrismI
     try {
       RunControl control = launch.control();
       GrpBackground background =
-          GrpBackground.start(
-              new GrpFiles(run.root()),
-              new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()),
-              control::awaitRunning);
+          GrpBackground.start(new GrpFiles(run.root()), settings.phiSetup(), control::awaitRunning);
       background.request();
       return new PrismSession(
           launch,

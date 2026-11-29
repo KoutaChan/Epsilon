@@ -12,7 +12,6 @@ import com.epsilon.prism.ThreePlayerSettings;
 import com.epsilon.prism.grp.GrpFiles;
 import com.epsilon.prism.grp.PhiEntry;
 import com.epsilon.prism.grp.PhiHistory;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.rows.CohortWriter;
 import com.epsilon.prism.run.Snapshot;
 import com.epsilon.prism.settings.PrismSettings;
@@ -223,8 +222,7 @@ public class ThreePlayerGrpCommandsTest {
     PrismSettings settings =
         ThreePlayerSettings.create(run, List.of(), assignments.toArray(String[]::new));
     Files.writeString(run.resolve("state.json"), "{\"format\": 1, \"next\": " + next + "}");
-    return PhiHistory.initialize(
-        files, new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()));
+    return PhiHistory.initialize(files, settings.phiSetup());
   }
 
   /** 最終の順位が局末の点数と無関係な三人打ちの半荘を作る（局末は 2〜8 個で、次の局は 1 局ずつ進む）。 */

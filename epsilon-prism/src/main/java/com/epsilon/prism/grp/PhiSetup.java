@@ -2,7 +2,6 @@ package com.epsilon.prism.grp;
 
 import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.prism.variant.PrismVariant;
 import java.util.Objects;
 
 /**
@@ -10,18 +9,15 @@ import java.util.Objects;
  *
  * @param phi Φ のセクション
  * @param variant ルール（四人打ちか三人打ちか）
+ * @param utility Φ が最終順位に付ける効用
  * @param seed run の乱数の種
  */
-public record PhiSetup(PhiSettings phi, Variant variant, long seed) {
+public record PhiSetup(PhiSettings phi, Variant variant, RankUtility utility, long seed) {
 
   public PhiSetup {
     Objects.requireNonNull(phi, "phi");
     Objects.requireNonNull(variant, "variant");
-  }
-
-  /** このルールでの順位の効用。入力の形式で決まる。 */
-  public RankUtility utility() {
-    return PrismVariant.of(variant).input().utility();
+    Objects.requireNonNull(utility, "utility");
   }
 
   /** 自分の GRP の設定を返す。出どころが自分の GRP でなければ IllegalStateException を投げる。 */

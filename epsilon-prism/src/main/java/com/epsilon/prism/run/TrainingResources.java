@@ -8,7 +8,6 @@ import com.epsilon.prism.grp.ActivePhi;
 import com.epsilon.prism.grp.GrpFiles;
 import com.epsilon.prism.grp.PhiResolver;
 import com.epsilon.prism.grp.PhiSettings;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.grp.PhiValue;
 import com.epsilon.prism.settings.PrismSettings;
 import java.io.IOException;
@@ -66,10 +65,7 @@ public final class TrainingResources implements AutoCloseable {
         }
       }
       table = new TableLoop(settings.table());
-      resolver =
-          PhiResolver.open(
-              new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()),
-              new GrpFiles(root));
+      resolver = PhiResolver.open(settings.phiSetup(), new GrpFiles(root));
       return new TrainingResources(runtime, learning, table, resolver);
     } catch (IOException | RuntimeException | Error failure) {
       try (runtime;

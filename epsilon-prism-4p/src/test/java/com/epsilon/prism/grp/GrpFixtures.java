@@ -179,7 +179,7 @@ final class GrpFixtures {
   /** テストの設定の既定値に「キーのパス=値」の上書きを重ねて、GRP の裏の処理と Φ の決め方が受け取る値を作る。 */
   static PhiSetup setup(String... assignments) {
     PrismSettings settings = TestSettings.of(assignments);
-    return new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed());
+    return settings.phiSetup();
   }
 
   /** 自前の GRP の run で、点数の順位から始め、学び直しは手動、切り替えは提案だけにしたもの（上書きを重ねる）。 */

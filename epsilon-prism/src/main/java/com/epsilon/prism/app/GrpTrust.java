@@ -14,7 +14,6 @@ import com.epsilon.grp.train.GrpTrained;
 import com.epsilon.grp.train.TrustGames;
 import com.epsilon.prism.grp.GrpFiles;
 import com.epsilon.prism.grp.PhiSettings;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.grp.TrustTrial;
 import com.epsilon.prism.settings.PrismSettings;
 import java.io.PrintStream;
@@ -86,12 +85,7 @@ public record GrpTrust(
       span = new Span(latest.getAsInt(), latest.getAsInt());
     }
     TrustTrial trial =
-        TrustTrial.run(
-            files,
-            new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()),
-            span.first(),
-            span.last(),
-            resamples);
+        TrustTrial.run(files, settings.phiSetup(), span.first(), span.last(), resamples);
     TrustGames trust = trial.trust();
     GateReport gate = trial.gate();
     GrpTrained trained = trial.trained();

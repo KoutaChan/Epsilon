@@ -72,7 +72,8 @@ public record SwitchGrp(
             List.of(
                 "The run " + run + " has the Φ source " + phi.source() + ", which has no Φ modes"));
       }
-      var setup = new PhiSetup(phi, settings.run().variant(), settings.run().seed());
+      var setup =
+          new PhiSetup(phi, settings.run().variant(), settings.utility(), settings.run().seed());
       Optional<ModeLine> appended =
           PhiControl.switchMode(run, setup, mode.get(), cutoff, from, reason);
       return Outcome.ok(

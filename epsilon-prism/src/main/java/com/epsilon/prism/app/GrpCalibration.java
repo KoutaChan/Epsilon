@@ -7,7 +7,6 @@ import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Range;
 import com.epsilon.prism.grp.GrpFiles;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.grp.RankCalibration;
 import com.epsilon.prism.settings.PrismSettings;
 import java.io.IOException;
@@ -25,7 +24,7 @@ public record GrpCalibration(
   public Outcome run(Context<PrismSettings> context) throws IOException {
     context.requireNoLayers();
     var settings = PrismApp.latest(run);
-    var setup = new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed());
+    var setup = settings.phiSetup();
     var lines = RankCalibration.read(new GrpFiles(run), setup, cohort);
     var out = context.out();
     var header = new StringBuilder("nextRound\tdirection\tgap\trank\tseatHands");

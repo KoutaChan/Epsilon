@@ -155,7 +155,8 @@ public final class PhiResolver implements AutoCloseable {
                               + " in "
                               + files.phiHistory()));
       case PhiSettings.FixedGrp fixed ->
-          PhiScorer.original(new PhiSetup(iteration, setup.variant(), setup.seed()));
+          PhiScorer.original(
+              new PhiSetup(iteration, setup.variant(), setup.utility(), setup.seed()));
       case PhiSettings.ScoreRank rank ->
           PhiEntry.scoreOnly(PhiEntryKind.SCORE_RANK, setup.variant());
       case PhiSettings.ScoreSmooth smooth ->

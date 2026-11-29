@@ -21,6 +21,7 @@ import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.eval.OpponentRules;
 import com.epsilon.prism.grp.LateSettings;
 import com.epsilon.prism.grp.PhiSettings;
+import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.noise.NoiseSettings;
 import com.epsilon.prism.variant.PrismVariant;
 import java.util.Map;
@@ -131,9 +132,14 @@ public record PrismSettings(
     }
   }
 
-  /** run のルールでの順位の効用を返す。効用は入力の形式が決める。 */
+  /** run の順位の効用（{@code run.utility}）を返す。 */
   public RankUtility utility() {
-    return module().input().utility();
+    return run.utility();
+  }
+
+  /** GRP の裏の処理と、Φ を決める処理に渡す設定を返す。 */
+  public PhiSetup phiSetup() {
+    return new PhiSetup(phi, run.variant(), run.utility(), run.seed());
   }
 
   /** run のルールに対応する PRISM のモジュールを返す。 */

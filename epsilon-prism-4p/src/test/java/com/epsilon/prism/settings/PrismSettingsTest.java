@@ -10,6 +10,7 @@ import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
 import com.epsilon.agent.settings.Toml;
 import com.epsilon.mahjong.engine.DrawOrder;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.app.PrismApp;
@@ -89,6 +90,29 @@ public class PrismSettingsTest {
    * だけ受け付ける。学習率のピークの倍率は FULL で 1、GAIN で TEMPO の倍率。ピークと下限の倍率を分けた学習の設定は、同じ倍率なら 1 つの
    * 倍率の設定と同じ。
    */
+  @Test
+  public void theRunUtilityIsTenhouByDefaultAndReachesPhi() {
+    PrismSettings defaults = TestSettings.of();
+    Assert.assertEquals(defaults.utility(), RankUtility.TENHOU);
+    Assert.assertEquals(defaults.phiSetup().utility(), RankUtility.TENHOU);
+    PrismSettings average = TestSettings.of("run.utility=AVERAGE_RANK_TENHOU_SPAN");
+    Assert.assertEquals(average.utility(), RankUtility.AVERAGE_RANK_TENHOU_SPAN);
+    Assert.assertEquals(average.phiSetup().utility(), RankUtility.AVERAGE_RANK_TENHOU_SPAN);
+    // 平均順位に比例し、1 位と最下位の差は TENHOU と同じ
+    for (Variant variant : Variant.values()) {
+      int last = variant.seats() - 1;
+      double scale =
+          (RankUtility.TENHOU.value(variant, 0) - RankUtility.TENHOU.value(variant, last)) / 2;
+      for (int rank = 0; rank <= last; rank++) {
+        Assert.assertEquals(
+            RankUtility.AVERAGE_RANK_TENHOU_SPAN.value(variant, rank),
+            scale * RankUtility.AVERAGE_RANK.value(variant, rank),
+            1e-12,
+            variant + " rank " + rank);
+      }
+    }
+  }
+
   @Test
   public void consolidationIsOffByDefaultAndDueEveryPeriodOnceTheWindowIsKept() {
     FittingSettings defaults = TestSettings.of().fit();

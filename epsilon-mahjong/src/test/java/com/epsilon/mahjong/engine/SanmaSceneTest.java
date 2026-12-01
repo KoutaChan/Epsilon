@@ -418,11 +418,11 @@ public class SanmaSceneTest {
   }
 
   /**
-   * 立直中に抜けるのは、ツモった北だけ。ツモ和了できる北を抜いた立直の席は、局の終わりまで振聴になる。抜いた北は河に入らないが、
-   * 次の和了牌にもロンできない。
+   * 立直中に抜けるのは、ツモった北だけ。ツモ和了できる北を抜いても、抜いた北は河に入らないので振聴にならず（天鳳と同じ）、次の和了牌に
+   * ロンできる。
    */
   @Test
-  public void aRiichiSeatTakesOutOnlyTheDrawnNorthAndSkippingATsumoIsFuriten() {
+  public void aRiichiSeatTakesOutOnlyTheDrawnNorthAndTheNukiIsNotFuriten() {
     EngineScene scene =
         EngineScene.first(VARIANT)
             .hand(0, "123p456p789s11z44z")
@@ -439,11 +439,10 @@ public class SanmaSceneTest {
     Assert.assertTrue(scene.turnOf(0));
     Assert.assertEquals(
         scene.legal(0), List.of("DAHAI_TSUMOGIRI(5p)"), "the north in the hand stays");
-    Assert.assertTrue(scene.engine.full().furiten(0));
+    Assert.assertFalse(scene.engine.full().furiten(0));
     scene.play("0:DAHAI_TSUMOGIRI(5p)");
     scene.play("1:DAHAI_TSUMOGIRI(E)");
-    Assert.assertTrue(scene.turnOf(2), "the furiten riichi seat has no ron on its winning tile");
-    Assert.assertTrue(scene.engine.full().furiten(0));
+    Assert.assertEquals(scene.legal(0), List.of("RON_AGARI", "PASS"));
   }
 
   /** 九種九牌は三人打ちでも親の第一ツモで選べる。先に自分で北を抜くと第一巡が途切れ、補充の手番では選べない。 */

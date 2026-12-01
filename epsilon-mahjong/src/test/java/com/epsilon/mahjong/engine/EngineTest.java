@@ -727,10 +727,10 @@ public class EngineTest {
   }
 
   /**
-   * 見逃しの同巡振聴は、自分が下家からポンして打牌しても解けず、自分のツモより前の和了牌にはロンできない。次に自分がツモって打牌すると解ける。
+   * 見逃しの同巡振聴は、自分が下家からポンしただけでは解けないが、その後の打牌で解け、自分のツモより前の和了牌にロンできる（天鳳と同じ）。
    */
   @Test
-  public void aShimochaPonKeepsTheSameTurnFuriten() {
+  public void aShimochaPonClearsTheSameTurnFuritenOnTheDiscard() {
     EngineScene scene =
         EngineScene.first(VARIANT)
             .hand(0, "1478m369p149s123z")
@@ -746,25 +746,19 @@ public class EngineTest {
     Assert.assertTrue(scene.engine.full().furiten(2));
     scene.play("3:DAHAI(5p)");
     scene.play("2:PON(5p)");
+    Assert.assertTrue(scene.engine.full().furiten(2), "the call alone keeps the furiten");
     scene.play("2:DAHAI(6s)");
-    Assert.assertTrue(scene.engine.full().furiten(2));
-    Assert.assertEquals(scene.engine.full().waits(2), Tiles.bit(Tiles.S7));
-    scene.play("3:DAHAI_TSUMOGIRI(7s)");
-    Assert.assertTrue(scene.turnOf(0), "the furiten seat has no ron on its winning tile");
-    scene.play("0:DAHAI_TSUMOGIRI(9p)");
-    scene.play("1:DAHAI_TSUMOGIRI(E)");
-    scene.play("2:DAHAI_TSUMOGIRI(S)");
     Assert.assertFalse(scene.engine.full().furiten(2));
+    Assert.assertEquals(scene.engine.full().waits(2), Tiles.bit(Tiles.S7));
     scene.play("3:DAHAI_TSUMOGIRI(7s)");
     Assert.assertEquals(scene.legal(2), List.of("RON_AGARI", "PASS"));
   }
 
   /**
-   * 見逃しの同巡振聴は、自分が下家から大明槓し、嶺上ツモの後に打牌しても解けず、自分のツモより前の和了牌にはロンできない。
-   * 次に自分がツモって打牌すると解ける。
+   * 見逃しの同巡振聴は、自分が下家から大明槓しただけでは解けないが、嶺上ツモの後の打牌で解け、自分のツモより前の和了牌にロンできる。
    */
   @Test
-  public void aShimochaOpenKanKeepsTheSameTurnFuriten() {
+  public void aShimochaOpenKanClearsTheSameTurnFuritenOnTheDiscard() {
     EngineScene scene =
         EngineScene.first(VARIANT)
             .hand(0, "1478m369p149s123z")
@@ -782,15 +776,10 @@ public class EngineTest {
     scene.play("3:DAHAI(7p)");
     Assert.assertEquals(scene.legal(2), List.of("PON(7p)", "DAIMINKAN(7p)", "PASS"));
     scene.play("2:DAIMINKAN(7p)");
+    Assert.assertTrue(scene.engine.full().furiten(2), "the call alone keeps the furiten");
     scene.play("2:DAHAI_TSUMOGIRI(N)");
-    Assert.assertTrue(scene.engine.full().furiten(2));
-    Assert.assertEquals(scene.engine.full().waits(2), Tiles.bit(Tiles.S5) | Tiles.bit(Tiles.S8));
-    scene.play("3:DAHAI_TSUMOGIRI(8s)");
-    Assert.assertTrue(scene.turnOf(0), "the furiten seat has no ron on its winning tile");
-    scene.play("0:DAHAI_TSUMOGIRI(9p)");
-    scene.play("1:DAHAI_TSUMOGIRI(E)");
-    scene.play("2:DAHAI_TSUMOGIRI(S)");
     Assert.assertFalse(scene.engine.full().furiten(2));
+    Assert.assertEquals(scene.engine.full().waits(2), Tiles.bit(Tiles.S5) | Tiles.bit(Tiles.S8));
     scene.play("3:DAHAI_TSUMOGIRI(8s)");
     Assert.assertEquals(scene.legal(2), List.of("RON_AGARI", "PASS"));
   }

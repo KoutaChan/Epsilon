@@ -102,11 +102,10 @@ public class ReplayDriverTest {
   }
 
   /**
-   * 同巡振聴のまま上家・対面からポンした席は振聴が解けてロンでき、記録どおりに再生できる。下家からポンした席のロンはエンジンが出さない
-   * ので、合法でない手になる。
+   * 同巡振聴のままポンした席は、鳴いた相手に依らず（下家からでも）その後の打牌で振聴が解けてロンでき、記録どおりに再生できる。
    */
   @Test
-  public void onlyACallFromTheKamichaOrTheToimenClearsTheSameTurnFuriten() {
+  public void aCallFromAnySeatClearsTheSameTurnFuritenOnTheDiscard() {
     ReplayDriver driver = new ReplayDriver(VARIANT);
     RuleWorkspace ws = new RuleWorkspace(VARIANT);
     driver.replay(
@@ -115,9 +114,9 @@ public class ReplayDriverTest {
     driver.replay(
         game("kamicha-furiten", kamichaPon().round(furitenRon()), 24_000, 30_300, 21_700, 24_000),
         ws);
-    RecordedGame shimocha =
-        game("shimocha-furiten", shimochaPon().round(furitenRon()), 24_000, 30_300, 21_700, 24_000);
-    assertRejected(shimocha, "which no seat can claim");
+    driver.replay(
+        game("shimocha-furiten", shimochaPon().round(furitenRon()), 24_000, 30_300, 21_700, 24_000),
+        ws);
   }
 
   /**
@@ -296,22 +295,26 @@ public class ReplayDriverTest {
   }
 
   /**
-   * 三人打ち: 北の単騎で立直した席 0 が、和了牌の北をツモって抜き、以後ずっと振聴になる。記録では、席 1 が抜いた北に席 0 がロンする。
-   * エンジンは誰もロンできないとみて応答を求めないので合法でない手になる。
+   * 三人打ち: 北の単騎で立直した席 0 が、和了牌の北をツモって抜く。抜いた北は河に入らないので振聴にならず（天鳳と同じ）、席 1 が抜いた北に
+   * 席 0 がロンする（ダブル立直・ドラ 1・北 1 の 40 符 4 翻、親の満貫）。局の終わりまで記録どおりに再生できる。
    */
   @Test
-  public void aRonAfterARiichiNukiOfTheWinningNorthIsIllegal() {
+  public void aRonAfterARiichiNukiOfTheWinningNorthReplays() {
     RoundBuilder builder =
         riichiOnNorth().draw(0, "4z").nuki(0).draw(0, "6z").discard(0, "6z").draw(1, "4z").nuki(1);
     RoundResult.Win win =
         new RoundResult.Win(
-            0, 2_000, ScoringYaku.RIICHI.bit(), 5, 40, 0, 0, 0, RoundOutcome.NO_SEAT);
+            0, 2_000, ScoringYaku.DOUBLE_RIICHI.bit(), 4, 40, 2, 0, 0, RoundOutcome.NO_SEAT);
     RoundResult ron =
         new RoundResult(
-            EndKind.RON, null, List.of(win), 1, 0, 0, new int[] {13_000, -12_000, 0}, new int[0]);
-    assertRejected(
-        game("riichi-nuki-miss", builder.round(ron), 48_000, 23_000, 35_000),
-        "which no seat can claim");
+            EndKind.RON, null, List.of(win), 1, 0, 0, new int[] {12_000, -12_000, 0}, new int[0]);
+    ReplayDriver driver = new ReplayDriver(Variant.TENHOU_3P);
+    RuleWorkspace ws = new RuleWorkspace(Variant.TENHOU_3P);
+    Boundary boundary = driver.start(builder.round(ron), ws);
+    while (boundary == Boundary.DECISIONS) {
+      boundary = driver.step(ws);
+    }
+    Assert.assertEquals(boundary, Boundary.ROUND_END);
   }
 
   /**
@@ -438,7 +441,7 @@ public class ReplayDriverTest {
 
   /**
    * 南 4 局（親は席 3）: 席 1（中の暗刻、5s・8s 待ち）が席 0 の 5s へのロンを見送って同巡振聴になる（その 5s は席 2 がポンする）。
-   * 続いて下家の席 2 が打った 5p をポンして 6s を打つ。記録では、次の席 2 の 7s に席 1 がロンする。
+   * 続いて下家の席 2 が打った 5p をポンして 6s を打つ。続く席 2 の 7s に席 1 がロンする（中のみ 40 符）。
    */
   private static RoundBuilder shimochaPon() {
     return new RoundBuilder(SOUTH_FOUR)

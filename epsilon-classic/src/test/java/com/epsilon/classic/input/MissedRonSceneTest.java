@@ -16,7 +16,7 @@ import org.testng.annotations.Test;
 
 /**
  * 見逃しの振聴が自分の打牌の後に残るかを、場面を作って確かめる。席 1 は配牌で 5s と 3p のシャンポン待ち（断么九）の聴牌。立直して
- * いない席の見逃しは自分の打牌で消え、下家から鳴いた後の最初の打牌でだけ残る。遷移の入力も、エンジンのこの進み方と同じ値を持つ。
+ * いない席の見逃しは自分の打牌で消える。下家から鳴いた後の打牌でも消える（天鳳と同じ）。遷移の入力も、エンジンのこの進み方と同じ値を持つ。
  */
 public class MissedRonSceneTest {
 
@@ -32,7 +32,6 @@ public class MissedRonSceneTest {
             Action.Type.PASS, RonFuritenKind.TEMPORARY));
     Observation turn = scene.play().observe(1);
     assertTrue(turn.furitenTemporary());
-    assertFalse(RoundRules.afterCallFromShimocha(turn));
     assertTrue(scene.legal(1).contains("RIICHI_TSUMOGIRI(E)"), scene.legal(1).toString());
     assertRonFuriten(
         turn,
@@ -48,15 +47,14 @@ public class MissedRonSceneTest {
     RuleScene scene = scene("3p5s").play("0:DAHAI_TSUMOGIRI(3p)").play("1:PON(3p)");
     Observation afterPon = scene.observe(1);
     assertTrue(afterPon.furitenTemporary());
-    assertFalse(RoundRules.afterCallFromShimocha(afterPon));
     assertRonFuriten(afterPon, Map.of(Action.Type.DAHAI, RonFuritenKind.NONE));
     scene.play("1:DAHAI(2m)").play("2:DAHAI_TSUMOGIRI(5s)");
     assertFalse(scene.observe(1).furitenTemporary());
   }
 
-  /** 下家の 3p をポンすると、その後の打牌でも見逃しの振聴が残る。 */
+  /** 下家の 3p をポンしても、ポンだけでは見逃しの振聴が残り、その後の打牌で消える。 */
   @Test
-  public void aDiscardAfterAPonFromTheRightKeepsTheMissedRon() {
+  public void aDiscardAfterAPonFromTheRightAlsoClearsTheMissedRon() {
     RuleScene scene =
         scene("1z9m3p5s")
             .play("0:DAHAI_TSUMOGIRI(E)")
@@ -66,14 +64,13 @@ public class MissedRonSceneTest {
         scene.observe(1),
         Map.of(
             Action.Type.RON_AGARI, RonFuritenKind.NONE,
-            Action.Type.PON, RonFuritenKind.TEMPORARY,
+            Action.Type.PON, RonFuritenKind.NONE,
             Action.Type.PASS, RonFuritenKind.TEMPORARY));
     Observation afterPon = scene.play("1:PON(3p)").observe(1);
     assertTrue(afterPon.furitenTemporary());
-    assertTrue(RoundRules.afterCallFromShimocha(afterPon));
-    assertRonFuriten(afterPon, Map.of(Action.Type.DAHAI, RonFuritenKind.TEMPORARY));
+    assertRonFuriten(afterPon, Map.of(Action.Type.DAHAI, RonFuritenKind.NONE));
     scene.play("1:DAHAI(2m)").play("2:DAHAI_TSUMOGIRI(5s)");
-    assertTrue(scene.observe(1).furitenTemporary());
+    assertFalse(scene.observe(1).furitenTemporary());
   }
 
   /**

@@ -631,7 +631,7 @@ public final class ClassicTokenizer {
       RiichiState riichi = resultingRiichi(o, type);
       Meld meld = current.hand().meldOf(o, legal);
       writeAction(o, action, legal, type, riichi, meld);
-      RonFuritenKind ronFuriten = ronFuriten(o, type, ronLegal, meld);
+      RonFuritenKind ronFuriten = ronFuriten(o, type, ronLegal);
       long called = calledIntoMeld(o, type, meld);
       int transitions = Buckets.transitions(o, action);
       for (int transition = 0; transition < transitions; transition++) {
@@ -1030,13 +1030,9 @@ public final class ClassicTokenizer {
 
   /**
    * この手を選んだ後に残る見逃しの振聴。ロンを選べば振聴は残らない。ロンできる局面か、すでに見逃しの振聴なら、立直中は局の終わりまで
-   * 残る。立直していなければ、打牌の無い手（見送り・槓）では同巡の間残り、自分が打牌する手では消える。ただし、下家から鳴いた後の
-   * 最初の打牌では消えずに残る。
-   *
-   * @param meld この手が作る面子（作らない手は null）
+   * 残る。立直していなければ、打牌の無い手（見送り・槓）では同巡の間残り、自分が打牌する手（チー・ポンの後の打牌を含む）では消える。
    */
-  private static RonFuritenKind ronFuriten(
-      Observation o, ActionType type, boolean ronLegal, Meld meld) {
+  private static RonFuritenKind ronFuriten(Observation o, ActionType type, boolean ronLegal) {
     if (type == ActionType.RON_AGARI || !(ronLegal || o.furitenTemporary())) {
       return RonFuritenKind.NONE;
     }
@@ -1045,8 +1041,7 @@ public final class ClassicTokenizer {
     }
     boolean cleared =
         switch (type) {
-          case DAHAI, RIICHI_DAHAI -> !RoundRules.afterCallFromShimocha(o);
-          case CHI, PON -> !RoundRules.calledFromShimocha(meld);
+          case DAHAI, RIICHI_DAHAI, CHI, PON -> true;
           default -> false;
         };
     return cleared ? RonFuritenKind.NONE : RonFuritenKind.TEMPORARY;

@@ -27,30 +27,4 @@ public final class RoundRules {
     Meld.Type type = o.meld(previous).type();
     return type != Meld.Type.CHI && type != Meld.Type.PON;
   }
-
-  /**
-   * 手番の打牌が、下家からポン・大明槓で鳴いた後の最初の打牌か（大明槓なら嶺上のツモの後の打牌）。立直していない席の見逃しの
-   * 振聴は自分の打牌で消えるが、この打牌でだけは消えずに残る。
-   *
-   * @param o 手番の判断の記録（ツモの後か、チー・ポンの後の打牌）
-   * @return 下家から鳴いた後、まだ打牌していなければ true
-   */
-  public static boolean afterCallFromShimocha(Observation o) {
-    for (int event = o.events() - 1; event >= 0; event--) {
-      if (o.eventAuthor(event) != 0 || o.eventKind(event) == EventKind.DISCARD) {
-        return false;
-      }
-      if (o.eventKind(event) == EventKind.MELD && calledFromShimocha(o.meld(event))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** 下家の打牌を鳴いてできた面子か（ポンか大明槓）。加槓は元のポンの鳴いた相手を持つが、鳴きではないので含めない。 */
-  public static boolean calledFromShimocha(Meld meld) {
-    Meld.Type type = meld.type();
-    return (type == Meld.Type.PON || type == Meld.Type.DAIMINKAN)
-        && meld.source() == Meld.RelativeSource.SHIMOCHA;
-  }
 }

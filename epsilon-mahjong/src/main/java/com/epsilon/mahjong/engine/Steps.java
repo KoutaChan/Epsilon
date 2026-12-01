@@ -47,9 +47,6 @@ final class Steps {
    */
   private int drawn = TurnEvent.NONE;
 
-  /** 下家からポン・大明槓で鳴いた席が、まだ次の打牌をしていないなら true。その打牌では見逃しの印を消さない。 */
-  private boolean reverseCall;
-
   /** いまの打牌に誰もロンしなかったら起きる途中流局。無ければ null。 */
   private AbortiveDraw abort;
 
@@ -99,7 +96,6 @@ final class Steps {
     }
     decisions.clear();
     drawn = TurnEvent.NONE;
-    reverseCall = false;
     abort = null;
   }
 
@@ -192,8 +188,8 @@ final class Steps {
   }
 
   /**
-   * 打牌する。純手牌が分かる席は手から牌を除き、見逃しの印を消す。ただし立直中と、下家から鳴いた後の打牌では消さない。上家・対面から
-   * 鳴いた後の打牌（大明槓なら嶺上のツモの後の打牌）では消す。立直が成り立つのは宣言牌が通った後なので、立直の宣言牌でも消す。
+   * 打牌する。純手牌が分かる席は手から牌を除き、見逃しの印を消す。ただし立直中は消さない。鳴いた後の打牌（大明槓なら嶺上のツモの後の
+   * 打牌）でも、鳴いた相手に依らず消す。立直が成り立つのは宣言牌が通った後なので、立直の宣言牌でも消す。
    * 打った席の一発は消える。
    *
    * @param seat 打つ席
@@ -205,11 +201,10 @@ final class Steps {
     if (known(seat)) {
       Hand hand = hands[seat];
       hand.discard(tile);
-      if (!reverseCall && state.riichi(seat) == RiichiState.NONE) {
+      if (state.riichi(seat) == RiichiState.NONE) {
         hand.setMissedRon(false);
       }
     }
-    reverseCall = false;
     state.discard(seat, tile, tsumogiri, riichi);
     state.clearIppatsu(seat);
     drawn = TurnEvent.NONE;
@@ -319,7 +314,6 @@ final class Steps {
     }
     hand.addMeld(meldId);
     state.clearIppatsu();
-    reverseCall = meld.source() == Meld.RelativeSource.SHIMOCHA;
     if (meld.type() == Meld.Type.DAIMINKAN) {
       state.deferDora();
     }
@@ -354,8 +348,8 @@ final class Steps {
 
   /**
    * 手番の席が北を抜く。純手牌が分かる席は、ツモった北があればそれを、無ければ純手牌の北のうち物理 id が最も小さいものを除く。
-   * 立直中に抜いた北が和了牌なら、ツモ和了を見送ったとして見逃しの印を立てる（立直中なので局の終わりまで残る）。立直が役になるので、
-   * 形の上で待っている北ならツモ和了できた。抜いた北への応答は呼び出し元が求める。
+   * 和了牌の北を抜いても見逃しの印は立てない（天鳳の振聴は河の牌だけで見るので、抜いた北は数えない）。抜いた北への応答は呼び出し元が
+   * 求める。
    *
    * @param seat 北を抜く席
    */
@@ -371,16 +365,10 @@ final class Steps {
    */
   void nuki(int seat, int tile) {
     Hand hand = hands[seat];
-    boolean known = known(seat);
-    if (known) {
+    if (known(seat)) {
       hand.take(tile);
     }
     hand.addNuki();
-    if (known
-        && state.riichi(seat) != RiichiState.NONE
-        && Tiles.contains(hand.waits(), Tiles.PEI)) {
-      hand.setMissedRon(true);
-    }
     state.nuki(seat);
     drawn = TurnEvent.NONE;
   }
@@ -394,7 +382,6 @@ final class Steps {
     window.copyFrom(other.window);
     System.arraycopy(other.taken, 0, taken, 0, taken.length);
     drawn = other.drawn;
-    reverseCall = other.reverseCall;
     abort = other.abort;
   }
 

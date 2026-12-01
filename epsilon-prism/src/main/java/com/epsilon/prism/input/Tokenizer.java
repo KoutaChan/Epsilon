@@ -46,7 +46,6 @@ public final class Tokenizer implements InputFormat.RowWriter {
   private final float[] declared = new float[DISCARD_EXACTS.length];
 
   private boolean waitOffered;
-  private boolean tsumoLegal;
   private int passAction;
 
   public Tokenizer(Variant variant) {
@@ -167,11 +166,9 @@ public final class Tokenizer implements InputFormat.RowWriter {
 
   private void writeActions(Observation o, RowInputWriter out) {
     int actions = o.legalActions();
-    tsumoLegal = false;
     passAction = NONE;
     for (int action = 0; action < actions; action++) {
       Action.Type type = o.action(action).type();
-      tsumoLegal |= type == Action.Type.TSUMO_AGARI;
       if (type == Action.Type.PASS) {
         passAction = action;
       }
@@ -274,7 +271,7 @@ public final class Tokenizer implements InputFormat.RowWriter {
       }
       field.count(TransitionField.UKEIRE_KINDS, Long.bitCount(ukeire));
       field.count(TransitionField.WAIT_KINDS, Long.bitCount(waitMask));
-      Furiten furiten = furiten(type, discard, waitMask);
+      Furiten furiten = furiten(discard, waitMask);
       field.value(TransitionField.FURITEN, furiten);
       int live = facts.shapes.liveUkeire();
       out.scalar(transition, TransitionScalar.LIVE_UKEIRE, live);
@@ -335,9 +332,9 @@ public final class Tokenizer implements InputFormat.RowWriter {
   /**
    * 遷移の後の振聴を返す（振聴でなければ null）。待ちが自分の河（この手で捨てる牌を含む）にあれば捨て牌の振聴。自分が打牌する遷移では同巡の
    * 見逃しが消え、立直後の見逃しだけが残る。打牌しない遷移（見送り・槓・北抜き）では、今の見逃しが続く。応答する他家の牌が今の手の形の上の
-   * 待ちに入るときも、見逃しの振聴になる（役が無くてロンできない牌も含む）。立直中にツモ和了できる北を抜いても、立直後の見逃しになる。
+   * 待ちに入るときも、見逃しの振聴になる（役が無くてロンできない牌も含む）。和了牌の北を抜いても振聴にはならない。
    */
-  private Furiten furiten(Action.Type type, Action discard, long waitMask) {
+  private Furiten furiten(Action discard, long waitMask) {
     long river = facts.safety.river(0);
     if (discard != null) {
       river |= Tiles.bit(discard.tile());
@@ -349,7 +346,7 @@ public final class Tokenizer implements InputFormat.RowWriter {
     if (discard != null) {
       return riichi && facts.furitenTemporary ? Furiten.RIICHI_PERSISTENT : null;
     }
-    if (facts.furitenTemporary || waitOffered || riichi && tsumoLegal && type == Action.Type.NUKI) {
+    if (facts.furitenTemporary || waitOffered) {
       return riichi ? Furiten.RIICHI_PERSISTENT : Furiten.TEMPORARY;
     }
     return null;

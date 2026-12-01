@@ -2,6 +2,7 @@ package com.epsilon.prism.input;
 
 import static com.epsilon.mahjong.rules.Variant.TENHOU_3P;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
 import com.epsilon.agent.observe.Observation;
@@ -44,7 +45,7 @@ public class FuritenTransitionTest {
 
   /** 1 索と北のシャンポンで立直した席が、北をツモる。 */
   @Test
-  public void aRiichiSeatThatTakesOutAWinningNorthStaysInFuriten() {
+  public void aRiichiSeatThatTakesOutAWinningNorthIsNotFuriten() {
     PlayedScene scene =
         PlayedScene.first(TENHOU_3P)
             .hand(0, "123p456p789s11s4z4z")
@@ -62,7 +63,7 @@ public class FuritenTransitionTest {
    * 北を 1 枚抜いた後に 1 索と北のシャンポンで立直した席が、4 枚目の北をツモる。抜いた後の手は北を 4 枚とも持つので、待ちは 1 索だけになる。
    */
   @Test
-  public void theFourthNorthTakenOutInRiichiIsAlsoAMissedWin() {
+  public void theFourthNorthTakenOutInRiichiIsNotFuritenEither() {
     PlayedScene scene =
         PlayedScene.first(TENHOU_3P)
             .hand(0, "123p456p789s11s4z4z")
@@ -79,27 +80,24 @@ public class FuritenTransitionTest {
   }
 
   /**
-   * 立直中の席 0 が、ツモ和了できる北を引いた手番を確かめる。北を抜く遷移の振聴は立直後の見逃しで、ロンの見込みは 0、ツモの見込みは残る。
-   * 北を抜くと、エンジンもその席を振聴にする。
+   * 立直中の席 0 が、ツモ和了できる北を引いた手番を確かめる。天鳳の振聴は河の牌だけで見るので、北を抜く遷移は振聴にならず、ロンの見込みも
+   * 残る。北を抜いても、エンジンはその席を振聴にしない。
    */
   private void assertNukiOfAWinningNorth(PlayedScene scene) {
     Observation o = at(scene, 0);
     action(o, Action.Type.TSUMO_AGARI);
     int transition = r.column(action(o, Action.Type.NUKI), ActionColumn.FIRST_TRANSITION);
     assertEquals(
-        r.transition(transition, TransitionField.FURITEN),
-        r.id(TransitionField.FURITEN, Furiten.RIICHI_PERSISTENT));
-    assertEquals(r.discardExact(transition, DiscardExact.RON_ENDS), 0f);
-    assertEquals(r.discardExact(transition, DiscardExact.RON_UTILITY), 0f);
-    assertEquals(r.discardExact(transition, DiscardExact.RON_POINTS), 0f);
+        r.transition(transition, TransitionField.FURITEN), r.id(TransitionField.FURITEN, null));
+    assertTrue(r.discardExact(transition, DiscardExact.RON_POINTS) > 0f, "a ron is still possible");
     assertTrue(
         r.discardExact(transition, DiscardExact.TSUMO_POINTS) > 0f, "a tsumo is still possible");
 
     scene.play("0:NUKI");
-    assertTrue(scene.engine.view(0).furiten(), "the engine keeps the seat in furiten");
+    assertFalse(scene.engine.view(0).furiten(), "a north taken out is not in the river");
     assertTrue(scene.turnOf(0));
     at(scene, 0);
-    assertEquals(r.round(RoundField.FURITEN_RIICHI), 1);
+    assertEquals(r.round(RoundField.FURITEN_RIICHI), 0);
   }
 
   /**

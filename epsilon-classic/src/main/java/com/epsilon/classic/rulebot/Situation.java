@@ -141,8 +141,7 @@ final class Situation {
     lateFirst = late && rank == 0;
     lateLast = late && rank == seats - 1;
     riichi = o.riichi(0);
-    missedRonStays =
-        o.furitenTemporary() && (riichi != RiichiState.NONE || RoundRules.afterCallFromShimocha(o));
+    missedRonStays = o.furitenTemporary() && riichi != RiichiState.NONE;
     declaration = o.declaration();
     scanDiscards(o);
     collectThreats(o);
@@ -215,7 +214,7 @@ final class Situation {
 
   /**
    * 打牌の後に振聴になるか。見逃しの振聴が打牌の後も残るか、形の上の和了牌が自分の河（これから打つ牌を含む）にあれば振聴。
-   * 見逃しの振聴は、立直していなければ自分の打牌で消える。残るのは、立直中と、下家から鳴いた後の最初の打牌だけ。
+   * 見逃しの振聴は、立直していなければ自分の打牌で消え、立直中は残る。
    *
    * @param waits 打牌の後の形の上の和了牌
    * @param discarded 打つ牌の種類

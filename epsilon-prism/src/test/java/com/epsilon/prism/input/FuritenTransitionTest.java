@@ -89,7 +89,7 @@ public class FuritenTransitionTest {
     int transition = r.column(action(o, Action.Type.NUKI), ActionColumn.FIRST_TRANSITION);
     assertEquals(
         r.transition(transition, TransitionField.FURITEN), r.id(TransitionField.FURITEN, null));
-    assertTrue(r.discardExact(transition, DiscardExact.RON_ENDS) > 0f, "a ron is still possible");
+    assertTrue(r.discardExact(transition, DiscardExact.RON_POINTS) > 0f, "a ron is still possible");
     assertTrue(
         r.discardExact(transition, DiscardExact.TSUMO_POINTS) > 0f, "a tsumo is still possible");
 

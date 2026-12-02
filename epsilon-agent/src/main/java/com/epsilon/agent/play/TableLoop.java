@@ -122,13 +122,15 @@ public final class TableLoop implements AutoCloseable {
     final List<Run<Q>> ready = new ArrayList<>();
     final List<GameKey> games;
 
-    int nextGame, activeGames, inFlightTasks, largest;
+    final int mainGameLimit;
+    int nextGame, activeRuns, activeMainGames, inFlightTasks, largest;
     long batches;
     boolean ingressWakeScheduled;
 
     Loop(Table<Q> table) {
       this.table = table;
       games = table.plan.games();
+      mainGameLimit = table.hooks.mainGameLimit(settings);
       admission =
           new InferenceAdmission<>(
               TimeUnit.MICROSECONDS.toNanos(settings.batchWaitMicros()),
@@ -158,7 +160,7 @@ public final class TableLoop implements AutoCloseable {
               && ready.isEmpty()
               && events.isEmpty())
             throw new IllegalStateException(
-                "Table stalled: games=" + activeGames + " inFlight=" + inFlightTasks);
+                "Table stalled: runs=" + activeRuns + " inFlight=" + inFlightTasks);
           long waiting = System.nanoTime();
           table.timer.add(TableStage.DRIVER_BUSY, waiting - busy);
           Event event = admission.awaitEvent(events);
@@ -194,20 +196,22 @@ public final class TableLoop implements AutoCloseable {
     /** 全ての半荘を始めたか打ち切った後で、走っている半荘とタスクが全て終わったなら true。 */
     boolean finished() {
       return (nextGame == games.size() || table.hooks.stopped())
-          && activeGames == 0
+          && activeRuns == 0
           && inFlightTasks == 0;
     }
 
     void refill() {
       int limit = Math.min(games.size(), table.hooks.startable());
-      int additions = Math.min(limit - nextGame, settings.activeGames() - activeGames);
+      int capacity = Math.min(settings.activeGames() - activeRuns, mainGameLimit - activeMainGames);
+      int additions = Math.min(limit - nextGame, capacity);
       // 系列の受け取り先のバックプレッシャーは、走っている半荘があるときだけ掛ける。
       // 全て止めるとライターの進みを知らせるイベントが来なくなり、卓が止まったと誤認する
-      if (additions <= 0 || table.hooks.stopped() || (activeGames > 0 && table.hooks.backlogged()))
+      if (additions <= 0 || table.hooks.stopped() || (activeRuns > 0 && table.hooks.backlogged()))
         return;
       int first = nextGame;
       nextGame += additions;
-      activeGames += additions;
+      activeRuns += additions;
+      activeMainGames += additions;
       int size = taskSize(additions);
       for (int from = 0; from < additions; from += size) {
         int start = first + from, end = first + Math.min(additions, from + size);
@@ -303,8 +307,8 @@ public final class TableLoop implements AutoCloseable {
         case Advanced<?> advanced -> {
           inFlightTasks--;
           if (advanced.failure() != null) throw advanced.failure();
-          // 新しく分けた続きも走っている半荘として数える。こうすると、同時に進める半荘の上限で続きのメモリも抑えられる
-          activeGames += advanced.spawned();
+          // 分岐・写しは全経路にだけ加える。投入済みの経路からは投入上限を超えても分岐できる。
+          activeRuns += advanced.spawned();
           long now = System.nanoTime();
           List<Run<Q>> runs = ((Advanced<Q>) advanced).runs();
           for (int index = 0; index < runs.size(); index++) {
@@ -315,7 +319,10 @@ public final class TableLoop implements AutoCloseable {
                 for (Q query : run.outstanding())
                   admission.add(run.seatOf(query), query.admission(), query, now);
               }
-              case FINISHED -> activeGames--;
+              case FINISHED -> {
+                activeRuns--;
+                if (run.main()) activeMainGames--;
+              }
             }
           }
         }

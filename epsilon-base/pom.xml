@@ -19,7 +19,7 @@
     <!-- 時間のかかるテスト（slow の組）は普段は外し、-Pslow-tests を付けたときだけ流す -->
     <surefire.excludedSlow>,slow</surefire.excludedSlow>
     <testng.version>7.11.0</testng.version>
-    <djl.version>0.40.7-rocm-SNAPSHOT</djl.version>
+    <djl.version>0.40.9-rocm-SNAPSHOT</djl.version>
   </properties>
   <repositories>
     <repository>

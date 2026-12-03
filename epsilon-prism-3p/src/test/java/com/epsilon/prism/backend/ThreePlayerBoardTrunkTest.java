@@ -11,4 +11,9 @@ public class ThreePlayerBoardTrunkTest {
   public void fullHistoryScoresMatchCpu() {
     BoardTrunkScores.verify(Variant.TENHOU_3P, BASELINE_RELATIVE_RMS);
   }
+
+  @Test(groups = "rocm")
+  public void batchingKeepsRowsBitwise() {
+    BoardTrunkScores.verifyBatching(Variant.TENHOU_3P);
+  }
 }

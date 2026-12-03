@@ -13,13 +13,16 @@ void mix(const Shape&, BoardWeights, bool, Neighbors, const uint8_t*, int, int, 
          uint16_t*, Stream stream) {
   launch(stream);
 }
+void mixNormalized(const Shape&, BoardWeights, Neighbors, int, int, int, float, uint16_t*, const float*, uint16_t*,
+                   uint16_t*, Stream stream) {
+  launch(stream);
+}
 void normalizedProjection(const uint16_t*, const float*, float, const uint16_t*, const float*, int, int, int, uint16_t*,
                           uint16_t*, Stream stream) {
   launch(stream);
 }
-void normalize(const uint16_t*, const float*, float, int, int, uint16_t*, Stream stream) { launch(stream); }
-void candidateMemory(const uint16_t*, const uint16_t*, const float*, int, int, int, int, uint16_t*, uint16_t*,
-                     Stream stream) {
+void candidateMemory(const uint16_t*, const float*, float, const uint16_t*, const float*, int, int, int, int, uint16_t*,
+                     uint16_t*, uint16_t*, Stream stream) {
   launch(stream);
 }
 }  // namespace board

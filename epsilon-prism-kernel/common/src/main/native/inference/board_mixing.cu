@@ -192,10 +192,37 @@ __device__ float firstLane(float x) {
 #endif
 }
 
-template <int Inputs, Output Kind, bool Gather = false>
+// 積の行を、書き先の同じ行に書く。
+struct SameRows {
+  __device__ int operator()(int row) const { return row; }
+};
+
+// 積の行は、全ての行の局、全ての席、全ての牌の順に並ぶトークンで、first 番目のトークンから数える。書き先はバッチの行の順。
+struct RowMajor {
+  int first, rows, seats, tiles;
+  __device__ int operator()(int row) const {
+    int token = first + row;
+    int batchRow, position;
+    if (token < rows) {
+      batchRow = token;
+      position = 0;
+    } else if (token < (1 + seats) * rows) {
+      int seat = token - rows;
+      batchRow = seat / seats;
+      position = 1 + seat % seats;
+    } else {
+      int tile = token - (1 + seats) * rows;
+      batchRow = tile / tiles;
+      position = 1 + seats + tile % tiles;
+    }
+    return batchRow * (1 + seats + tiles) + position;
+  }
+};
+
+template <int Inputs, Output Kind, bool Gather = false, class Rows = SameRows>
 __device__ void boardProduct(const uint16_t* input, int inputStride, const uint16_t* weights, int rows, int cols,
                              uint16_t* dest, int destStride, const uint16_t* indices = nullptr,
-                             const float* bias = nullptr) {
+                             const float* bias = nullptr, Rows target = {}) {
   const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
   const int colTiles = (cols + 15) / 16;
   for (int job = warp; job < ((rows + 15) / 16) * colTiles; job += blockDim.x / 32) {
@@ -213,7 +240,7 @@ __device__ void boardProduct(const uint16_t* input, int inputStride, const uint1
 #pragma unroll
     for (int i = 0; i < 8; ++i) {
       int r = firstRow + 2 * i + lane / 16, c = firstCol + lane % 16;
-      if (r < rows && c < cols) store(acc[i], r, c, cols, destStride, bias, Kind, dest);
+      if (r < rows && c < cols) store(acc[i], target(r), c, cols, destStride, bias, Kind, dest);
     }
 #else
     namespace wm = nvcuda::wmma;
@@ -257,7 +284,7 @@ __device__ void boardProduct(const uint16_t* input, int inputStride, const uint1
     __syncwarp();
     for (int i = lane; i < 256; i += 32) {
       int r = firstRow + i / 16, c = firstCol + i % 16;
-      if (r < rows && c < cols) store(tile.result[i], r, c, cols, destStride, bias, Kind, dest);
+      if (r < rows && c < cols) store(tile.result[i], target(r), c, cols, destStride, bias, Kind, dest);
     }
     __syncwarp();
 #endif
@@ -272,7 +299,9 @@ constexpr int kBoardThreads = 128;
 constexpr int kWarpScratchBytes = (kBoardThreads / 32) * 1024;
 #endif
 
-__device__ void normalizeRows(const uint16_t* residual, const float* gain, float epsilon, int count, uint16_t* work) {
+// 正規化した行をブロックの作業領域に書く。copy があれば、幅 kBoardHidden の行として copy にも書く。
+__device__ void normalizeRows(const uint16_t* residual, const float* gain, float epsilon, int count, uint16_t* work,
+                              uint16_t* copy = nullptr) {
   int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
   for (int tile = warp; tile < count; tile += blockDim.x / 32) {
     const uint16_t* x = residual + tile * kBoardHidden + lane;
@@ -287,8 +316,11 @@ __device__ void normalizeRows(const uint16_t* residual, const float* gain, float
     for (int offset = 16; offset; offset /= 2) sum += downLane(sum, offset);
     float inverse = rsqrtf(firstLane(sum) / kBoardHidden + epsilon);
 #pragma unroll
-    for (int i = 0; i < 8; ++i)
-      work[tile * kWorkStride + lane + 32 * i] = pack(values[i] * inverse * gain[lane + 32 * i]);
+    for (int i = 0; i < 8; ++i) {
+      uint16_t bits = pack(values[i] * inverse * gain[lane + 32 * i]);
+      work[tile * kWorkStride + lane + 32 * i] = bits;
+      if (copy) copy[tile * kBoardHidden + lane + 32 * i] = bits;
+    }
   }
 }
 
@@ -304,8 +336,23 @@ __global__ void fixedProjection(const uint16_t* residual, const float* gain, flo
                                               dest + size_t(start) * outputs, outputs, nullptr, bias);
 }
 
-__global__ void fusedBoard(Shape shape, BoardWeights w, int raw, Neighbors neighbors, const uint8_t* categories,
-                           int categoryStride, int seats, int tiles, float epsilon, uint16_t* residual) {
+// 1 つのブロックが局・席・牌のトークンを 16 個受け持つ。最後の正規化を STATE に書き、同じトークンの候補のキーとバリューを
+// バッチの行の順に書く。
+__global__ void fusedMemory(const uint16_t* residual, const float* gain, float epsilon, const uint16_t* weight,
+                            const float* bias, int rows, int seats, int tiles, uint16_t* state, uint16_t* dest) {
+  extern __shared__ __align__(32) unsigned char boardStorage[];
+  uint16_t* normalized = reinterpret_cast<uint16_t*>(boardStorage + kWarpScratchBytes);
+  int start = int(blockIdx.x) * kTile;
+  int count = min(kTile, rows * (1 + seats + tiles) - start);
+  normalizeRows(residual + size_t(start) * kBoardHidden, gain, epsilon, count, normalized,
+                state + size_t(start) * kBoardHidden);
+  __syncthreads();
+  boardProduct<kBoardHidden, Output::kPlain>(normalized, kWorkStride, weight, count, kBoardHidden, dest, kBoardHidden,
+                                             nullptr, bias, RowMajor{start, rows, seats, tiles});
+}
+
+__device__ void mixTiles(Shape shape, BoardWeights w, int raw, Neighbors neighbors, const uint8_t* categories,
+                         int categoryStride, int seats, int tiles, float epsilon, uint16_t* residual) {
   extern __shared__ __align__(32) unsigned char boardStorage[];
   uint16_t* work = reinterpret_cast<uint16_t*>(boardStorage + kWarpScratchBytes);
   uint16_t* channels = work + tiles * kWorkStride;
@@ -340,10 +387,28 @@ __global__ void fusedBoard(Shape shape, BoardWeights w, int raw, Neighbors neigh
   boardProduct<kBoardChannels, Output::kResidual>(work, kWorkStride, w.up, tiles, kBoardHidden, residual, kBoardHidden);
 }
 
-}  // namespace
+__global__ void fusedBoard(Shape shape, BoardWeights w, int raw, Neighbors neighbors, const uint8_t* categories,
+                           int categoryStride, int seats, int tiles, float epsilon, uint16_t* residual) {
+  mixTiles(shape, w, raw, neighbors, categories, categoryStride, seats, tiles, epsilon, residual);
+}
 
-size_t scratchElements(const Shape& s, int h) {
-  return size_t(kChunk) * (s.channels + std::max(h, s.groups * s.channels));
+// 入力のチャネルを持たない盤の段を通し、次の層が牌から読む正規化を書く。
+__global__ void fusedBoardNorm(BoardWeights w, Neighbors neighbors, int tiles, float epsilon, uint16_t* residual,
+                               const float* nextGain, uint16_t* normalized) {
+  extern __shared__ __align__(32) unsigned char boardStorage[];
+  uint16_t* work = reinterpret_cast<uint16_t*>(boardStorage + kWarpScratchBytes);
+  const size_t start = size_t(blockIdx.x) * tiles * kBoardHidden;
+  mixTiles(Shape{}, w, 0, neighbors, nullptr, 0, 0, tiles, epsilon, residual);
+  __syncthreads();
+  normalizeRows(residual + start, nextGain, epsilon, tiles, work, normalized + start);
+}
+
+// 盤の段を 1 つのカーネルにまとめたブロックの、動的な共有メモリのバイト数。段を別々に計算する形なら 0。
+size_t fusedBoardBytes(const Shape& s, int h, int tiles, Neighbors neighbors) {
+  size_t bytes =
+      kWarpScratchBytes + (size_t(tiles) * kWorkStride + size_t(neighbors.count) * kChannelStride) * sizeof(uint16_t);
+  bool fused = h == kBoardHidden && s.channels == kBoardChannels && s.groups == kBoardGroups && bytes <= 48 * 1024;
+  return fused ? bytes : 0;
 }
 
 void normalize(const uint16_t* x, const float* gain, float eps, int rows, int width, uint16_t* out, Stream stream) {
@@ -353,12 +418,16 @@ void normalize(const uint16_t* x, const float* gain, float eps, int rows, int wi
   }
 }
 
+}  // namespace
+
+size_t scratchElements(const Shape& s, int h) {
+  return size_t(kChunk) * (s.channels + std::max(h, s.groups * s.channels));
+}
+
 void mix(const Shape& s, BoardWeights w, bool entry, Neighbors neighbors, const uint8_t* categories, int stride,
          int rows, int seats, int tiles, int h, float eps, uint16_t* x, uint16_t* scratch, Stream stream) {
   int raw = entry ? s.rawChannels : 0, c = s.channels;
-  size_t bytes =
-      kWarpScratchBytes + (size_t(tiles) * kWorkStride + size_t(neighbors.count) * kChannelStride) * sizeof(uint16_t);
-  if (h == kBoardHidden && c == kBoardChannels && s.groups == kBoardGroups && bytes <= 48 * 1024) {
+  if (size_t bytes = fusedBoardBytes(s, h, tiles, neighbors)) {
     fusedBoard<<<rows, kBoardThreads, bytes, stream>>>(s, w, raw, neighbors, categories, stride, seats, tiles, eps, x);
     checkLaunch();
     return;
@@ -382,6 +451,17 @@ void mix(const Shape& s, BoardWeights w, bool entry, Neighbors neighbors, const 
   }
 }
 
+void mixNormalized(const Shape& s, BoardWeights w, Neighbors neighbors, int rows, int tiles, int h, float eps,
+                   uint16_t* x, const float* nextGain, uint16_t* normalized, uint16_t* scratch, Stream stream) {
+  if (size_t bytes = fusedBoardBytes(s, h, tiles, neighbors)) {
+    fusedBoardNorm<<<rows, kBoardThreads, bytes, stream>>>(w, neighbors, tiles, eps, x, nextGain, normalized);
+    checkLaunch();
+    return;
+  }
+  mix(s, w, false, neighbors, nullptr, 0, rows, 0, tiles, h, eps, x, scratch, stream);
+  normalize(x, nextGain, eps, rows * tiles, h, normalized, stream);
+}
+
 void normalizedProjection(const uint16_t* x, const float* gain, float eps, const uint16_t* w, const float* bias,
                           int rows, int h, int outputs, uint16_t* dest, uint16_t* scratch, Stream stream) {
   if (h == kBoardHidden && rows > 0) {
@@ -399,28 +479,23 @@ void normalizedProjection(const uint16_t* x, const float* gain, float eps, const
 }
 namespace {
 __global__ void rowMajor(const uint16_t* source, uint16_t* dest, int start, int rows, int seats, int tiles, int h) {
-  int token = start + blockIdx.x;
-  int row, position;
-  if (token < rows) {
-    row = token;
-    position = 0;
-  } else if (token < (1 + seats) * rows) {
-    int seat = token - rows;
-    row = seat / seats;
-    position = 1 + seat % seats;
-  } else {
-    int tile = token - (1 + seats) * rows;
-    row = tile / tiles;
-    position = 1 + seats + tile % tiles;
-  }
-  size_t target = (size_t(row) * (1 + seats + tiles) + position) * h;
+  size_t target = size_t(RowMajor{start, rows, seats, tiles}(blockIdx.x)) * h;
   for (int c = threadIdx.x; c < h; c += blockDim.x) dest[target + c] = source[size_t(blockIdx.x) * h + c];
 }
 }  // namespace
 
-void candidateMemory(const uint16_t* state, const uint16_t* weight, const float* bias, int rows, int seats, int tiles,
-                     int h, uint16_t* dest, uint16_t* scratch, Stream stream) {
+void candidateMemory(const uint16_t* x, const float* gain, float eps, const uint16_t* weight, const float* bias,
+                     int rows, int seats, int tiles, int h, uint16_t* state, uint16_t* dest, uint16_t* scratch,
+                     Stream stream) {
   int total = rows * (1 + seats + tiles);
+  if (h == kBoardHidden && total > 0) {
+    size_t bytes = kWarpScratchBytes + kTile * kWorkStride * sizeof(uint16_t);
+    fusedMemory<<<(total + kTile - 1) / kTile, kBoardThreads, bytes, stream>>>(x, gain, eps, weight, bias, rows, seats,
+                                                                               tiles, state, dest);
+    checkLaunch();
+    return;
+  }
+  normalize(x, gain, eps, total, h, state, stream);
   for (int start = 0; start < total; start += kChunk) {
     int n = std::min(kChunk, total - start);
     linear(state + size_t(start) * h, weight, bias, n, h, h, scratch, stream);

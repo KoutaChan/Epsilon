@@ -34,11 +34,12 @@ import java.util.Random;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * 製品の入口（{@link NativeLane}）で通しの順伝播を確かめる（rocm のグループ。GPU 1 枚）。形は全てのアームで試す
+ * 製品の入口（{@link NativeLane}）で通しの順伝播を確かめる（gpu のグループ。GPU 1 枚）。形は全てのアームで試す
  * （{@link HipFixtures.Arm}、システムプロパティで絞れる）。
  *
  * <ul>
@@ -52,7 +53,7 @@ import org.testng.annotations.Test;
  *   <li>新しい重みの項目のどれかに NaN がある重みは公開できず、前の重みのまま s が変わらない
  * </ul>
  */
-@Test(groups = "rocm")
+@Test(groups = "gpu")
 public class HipForwardTest {
   private static final Logger log = LoggerFactory.getLogger(HipForwardTest.class);
 
@@ -138,7 +139,7 @@ public class HipForwardTest {
   }
 
   /** 同じ行の各合法手のビット列は、行の順序、直前のバッチの長さ、レーン（ストリーム）に依存しない。 */
-  @Test(groups = "rocm", dataProvider = "scoreShapes", dataProviderClass = HipFixtures.class)
+  @Test(groups = "gpu", dataProvider = "scoreShapes", dataProviderClass = HipFixtures.class)
   public void rebatchingKeepsRowScoresBitwise(PrismShape shape) {
     List<long[]> rows = HipReferenceTest.mixedRows(GpuCase.ROWS);
     List<long[]> shuffled = new ArrayList<>(rows);
@@ -195,7 +196,7 @@ public class HipForwardTest {
     };
   }
 
-  @Test(groups = "rocm", dataProvider = "v4KernelArms")
+  @Test(groups = "gpu", dataProvider = "v4KernelArms")
   public void v4KernelScoresMatchEager(String arm, PrismShape.V4 shape) throws IOException {
     List<long[]> rows = new ArrayList<>(HipFixtures.mixedRows(24, 800));
     rows.addAll(HipFixtures.longRows(2));
@@ -696,11 +697,12 @@ public class HipForwardTest {
     return cases.toArray(Object[][]::new);
   }
 
-  /** コホート全体に等間隔に散らしたラベル行で、推論の入口から合法手のスコアまでを照合する。 */
-  @Test(groups = "rocm", dataProvider = "cohortArms")
+  /** コホート全体に等間隔に散らしたラベル行で、推論の入口から合法手のスコアまでを照合する。コホートを渡していなければ飛ばす。 */
+  @Test(groups = "gpu", dataProvider = "cohortArms")
   public void cohortScoresMatchEager(ShapeArm arm, String checkpoint) throws IOException {
     String directory = System.getProperty("prism.hip.cohort");
-    Assert.assertNotNull(directory, "set prism.hip.cohort to a saved cohort directory");
+    if (directory == null)
+      throw new SkipException("Set -Dprism.hip.cohort to a saved cohort directory");
     int count = checkpoint == null ? Integer.getInteger("prism.hip.parityRows", 4096) : 20_000;
     try (NDManager manager = NDManager.newBaseManager(Device.cpu());
         CohortStore cohort = new CohortStore()) {

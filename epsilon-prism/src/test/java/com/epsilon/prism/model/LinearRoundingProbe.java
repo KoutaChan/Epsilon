@@ -18,7 +18,7 @@ import org.testng.annotations.Test;
 /**
  * 診断用。eager の BF16 の Linear（{@link Context#linear}）が、バイアスを足してから 1 回だけ丸めるかを調べる。入力の階数（[行, S, H] と
  * [N, H]）ごとに、結果を 2 つの値と比べ、食い違う要素の数をログに書く。1 つは FP32 の積和を 1 回だけ丸めた値（契約どおり）、もう 1 つは
- * BF16 の積を丸めてからバイアスを足し、もう一度丸めた値（2 回丸め）。HIP は契約どおり 1 回で丸める。CPU は既定のグループ、GPU は rocm の
+ * BF16 の積を丸めてからバイアスを足し、もう一度丸めた値（2 回丸め）。HIP は契約どおり 1 回で丸める。CPU は既定のグループ、GPU は gpu の
  * グループで動かす。
  *
  * <p>3 階の入力になるのは、バックボーン（[行, S, H]）と、候補のキー・バリュー（[行, 39, H]）の Linear。
@@ -31,7 +31,7 @@ public class LinearRoundingProbe {
     probe(Device.cpu());
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void gpu() {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("no GPU");

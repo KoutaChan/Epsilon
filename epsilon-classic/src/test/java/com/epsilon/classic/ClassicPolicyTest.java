@@ -60,7 +60,7 @@ import org.testng.annotations.Test;
  * 呼んでも、答えは変わらない。CPU で作ったまとめて推論する方策が、受付の区分ごとのバッチで選ぶ手は、その場で答える方策の手と同じ。
  * まとめて推論する方策は、自分の予約だけを受け取る。
  *
- * <p>GPU があれば（rocm のグループ）、BF16 でまとめて推論する方策がどの判断でも合法手を選ぶことを確かめ、CPU FP32 の手と一致した
+ * <p>GPU があれば（gpu のグループ）、BF16 でまとめて推論する方策がどの判断でも合法手を選ぶことを確かめ、CPU FP32 の手と一致した
  * 割合をログに書く。容量を呼び出し元の実行環境の受付で予約することも確かめる。
  */
 public class ClassicPolicyTest {
@@ -83,7 +83,7 @@ public class ClassicPolicyTest {
   private SampleDecisions samples;
 
   /**
-   * テスト用のチェックポイントを書く。native と rocm のどちらか一方のグループだけを回しても動くよう、グループを付けずにいつも走らせる
+   * テスト用のチェックポイントを書く。native と gpu のどちらか一方のグループだけを回しても動くよう、グループを付けずにいつも走らせる
    * （グループを付けると、外したグループの準備として飛ばされる）。
    */
   @BeforeClass(alwaysRun = true)
@@ -288,7 +288,7 @@ public class ClassicPolicyTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void theGpuPolicyChoosesLegalMovesInBfloat16() throws IOException {
     requireGpu();
     for (Architecture architecture : Architecture.values()) {
@@ -311,7 +311,7 @@ public class ClassicPolicyTest {
    * GPU でまとめて推論する方策は、呼び出し元の実行環境の受付でホストの容量を予約する。容量（実行を待てるバッチの数）までは予約でき、
    * それを超えると、空いたときに知らせる通知を返す。予約したバッチで GPU のスロットが埋まっている間は、次のバッチを求めない。
    */
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void theGpuPolicyReservesTheCallersCapacity() throws Exception {
     requireGpu();
     Path checkpoint = checkpoints.get(Architecture.NANO);

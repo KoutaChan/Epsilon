@@ -20,6 +20,15 @@ public final class HipCollection implements TrainingProvider {
     return ModelSchema.VERSION;
   }
 
+  /** {@code gcnArchName} の先頭の名前（{@code gfx1100}）を返す。後ろに付く機能の印は落とす。 */
+  @Override
+  public String architecture(int device) {
+    HipLibrary.load();
+    String name = PrismHip.deviceArch(device);
+    int features = name.indexOf(':');
+    return features < 0 ? name : name.substring(0, features);
+  }
+
   /** 選んだ共有ライブラリが配布物に無ければ、収集でも学習でも演算を返さない。 */
   @Override
   public Capabilities capabilities(Request request) {

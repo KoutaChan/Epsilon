@@ -312,10 +312,10 @@ void Plan::prepareBoard(const BatchShape& batch) {
 void Plan::mixBoardAfterLayer(int layer, const BatchShape& batch, const MlpArgs& args) {
   if (shape_.board.boards <= shape_.board.entries) return;
   const Architecture& a = shape_.architecture;
-  mixBoard(shape_.board.entries + layer, batch);
   const size_t first = size_t(1 + a.seats) * batch.rows * a.hidden;
-  board::normalize(args.x.data + first, args.nextNorm.data, a.epsilon(), a.tiles * batch.rows, a.hidden,
-                   args.normalized.data + first, stream_);
+  board::mixNormalized(shape_.board, boardWeights_.at(shape_.board.entries + layer), boardNeighbors_, batch.rows,
+                       a.tiles, a.hidden, a.epsilon(), args.x.data + first, args.nextNorm.data,
+                       args.normalized.data + first, boardScratch_, stream_);
 }
 
 void Plan::chooseHotOffsets(const void* input, const BatchShape& batch) {
@@ -764,7 +764,7 @@ void Plan::submitMlpLast(const PlanStep& step, const BatchShape& batch) {
   const int hidden = shape_.hidden();
   const TokenLayout tokens = layout(batch);
   if (shape_.board.boards > shape_.board.entries) {
-    // 最後の層の後にも盤の段があるので、FFN で残差を更新してから盤を通し、最後の正規化と候補のキー・バリューを別々に作る。
+    // 最後の層の後にも盤の段があるので、FFN で残差を更新してから盤を通し、その後で最後の正規化と候補のキー・バリューを作る。
     const int fixed = tokens.fixed() * batch.rows;
     MlpArgs mlp{};
     mlp.x = regionSpan<uint16_t>(Region::kResidual, 0);
@@ -774,11 +774,9 @@ void Plan::submitMlpLast(const PlanStep& step, const BatchShape& batch) {
     mlp.epsilon = a.epsilon();
     kernels_.mlp(hidden, mlp, stream_);
     mixBoard(shape_.board.entries + layer, batch);
-    auto* state = regionSpan<uint16_t>(Region::kState, 0).data;
-    board::normalize(mlp.x.data, weight<float>(Weight::kFinalNorm, ordinal(TokenGroup::kAll)).data, a.epsilon(), fixed,
-                     hidden, state, stream_);
-    board::candidateMemory(state, weight<uint16_t>(Weight::kKeyValue, 0).data,
-                           weight<float>(Weight::kKeyValueBias, 0).data, batch.rows, a.seats, a.tiles, hidden,
+    board::candidateMemory(mlp.x.data, weight<float>(Weight::kFinalNorm, ordinal(TokenGroup::kAll)).data, a.epsilon(),
+                           weight<uint16_t>(Weight::kKeyValue, 0).data, weight<float>(Weight::kKeyValueBias, 0).data,
+                           batch.rows, a.seats, a.tiles, hidden, regionSpan<uint16_t>(Region::kState, 0).data,
                            regionSpan<uint16_t>(Region::kMemory, 0).data, boardScratch_, stream_);
     return;
   }

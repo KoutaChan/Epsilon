@@ -30,6 +30,16 @@ JNIEXPORT jstring JNICALL Java_com_epsilon_prism_cuda_CudaCollection_deviceLimit
   });
 }
 
+JNIEXPORT jstring JNICALL Java_com_epsilon_prism_cuda_CudaCollection_deviceArchitecture(JNIEnv* env, jclass,
+                                                                                        jint device) {
+  return guarded(env, [&]() -> jstring {
+    cudaDeviceProp props{};
+    prism::runtime::checkCuda(cudaGetDeviceProperties(&props, device), "query CUDA device");
+    const std::string name = "sm_" + std::to_string(10 * props.major + props.minor);
+    return env->NewStringUTF(name.c_str());
+  });
+}
+
 JNIEXPORT void JNICALL Java_com_epsilon_prism_cuda_CudaCollection_requireStream(JNIEnv* env, jclass, jint device,
                                                                                 jlong stream) {
   guarded(env, [&] { prism::runtime::DeviceStream lane(device, reinterpret_cast<cudaStream_t>(stream)); });

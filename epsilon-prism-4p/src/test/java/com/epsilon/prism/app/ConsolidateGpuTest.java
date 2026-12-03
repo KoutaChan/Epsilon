@@ -8,7 +8,7 @@ import org.testng.annotations.Test;
 public class ConsolidateGpuTest {
 
   @Test(
-      groups = "rocm",
+      groups = "gpu",
       timeOut = 3_600_000,
       dataProvider = "shapes",
       dataProviderClass = ConsolidateTest.class)

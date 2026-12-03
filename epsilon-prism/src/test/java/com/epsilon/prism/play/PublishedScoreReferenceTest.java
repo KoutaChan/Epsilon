@@ -1,16 +1,25 @@
 package com.epsilon.prism.play;
 
 import com.epsilon.agent.observe.Observation;
+import com.epsilon.prism.kernel.KernelProvider.Backend;
 import java.io.IOException;
 import java.util.HexFormat;
+import java.util.List;
 import org.testng.Assert;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
-/** 配布モデルの参照スコアのファイルを、実行のバックエンドごとに選べることと、ファイルの行の数を確かめる。 */
+/** 配布モデルの専用カーネルの参照スコアを、バックエンドごとのファイルからアーキテクチャごとに読めることと、行と手の数を確かめる。 */
 public class PublishedScoreReferenceTest {
-  @Test
-  public void cudaReferenceMatchesEveryPublishedLegalActionCount() throws IOException {
-    var reference = PublishedScoreReference.load("CUDA");
+  @DataProvider
+  public Object[] backends() {
+    return Backend.values();
+  }
+
+  @Test(dataProvider = "backends")
+  public void nativeReferencesMatchEveryPublishedLegalActionCount(Backend backend)
+      throws IOException {
+    var reference = PublishedScoreReference.load(backend.name());
     for (Object[] models :
         new Object[][] {PublishedModel.fourPlayerModels(), PublishedModel.threePlayerModels()}) {
       for (Object item : models) {
@@ -20,15 +29,26 @@ public class PublishedScoreReferenceTest {
         Assert.assertEquals(
             reference.getProperty(model.variant() + ".inputs"),
             PublishedPositions.fingerprint(rows));
-        Assert.assertNull(reference.getProperty(model.directory() + ".HIP.BFLOAT16"));
-        var scores = reference.getProperty(model.directory() + ".CUDA.BFLOAT16").split(";", -1);
-        Assert.assertEquals(scores.length, rows.size());
-        for (int i = 0; i < rows.size(); i++) {
-          var bits = scores[i].trim().split("\\s+");
-          Assert.assertEquals(bits.length, row.bind(rows, i).legalActions());
-          for (String word : bits) {
-            Assert.assertEquals(word.length(), 8);
-            Assert.assertTrue(Float.isFinite(Float.intBitsToFloat(HexFormat.fromHexDigits(word))));
+        for (Backend other : Backend.values()) {
+          List<String> keys =
+              reference.stringPropertyNames().stream()
+                  .filter(name -> name.startsWith(model.directory() + "." + other + "."))
+                  .sorted()
+                  .toList();
+          Assert.assertEquals(keys.isEmpty(), other != backend, backend + " " + keys);
+          for (String key : keys) {
+            Assert.assertTrue(key.endsWith(".BFLOAT16"), key);
+            var scores = reference.getProperty(key).split(";", -1);
+            Assert.assertEquals(scores.length, rows.size(), key);
+            for (int i = 0; i < rows.size(); i++) {
+              var bits = scores[i].trim().split("\\s+");
+              Assert.assertEquals(bits.length, row.bind(rows, i).legalActions(), key);
+              for (String word : bits) {
+                Assert.assertEquals(word.length(), 8, key);
+                Assert.assertTrue(
+                    Float.isFinite(Float.intBitsToFloat(HexFormat.fromHexDigits(word))), key);
+              }
+            }
           }
         }
       }

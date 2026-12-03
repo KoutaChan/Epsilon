@@ -30,7 +30,7 @@ import org.testng.annotations.Test;
 /**
  * ページ固定のバッファを通して送った行のバッチが、Java の配列からそのままデバイスに作った配列と、型・形・バイトで同じになることを確かめる。
  * どの tensor も、先頭から使う行の数までを比べる。同じバッファを、形と区分の違う入力で使い回しても、前のバッチは変わらない。GPU の
- * グループ（rocm）では、同期の写しと非同期の写しの両方を確かめる。
+ * グループ（gpu）では、同期の写しと非同期の写しの両方を確かめる。
  */
 public class ClassicBatchUploadTest {
 
@@ -88,7 +88,7 @@ public class ClassicBatchUploadTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void bothCopiesMatchThePlainCopyOnTheGpu() {
     if (Engine.getEngine(PtEngine.ENGINE_NAME).getGpuCount() == 0) {
       throw new SkipException("no GPU");

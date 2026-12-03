@@ -20,6 +20,12 @@ public final class CudaCollection extends CollectionLane.Bindings implements Ker
   }
 
   @Override
+  public String architecture(int device) {
+    CudaLibrary.ensureLoaded();
+    return deviceArchitecture(device);
+  }
+
+  @Override
   public Capabilities capabilities(Request request) {
     var model = CollectionKernels.capabilities(request, backend());
     if (model.operations().isEmpty()) return model;
@@ -42,6 +48,9 @@ public final class CudaCollection extends CollectionLane.Bindings implements Ker
   }
 
   private static native String deviceLimitation(int device);
+
+  /** デバイスの計算能力（major と minor）を {@code sm_86} の形で返す。 */
+  private static native String deviceArchitecture(int device);
 
   private static native void requireStream(int device, long stream);
 

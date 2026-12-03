@@ -28,7 +28,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.function.Function;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
@@ -38,8 +37,9 @@ import org.testng.annotations.Test;
 
 /**
  * 自前の HIP の Attention（{@link AttentionTape}）で学習するときの損失・s・全てのパラメーターの勾配が、djl-rocm の演算を使う経路と
- * 同じことを確かめる（rocm のグループ。GPU 1 枚）。標準の形の深さ 2 と 3、型ごとの FFN のアーム（{@link ShapeArm} の v3 のアーム）で、
- * 乱したネットワークを比べる。バッチにはイベントの数（S）の違う行を混ぜる。どの経路でも、勾配がちょうど 0 のパラメーターはない。
+ * 同じことを確かめる（GPU 1 枚。HIP の演算を使う比べは rocm のグループ、参照の実装だけを差し込む FP32 の比べは gpu のグループ）。
+ * 標準の形の深さ 2 と 3、型ごとの FFN のアーム（{@link ShapeArm} の v3 のアーム）で、乱したネットワークを比べる。バッチにはイベントの数（S）の
+ * 違う行を混ぜる。どの経路でも、勾配がちょうど 0 のパラメーターはない。
  *
  * <ul>
  *   <li>BF16: HIP の経路（関係のコード、Attention、正規化、勾配の VJP の注入）。違うのは Attention と正規化の FP32 の
@@ -220,19 +220,25 @@ public class AttentionTapeGpuTest {
 
   @DataProvider
   public Object[][] sharedLayers() {
-    return Stream.of(PrismShape.standard(2), PrismShape.standard(3))
-        .flatMap(
-            shape ->
-                Arrays.stream(Precision.values()).map(precision -> new Object[] {shape, precision}))
-        .toArray(Object[][]::new);
+    return new Object[][] {{PrismShape.standard(2)}, {PrismShape.standard(3)}};
   }
 
+  /** 標準の形（BF16 の HIP の経路を djl-rocm の経路と比べる）。 */
   @Test(groups = "rocm", dataProvider = "sharedLayers")
-  public void tapeMatchesTheDjlOperator(PrismShape shape, Precision precision) {
+  public void tapeMatchesTheDjlOperator(PrismShape shape) {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("no GPU");
     }
-    compare(shape, precision);
+    compare(shape, Precision.BFLOAT16);
+  }
+
+  /** 標準の形（FP32 の参照の実装の経路で、記録のつなぎ込みを比べる）。 */
+  @Test(groups = "gpu", dataProvider = "sharedLayers")
+  public void tapeMatchesTheDjlOperatorInFloat32(PrismShape shape) {
+    if (Engine.getInstance().getGpuCount() == 0) {
+      throw new SkipException("no GPU");
+    }
+    compare(shape, Precision.FLOAT32);
   }
 
   /**
@@ -311,7 +317,7 @@ public class AttentionTapeGpuTest {
   }
 
   /** 型ごとの FFN の V3 のアーム（FP32 の参照の実装の経路で、記録のつなぎ込みを比べる）。 */
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void typedTapeMatchesTheDjlOperatorInFloat32() {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("no GPU");

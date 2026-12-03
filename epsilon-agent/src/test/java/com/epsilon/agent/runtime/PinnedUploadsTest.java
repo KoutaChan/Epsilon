@@ -25,7 +25,7 @@ import org.testng.annotations.Test;
 
 /**
  * ページ固定のバッファ（{@link PinnedUploads}）。型ごとのバッファを使い回し、足りなければ大きく取り直すが、小さい写しでは縮めない。型どうしは混ざらない。ほかに、CPU での写し、
- * 誤った順の呼び出しを拒むこと、閉じても写した配列が残ることを確かめる。GPU のテストのグループ（rocm）では、写しが終わる前にバッファを書き換えないことを、バッファの末尾から書き換えて
+ * 誤った順の呼び出しを拒むこと、閉じても写した配列が残ることを確かめる。GPU のテストのグループ（gpu）では、写しが終わる前にバッファを書き換えないことを、バッファの末尾から書き換えて
  * 確かめる（待たずに書けば、写しがまだ読んでいない末尾の値が変わる）。写しの途中でバッファを取り直すときと閉じるときは、写した値が変わらないことだけを確かめる。ページ固定のメモリの
  * 解放はデバイスの処理が終わるのを待つので、{@link PinnedUploads} が待たなくても値は変わらない。待つこと自体は、ここでは見えない。
  */
@@ -250,7 +250,7 @@ public class PinnedUploadsTest {
     uploads.close();
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void sendsOnTheGpuComeFromPinnedMemoryAndKeepEarlierArrays() {
     requireGpu();
     try (NDManager manager = NDManager.newBaseManager(Device.gpu(0));
@@ -277,7 +277,7 @@ public class PinnedUploadsTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void enqueueOnTheGpuCopiesEveryWrittenType() {
     requireGpu();
     PtStream stream = transferStream();
@@ -298,17 +298,17 @@ public class PinnedUploadsTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void aRewriteWaitsForThePendingCopy() {
     rewriteDuringCopy(LONG_COPY);
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void growingDuringACopyKeepsTheCopiedValues() {
     rewriteDuringCopy(2 * LONG_COPY);
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void aSendWaitsForThePendingCopy() {
     requireGpu();
     PtStream stream = transferStream();
@@ -332,7 +332,7 @@ public class PinnedUploadsTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void closingDuringACopyKeepsTheCopiedValues() {
     requireGpu();
     PtStream stream = transferStream();

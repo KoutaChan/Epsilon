@@ -14,6 +14,7 @@ import com.epsilon.agent.runtime.Precision;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.backend.KernelDevices;
 import com.epsilon.prism.kernel.KernelProvider.Backend;
+import com.epsilon.prism.kernel.KernelProviders;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.policy.PolicyRequest;
@@ -37,6 +38,8 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
   private static final String ROOT_PROPERTY = "prism.publishedModels";
   // CPU の行列積の丸め方によって FP32 の最下位付近に出る差を許す。
   private static final float CPU_FP32_SCORE_TOLERANCE = 5e-7f;
+  // CPU の BF16 の eager の、FP32 の参照に対する相対 RMS の上限。AVX-512 BF16 の有無を変えて測った値は 0.0037〜0.0051。
+  private static final double CPU_BF16_RELATIVE_RMS = 0.01;
 
   @DataProvider
   public static Object[] fourPlayerModels() {
@@ -68,59 +71,91 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
     return snapshot;
   }
 
-  /** 保存したモデルの CPU の eager のスコアを配布モデルの参照と照らす。FP32 は絶対誤差、BF16 はビットで照らす。 */
+  /**
+   * 保存したモデルの CPU の eager のスコアを配布モデルの FP32 の参照と照らす。FP32 は手ごとの絶対誤差で照らす。BF16 は積和の丸めが CPU の
+   * 命令で変わるので、全ての手の相対 RMS で照らす。
+   */
   public void assertEagerScores() throws IOException {
-    assertScores(snapshot(), "cpu", Optional.empty(), Precision.values());
+    assertScores(snapshot(), "cpu", Optional.empty(), Kernels.EAGER.name(), Precision.values());
   }
 
   /**
-   * この機械の GPU のランタイムのプロバイダーで通常の方策を開き、専用カーネルの参照スコアのビットと照らす。1 局面ずつの評価、固定の局面を
-   * 全て 1 つのバッチにした提出、その並べ替えの 3 通りで照らす。配布モデルが無ければ失敗にする。
+   * この機械の GPU のランタイムのプロバイダーで通常の方策を開き、GPU 0 のアーキテクチャの専用カーネルの参照スコアのビットと照らす。
+   * 1 局面ずつの評価、固定の局面を全て 1 つのバッチにした提出、その並べ替えの 3 通りで照らす。専用カーネルの積和はデバイスの行列演算の
+   * 命令で行い、ビットがアーキテクチャで変わるので、そのアーキテクチャの参照が無ければ飛ばす。配布モデルが無ければ失敗にする。
    */
   public void assertNativeScores() throws IOException {
     Path snapshot = requiredSnapshot();
-    Optional<Backend> backend = Optional.of(KernelDevices.backend());
-    assertScores(snapshot, "gpu0", backend, Precision.BFLOAT16);
-    assertBatchedScores(snapshot, backend);
+    Backend backend = KernelDevices.backend();
+    String path = backend + "." + architecture(backend);
+    String key = directory + "." + path + "." + Precision.BFLOAT16;
+    if (PublishedScoreReference.load(backend.name()).getProperty(key) == null)
+      throw new SkipException(
+          "No published scores are recorded for "
+              + path
+              + ": "
+              + PublishedScoreReference.resource(backend.name())
+              + " has no "
+              + key);
+    assertScores(snapshot, "gpu0", Optional.of(backend), path, Precision.BFLOAT16);
+    assertBatchedScores(snapshot, backend, key);
+  }
+
+  /** この機械のバックエンドのプロバイダーに聞いた、GPU 0 のアーキテクチャの名前。 */
+  private static String architecture(Backend backend) {
+    return KernelProviders.discover().stream()
+        .filter(provider -> provider.backend() == backend)
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("No PRISM " + backend + " kernel provider"))
+        .architecture(0);
   }
 
   /**
    * @param expectedBackend 選ばれるはずの専用カーネルのバックエンド（eager なら空）
+   * @param path 参照のキーの、モデルの名前と精度の間の部分（eager は {@code EAGER}、専用カーネルはバックエンドとアーキテクチャ）
    */
   private void assertScores(
-      Path snapshot, String device, Optional<Backend> expectedBackend, Precision... precisions)
+      Path snapshot,
+      String device,
+      Optional<Backend> expectedBackend,
+      String path,
+      Precision... precisions)
       throws IOException {
     PrismShape saved = PrismNetwork.readShape(Snapshot.model(snapshot));
     Assert.assertEquals(saved, shape, directory);
     Kernels kernels = expectedBackend.isEmpty() ? Kernels.EAGER : Kernels.NATIVE;
-    String path = KernelDevices.label(expectedBackend);
-    var scores = PublishedScoreReference.load(path);
+    var scores = PublishedScoreReference.load(KernelDevices.label(expectedBackend));
     ObservationBatch rows = PublishedPositions.sample(variant);
     Assert.assertEquals(
         PublishedPositions.fingerprint(rows),
         scores.getProperty(variant + ".inputs"),
         variant.name());
     for (Precision precision : precisions) {
-      String key = directory + "." + path + "." + precision;
+      boolean rounded = expectedBackend.isEmpty() && precision == Precision.BFLOAT16;
+      String key = directory + "." + path + "." + (rounded ? Precision.FLOAT32 : precision);
       String reference = scores.getProperty(key);
       Assert.assertNotNull(reference, key);
       var options = new PolicyOptions(device, precision, 1, kernels);
       try (var policy = ModelFamily.of(Series.PRISM).open(snapshot, variant, options)) {
         Assert.assertEquals(((PrismPolicy) policy).backend(), expectedBackend, key);
-        float tolerance =
-            expectedBackend.isEmpty() && precision == Precision.FLOAT32
-                ? CPU_FP32_SCORE_TOLERANCE
-                : 0.0f;
-        assertScoreRows(policy, rows, reference.split(";"), key, tolerance);
+        if (rounded) {
+          assertRelativeRms(
+              policy, rows, reference.split(";"), key + " in " + precision, CPU_BF16_RELATIVE_RMS);
+        } else {
+          float tolerance = expectedBackend.isEmpty() ? CPU_FP32_SCORE_TOLERANCE : 0.0f;
+          assertScoreRows(policy, rows, reference.split(";"), key, tolerance);
+        }
       }
     }
   }
 
-  /** 固定の局面を全て 1 つのバッチにし、そのままの順と並べ替えた順で提出して、局面ごとのスコアのビットを参照と照らす。 */
-  private void assertBatchedScores(Path snapshot, Optional<Backend> backend) throws IOException {
-    String path = KernelDevices.label(backend);
-    String key = directory + "." + path + "." + Precision.BFLOAT16;
-    String[] references = PublishedScoreReference.load(path).getProperty(key).split(";");
+  /**
+   * 固定の局面を全て 1 つのバッチにし、そのままの順と並べ替えた順で提出して、局面ごとのスコアのビットを参照と照らす。
+   *
+   * @param key 参照のキー
+   */
+  private void assertBatchedScores(Path snapshot, Backend backend, String key) throws IOException {
+    String[] references = PublishedScoreReference.load(backend.name()).getProperty(key).split(";");
     ObservationBatch rows = PublishedPositions.sample(variant);
     int[] order = new int[rows.size()];
     for (int i = 0; i < order.length; i++) order[i] = i;
@@ -144,7 +179,7 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
                 rows.size(),
                 Precision.BFLOAT16,
                 Kernels.NATIVE)) {
-      Assert.assertEquals(policy.backend(), backend, key);
+      Assert.assertEquals(policy.backend(), Optional.of(backend), key);
       var reader = new Observation(variant);
       for (int[] batch : List.of(order, shuffled)) {
         var requests = new ArrayList<PolicyRequest>();
@@ -176,11 +211,38 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
     }
   }
 
+  /** 全ての局面の全ての合法手のスコアの、参照に対する相対 RMS（√(Σ(a − e)² / Σe²)）が上限以下であることを確かめる。 */
+  private static void assertRelativeRms(
+      Policy policy, ObservationBatch rows, String[] references, String key, double limit) {
+    Assert.assertEquals(rows.size(), references.length, key);
+    var observation = new Observation(rows.variant());
+    double error = 0;
+    double norm = 0;
+    for (int row = 0; row < rows.size(); row++) {
+      float[] actual = policy.evaluate(observation.bind(rows, row)).values();
+      int[] expected = bits(references[row]);
+      Assert.assertEquals(actual.length, expected.length, key + " row " + row);
+      for (int action = 0; action < actual.length; action++) {
+        double reference = Float.intBitsToFloat(expected[action]);
+        error += (actual[action] - reference) * (actual[action] - reference);
+        norm += reference * reference;
+      }
+    }
+    double relative = Math.sqrt(error / norm);
+    Assert.assertTrue(relative <= limit, key + " relative RMS " + relative);
+  }
+
+  /** 1 局面の参照の 16 進の並びを、スコアのビットの並びにする。 */
+  private static int[] bits(String reference) {
+    return Arrays.stream(reference.trim().split("\\s+"))
+        .mapToInt(HexFormat::fromHexDigits)
+        .toArray();
+  }
+
   /** 1 局面の全ての合法手のスコアを、参照の 16 進の並びと照らす。 */
   private static void assertRowScores(
       float[] actual, String reference, String label, float tolerance) {
-    int[] expected =
-        Arrays.stream(reference.trim().split("\\s+")).mapToInt(HexFormat::fromHexDigits).toArray();
+    int[] expected = bits(reference);
     Assert.assertEquals(actual.length, expected.length, label);
     for (int action = 0; action < actual.length; action++) {
       String location = label + " action " + action;

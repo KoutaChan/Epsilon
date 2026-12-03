@@ -40,6 +40,11 @@ public class CollectionPlansTest {
     }
 
     @Override
+    public String architecture(int device) {
+      throw new AssertionError("Selection asked for the device architecture");
+    }
+
+    @Override
     public Capabilities capabilities(Request request) {
       return complete
           ? CollectionKernels.capabilities(request, backend)

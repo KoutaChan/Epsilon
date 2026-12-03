@@ -27,11 +27,15 @@ size_t scratchElements(const Shape& shape, int hidden);
 void mix(const Shape& shape, BoardWeights weights, bool entry, Neighbors neighbors, const uint8_t* categories,
          int stride, int rows, int seats, int tiles, int hidden, float epsilon, uint16_t* residual, uint16_t* scratch,
          Stream stream);
+// 層の後の盤の段を通し、その牌に次の層の正規化を掛けて normalized に書く。
+void mixNormalized(const Shape& shape, BoardWeights weights, Neighbors neighbors, int rows, int tiles, int hidden,
+                   float epsilon, uint16_t* residual, const float* nextGain, uint16_t* normalized, uint16_t* scratch,
+                   Stream stream);
 void normalizedProjection(const uint16_t* residual, const float* gain, float epsilon, const uint16_t* weight,
                           const float* bias, int rows, int hidden, int outputs, uint16_t* dest, uint16_t* scratch,
                           Stream stream);
-void normalize(const uint16_t* residual, const float* gain, float epsilon, int rows, int hidden, uint16_t* dest,
-               Stream stream);
-void candidateMemory(const uint16_t* state, const uint16_t* weight, const float* bias, int rows, int seats, int tiles,
-                     int hidden, uint16_t* dest, uint16_t* scratch, Stream stream);
+// 局・席・牌の全てのトークンに最後の正規化を掛けて state に書き、候補のキーとバリューを行の順に dest へ書く。
+void candidateMemory(const uint16_t* residual, const float* gain, float epsilon, const uint16_t* weight,
+                     const float* bias, int rows, int seats, int tiles, int hidden, uint16_t* state, uint16_t* dest,
+                     uint16_t* scratch, Stream stream);
 }  // namespace prism::board

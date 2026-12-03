@@ -6,8 +6,10 @@ import com.epsilon.grp.GrpCheckpoint;
 import com.epsilon.grp.Phi;
 import com.epsilon.grp.PhiTable;
 import com.epsilon.grp.train.GrpInit;
+import com.epsilon.prism.rows.CohortWriter;
 import com.epsilon.prism.run.Snapshot;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -147,12 +150,12 @@ public class PhiHistoryTest {
       var files = new GrpFiles(run);
       Path path = new RunDirectory(run).trainLock();
       Files.createDirectories(path.getParent());
-      var probing = new java.util.concurrent.CountDownLatch(1);
+      var probing = new CountDownLatch(1);
       Thread probe =
           new Thread(
               () -> {
                 try (var channel =
-                        java.nio.channels.FileChannel.open(
+                        FileChannel.open(
                             path, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                     var lock = channel.lock()) {
                   probing.countDown();
@@ -187,8 +190,7 @@ public class PhiHistoryTest {
       GrpFixtures.writeState(run, 7);
       Assert.assertEquals(PhiHistory.firstOpenIteration(files), 7);
       Files.createDirectories(files.cohort(7));
-      Files.writeString(
-          files.cohort(7).resolve(com.epsilon.prism.rows.CohortWriter.MANIFEST), "{}");
+      Files.writeString(files.cohort(7).resolve(CohortWriter.MANIFEST), "{}");
       Assert.assertEquals(PhiHistory.firstOpenIteration(files), 8);
       Assert.assertThrows(
           IllegalArgumentException.class, () -> PhiHistory.append(files, self("g006-a1", 7, "a")));

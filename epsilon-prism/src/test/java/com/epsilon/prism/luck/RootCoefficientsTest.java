@@ -1,6 +1,7 @@
 package com.epsilon.prism.luck;
 
 import com.epsilon.agent.observe.Observation;
+import com.epsilon.agent.run.DurableFiles;
 import com.epsilon.agent.settings.Layer;
 import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.agent.settings.Settings;
@@ -9,12 +10,17 @@ import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.Vocabulary;
 import com.epsilon.prism.auxiliary.OracleCodec;
 import com.epsilon.prism.core.DecisionClass;
+import com.epsilon.prism.noise.LedgerCalibration;
+import com.epsilon.prism.noise.LedgerCalibrationKind;
+import com.epsilon.prism.noise.LedgerCalibrationSource;
 import com.epsilon.prism.noise.LedgerCells;
 import com.epsilon.prism.noise.LedgerGroup;
+import com.epsilon.prism.noise.NoiseSettings;
 import com.epsilon.prism.noise.PointUnit;
 import com.epsilon.prism.noise.RootCoefficients;
 import com.epsilon.prism.noise.SlopeRefresh;
 import com.epsilon.prism.rows.Row;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -31,9 +37,9 @@ public class RootCoefficientsTest {
   @Test
   public void requiresAStrictForwardWinOverTheAppliedCommonScaleAndRawTargets() {
     var common =
-        new com.epsilon.prism.noise.LedgerCalibration.Apply(
-            com.epsilon.prism.noise.LedgerCalibrationKind.COMMON_SCALE,
-            com.epsilon.prism.noise.LedgerCalibrationSource.PREVIOUS_COHORT,
+        new LedgerCalibration.Apply(
+            LedgerCalibrationKind.COMMON_SCALE,
+            LedgerCalibrationSource.PREVIOUS_COHORT,
             9,
             3,
             0.0001,
@@ -81,11 +87,11 @@ public class RootCoefficientsTest {
 
   @Test
   public void keepsTheIncumbentTeacherWhenTheRootCheckpointCannotBeRead() throws Exception {
-    var dir = java.nio.file.Files.createTempDirectory("root-checkpoint");
+    var dir = Files.createTempDirectory("root-checkpoint");
     try {
       var path = RootTraining.State.file(dir, 1);
-      java.nio.file.Files.createDirectories(path.getParent());
-      java.nio.file.Files.writeString(path, "{}");
+      Files.createDirectories(path.getParent());
+      Files.writeString(path, "{}");
       var history = LuckSettlement.History.read(null, null, dir, 1, 1);
       Assert.assertNotNull(history.failure());
       var variant = Variant.TENHOU_4P;
@@ -104,7 +110,7 @@ public class RootCoefficientsTest {
       for (String mode : List.of("APPLY", "SHADOW")) {
         var noise =
             Settings.section(
-                    com.epsilon.prism.noise.NoiseSettings.class,
+                    NoiseSettings.class,
                     "noise",
                     List.of(
                         Layer.resource("prism/presets/smoke.toml", "smoke"),
@@ -122,7 +128,7 @@ public class RootCoefficientsTest {
         Assert.assertEquals(out.rootNext().first(), 3);
       }
     } finally {
-      com.epsilon.agent.run.DurableFiles.delete(dir);
+      DurableFiles.delete(dir);
     }
   }
 

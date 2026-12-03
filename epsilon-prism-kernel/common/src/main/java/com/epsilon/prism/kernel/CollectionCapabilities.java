@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -13,7 +15,7 @@ import java.util.stream.Collectors;
 public final class CollectionCapabilities {
   private record Rule(int seats, int tiles) {}
 
-  private static final java.util.Set<Rule> RULES = new java.util.HashSet<>();
+  private static final Set<Rule> RULES = new HashSet<>();
 
   public static boolean supportsRule(int seats, int tiles) {
     return RULES.contains(new Rule(seats, tiles));

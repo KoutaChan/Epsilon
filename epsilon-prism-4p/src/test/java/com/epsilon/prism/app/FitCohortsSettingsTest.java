@@ -2,6 +2,7 @@ package com.epsilon.prism.app;
 
 import com.epsilon.agent.settings.Layer;
 import com.epsilon.prism.TestSettings;
+import com.epsilon.prism.learn.AdamEpsilon;
 import com.epsilon.prism.learn.FitPlan;
 import com.epsilon.prism.model.PairLoss;
 import com.epsilon.prism.model.PrismShape;
@@ -71,7 +72,7 @@ public class FitCohortsSettingsTest {
             .formatted(saved);
     FitPlan plan = gson.fromJson(json, FitPlan.class);
     Assert.assertEquals(plan.shape(), shape);
-    Assert.assertEquals(plan.learner().adamEpsilon(), com.epsilon.prism.learn.AdamEpsilon.FIXED);
+    Assert.assertEquals(plan.learner().adamEpsilon(), AdamEpsilon.FIXED);
     Assert.assertEquals(plan.learner().classWeight(), PairLoss.ClassWeight.INVERSE_LAMBDA);
     JsonObject header = gson.toJsonTree(plan).getAsJsonObject();
     JsonObject record = header.getAsJsonObject("shape");

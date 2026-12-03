@@ -6,6 +6,7 @@ import com.epsilon.grp.GrpState;
 import com.epsilon.grp.GrpWorkspace;
 import com.epsilon.grp.Phi;
 import com.epsilon.prism.run.Snapshot;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -67,7 +68,7 @@ public class PhiResolverTest {
   }
 
   /** チェックポイントのネットワークに局面を直に通して求めた Φ。 */
-  static double[] direct(Path checkpoint, GrpState state) throws java.io.IOException {
+  static double[] direct(Path checkpoint, GrpState state) throws IOException {
     GrpNetwork network = (GrpNetwork) GrpCheckpoint.read(checkpoint);
     double[] values = new double[4];
     network.phi(state, GrpFixtures.UTILITY, GrpWorkspace.of(network.shape()), values);

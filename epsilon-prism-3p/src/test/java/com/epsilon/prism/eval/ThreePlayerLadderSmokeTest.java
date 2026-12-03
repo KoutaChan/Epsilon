@@ -7,6 +7,7 @@ import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.Duel;
 import com.epsilon.agent.eval.DuelResult;
 import com.epsilon.agent.eval.DuelSetup;
+import com.epsilon.agent.eval.EvaluationSettings;
 import com.epsilon.agent.eval.Signal;
 import com.epsilon.agent.eval.StoreEvent;
 import com.epsilon.agent.eval.TableSpec;
@@ -48,7 +49,7 @@ import org.testng.annotations.Test;
 
 /**
  * 三人打ちの小さな系譜のスモークテスト（CPU）。バージョン 2・3・4・5・9・10 を、予定の卓のジョブ
- * （{@link com.epsilon.agent.eval.EvaluationSettings#scheduled}、{@code PrismRun.jobs} と同じ卓）として作り、{@link Jobs#runAll} で実行する。
+ * （{@link EvaluationSettings#scheduled}、{@code PrismRun.jobs} と同じ卓）として作り、{@link Jobs#runAll} で実行する。
  * 打ち手はルールベースの打ち手と、1 割の判断で合法手を乱数で選ぶルールベースの打ち手で、卓は実際に打つ。
  *
  * <p>v2・v3 は混ぜた打ち手（v2 が最初の王者）、v4〜v9 はルールベースの打ち手（v4 が昇格）、v10 は混ぜた打ち手。次が全て書かれることを

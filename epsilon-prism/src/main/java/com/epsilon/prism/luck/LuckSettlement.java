@@ -12,10 +12,14 @@ import com.epsilon.prism.noise.RootCoefficients;
 import com.epsilon.prism.noise.UraSettings;
 import com.epsilon.prism.rows.Row;
 import com.epsilon.prism.rows.RowCodec;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executors;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -256,27 +260,26 @@ public final class LuckSettlement {
     public static History read(
         LedgerCalibrator scale,
         LedgerMeaning meaning,
-        java.nio.file.Path directory,
+        Path directory,
         int expected,
         Integer recorded) {
       if (recorded == null) return new History(scale, meaning, null);
       try {
         if (recorded != expected)
-          throw new java.io.IOException(
-              "Expected root ledger cohort " + expected + ", found " + recorded);
+          throw new IOException("Expected root ledger cohort " + expected + ", found " + recorded);
         var state = RootTraining.State.read(directory, recorded);
         if (state == null)
-          throw new java.io.IOException("Missing root ledger checkpoint for cohort " + recorded);
+          throw new IOException("Missing root ledger checkpoint for cohort " + recorded);
         return new History(scale, meaning, state);
-      } catch (java.io.IOException | RuntimeException e) {
+      } catch (IOException | RuntimeException e) {
         return new History(scale, meaning, null, reason(e));
       }
     }
   }
 
   private static String reason(Throwable failure) {
-    while (failure instanceof java.util.concurrent.CompletionException
-        && failure.getCause() != null) failure = failure.getCause();
+    while (failure instanceof CompletionException && failure.getCause() != null)
+      failure = failure.getCause();
     return failure.getClass().getSimpleName() + ": " + failure.getMessage();
   }
 
@@ -474,7 +477,7 @@ public final class LuckSettlement {
         long started = System.nanoTime();
         int capacity =
             Math.max(1, Math.min(threads, Runtime.getRuntime().availableProcessors()) - 1);
-        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(capacity)) {
+        try (var workers = Executors.newFixedThreadPool(capacity)) {
           if (pending.training() != null) pending.training().parallelize(workers, capacity);
           outcome = calibrated(fitted, pending, teacher);
         }

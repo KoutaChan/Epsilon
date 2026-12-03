@@ -3,6 +3,7 @@ package com.epsilon.prism.cuda;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -53,7 +54,7 @@ final class CudaLibrary {
         if (match.matches() && ProcessHandle.of(Long.parseLong(match.group(1))).isEmpty()) {
           try {
             Files.deleteIfExists(file);
-          } catch (java.nio.file.AccessDeniedException ignored) {
+          } catch (AccessDeniedException ignored) {
             // 別のプロセスがまだファイルを開いている場合は次のロード時に削除する。
           }
         }

@@ -19,6 +19,7 @@ import com.epsilon.grp.train.HandResult;
 import com.epsilon.grp.train.PhiStamp;
 import com.epsilon.mahjong.engine.Boundary;
 import com.epsilon.mahjong.engine.DrawOrder;
+import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.FullView;
 import com.epsilon.mahjong.engine.RandomGames;
 import com.epsilon.mahjong.engine.RoundEnd;
@@ -266,10 +267,10 @@ public class GameLogObserverTest {
             1,
             new TableWalk.Visitor() {
               @Override
-              public void decision(com.epsilon.mahjong.engine.Engine engine, int slot) {}
+              public void decision(Engine engine, int slot) {}
 
               @Override
-              public void roundEnd(com.epsilon.mahjong.engine.Engine engine) {
+              public void roundEnd(Engine engine) {
                 if (first[0] != null || engine.roundEnd().next().gameOver()) return;
                 observer.roundEnded(new GameKey(gameId, 0), engine.full(), engine.roundEnd());
                 first[0] = GrpState.of(engine.roundEnd().next());

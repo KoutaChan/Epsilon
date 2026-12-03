@@ -1,5 +1,7 @@
 package com.epsilon.prism.model;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import org.testng.annotations.DataProvider;
 
 /** 形・保存形式・順伝播の契約を CPU で確かめるための形と期待値。 */
@@ -13,7 +15,7 @@ public final class ModelShapes {
 
   @DataProvider
   public static Object[][] savedShapes() {
-    var cases = new java.util.ArrayList<>(java.util.Arrays.asList(smallShapes()));
+    var cases = new ArrayList<>(Arrays.asList(smallShapes()));
     cases.add(new Object[] {new PrismShape.V4()});
     return cases.toArray(Object[][]::new);
   }

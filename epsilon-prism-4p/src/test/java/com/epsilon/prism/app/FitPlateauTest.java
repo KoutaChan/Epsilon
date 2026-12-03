@@ -7,7 +7,6 @@ import com.epsilon.agent.app.Span;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.learn.Fit;
 import com.epsilon.prism.model.PrismNetwork;
-import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
 import com.epsilon.prism.run.Snapshot;
 import java.nio.file.Files;
@@ -74,12 +73,7 @@ public class FitPlateauTest {
   public void distilledSnapshotsKeepTheirOwnCoreShapeFormatAndWeights() throws Exception {
     var root = Files.createTempDirectory("plateau-distilled");
     try {
-      var shapes =
-          List.of(
-              ShapeArm.V4_S.shape(),
-              ShapeArm.V4_M.shape(),
-              ShapeArm.V3.shape(),
-              new PrismShape.V4(256, 512, 2, PrismShape.EventAttention.BIDIRECTIONAL));
+      var shapes = List.of(ShapeArm.V4.shape(), ShapeArm.V3.shape());
       for (var shape : shapes) {
         var path = root.resolve("shape-" + shapes.indexOf(shape));
         try (var source = Fit.blank(shape.inputFormat(FOUR_PLAYER), shape, Device.cpu(), 11)) {

@@ -60,7 +60,7 @@ public record PairLoss(Weighting weighting, ClassWeight classWeight) {
           case STAR -> {
             NDArray weights = probability.add(uniform.mul(PrismLoss.WEIGHT_FLOOR));
             // argMax は同点の先頭を返す。測っていない手はスコアにかかわらず選ばない。
-            NDArray excluded = inputs.manager().create(Float.NEGATIVE_INFINITY);
+            NDArray excluded = detached.zerosLike().sub(Float.POSITIVE_INFINITY);
             NDArray base = NDArrays.where(measured, detached, excluded).argMax(1).expandDims(1);
             NDArray diff = error.sub(error.gather(base, 1));
             NDArray others = weights.scatter(base, weights.gather(base, 1).zerosLike(), 1);

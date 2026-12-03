@@ -38,6 +38,9 @@ public record FitPlan(
     Objects.requireNonNull(learner, "learner");
     Objects.requireNonNull(shape, "shape");
     Objects.requireNonNull(auxiliary, "auxiliary");
+    if (shape instanceof PrismShape.V4 && auxiliary.oracleWeight() != 0) {
+      auxiliary = new AuxiliaryLoss(0, auxiliary.resultWeight());
+    }
     if (tokenBudget < Limits.MAX_ROW_TOKENS) {
       throw new IllegalArgumentException(
           "token budget cannot hold the longest row: " + tokenBudget);

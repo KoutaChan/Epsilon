@@ -1,3 +1,4 @@
+#include "board_mixing.h"
 #include "candidate_classification.h"
 #include "inference_stages.h"
 

@@ -3,7 +3,6 @@ package com.epsilon.prism.learn;
 import static com.epsilon.mahjong.rules.Variant.TENHOU_4P;
 import static com.epsilon.prism.input.InputSchema.FOUR_PLAYER;
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
@@ -117,8 +116,8 @@ public class FitTest {
 
   @Test
   public void tempoAdamMatchesBiasCorrectedUnscaledReference() {
-    var learner = TestSettings.of("network.shape=V4_S", "fit.adamEpsilon=TEMPO").fit().fit(3, 1);
-    for (PrismShape shape : List.of(SHAPE, ShapeArm.V4_S.shape(), ShapeArm.V4_M.shape())) {
+    var learner = TestSettings.of("network.shape=V4", "fit.adamEpsilon=TEMPO").fit().fit(3, 1);
+    for (PrismShape shape : List.of(SHAPE, ShapeArm.V4.shape())) {
       var plan = new FitPlan(learner, shape, new AuxiliaryLoss(0, 0), BUDGET, 0);
       assertEquals(plan.shape(), shape);
     }
@@ -898,18 +897,10 @@ public class FitTest {
     return max;
   }
 
-  /** 学習のカーネルが対応しない形では、製品の学習の選び方は GPU の演算を選ばない（学習は eager の演算を使う）。 */
-  @Test(dataProvider = "eagerArms", dataProviderClass = ModelShapes.class)
-  public void eagerArmsOpenNoTrainingKernels(PrismShape shape) {
-    try (Model model = Fit.blank(FOUR_PLAYER, shape, Device.cpu(), 1)) {
-      assertNull(Learner.training(Device.gpu(0), (PrismNetwork) model.getBlock(), null));
-    }
-  }
-
   @DataProvider
   public Object[][] refitArms() {
     return new Object[][] {
-      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4_S}, {ShapeArm.V4_M},
+      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4},
     };
   }
 

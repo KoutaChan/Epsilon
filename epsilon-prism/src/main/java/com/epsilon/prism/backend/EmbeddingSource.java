@@ -111,6 +111,7 @@ final class EmbeddingSource {
   private final int[] embedded;
   private final int[] vocabularies;
   private final int[] namespaces;
+  private final boolean[] added;
   private final int[] flags;
   private final int scalars;
   private final int exacts;
@@ -135,9 +136,11 @@ final class EmbeddingSource {
     flags = Arrays.copyOf(flagColumns, flagCount);
     vocabularies = new int[embeddedCount];
     namespaces = new int[embeddedCount];
+    added = new boolean[embeddedCount];
     for (int i = 0; i < embeddedCount; i++) {
       vocabularies[i] = columnVocabularies[embedded[i]];
       namespaces[i] = columnNamespaces[embedded[i]];
+      added[i] = layout.field(embedded[i]).feature() != null;
     }
     scalars = kind.scalar == null ? 0 : format.width(kind.scalar);
     exacts = kind.exact == null ? 0 : format.width(kind.exact);
@@ -218,6 +221,11 @@ final class EmbeddingSource {
 
   int embeddedCount() {
     return embedded.length;
+  }
+
+  /** 埋め込むフィールドが、入力の機能が足したフィールドなら true。 */
+  boolean added(int index) {
+    return added[index];
   }
 
   /** 2 値のフィールドの列（列の順）。 */

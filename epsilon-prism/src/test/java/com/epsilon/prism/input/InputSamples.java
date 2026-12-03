@@ -104,10 +104,10 @@ public final class InputSamples {
     reference.add(description);
     reference.add("rows=" + rows.size());
     for (boolean segments : new boolean[] {false, true}) {
-      for (boolean causal : new boolean[] {false, true}) {
+      for (boolean publicOrder : new boolean[] {false, true}) {
         var features = java.util.EnumSet.noneOf(InputFeature.class);
         if (segments) features.add(InputFeature.CANDIDATE_SEGMENTS);
-        if (causal) features.add(InputFeature.PUBLIC_ORDER_EVENTS);
+        if (publicOrder) features.add(InputFeature.PUBLIC_ORDER_EVENTS);
         var format = InputFormat.of(base.variant(), features);
         var host = HostInputs.allocate(format, CAPACITY, ByteBuffer::allocate);
         var writer = format.writer();
@@ -125,7 +125,7 @@ public final class InputSamples {
             "segments="
                 + segments
                 + " causal="
-                + causal
+                + publicOrder
                 + " "
                 + HexFormat.of().formatHex(sha.digest()));
       }

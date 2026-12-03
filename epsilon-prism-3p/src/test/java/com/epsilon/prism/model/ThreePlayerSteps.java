@@ -75,7 +75,7 @@ final class ThreePlayerSteps {
         GradientCollector collector = manager.getEngine().newGradientCollector()) {
       NetworkInputs inputs = NetworkInputs.of(step, PinnedUploads.on(step), batch);
       List<ValueLabel> labels = values(inputs);
-      AuxiliaryLabels auxiliary = auxiliary(inputs);
+      AuxiliaryLabels auxiliary = auxiliary(inputs, !(network.shape() instanceof PrismShape.V4));
       AttentionTape tape = kernels == null ? null : new AttentionTape(kernels);
       Outputs outputs =
           network.forward(
@@ -116,8 +116,10 @@ final class ThreePlayerSteps {
     return labels;
   }
 
-  /** 候補のラベルを持つ全ての手と全ての行に付ける、補助のヘッドのラベル（幅は三人打ちのヘッドの形から決める）。 */
-  private static AuxiliaryLabels auxiliary(NetworkInputs inputs) {
+  /**
+   * 候補のラベルを持つ全ての手と、読みのヘッドを持つ形では全ての行に付ける、補助のヘッドのラベル（幅は三人打ちのヘッドの形から決める）。
+   */
+  private static AuxiliaryLabels auxiliary(NetworkInputs inputs, boolean readings) {
     Random random = new Random(AUXILIARY_SEED);
     List<Integer> candidates = new ArrayList<>();
     for (int a = 0; a < inputs.actions(); a++) {
@@ -149,7 +151,7 @@ final class ThreePlayerSteps {
                   + random.nextInt(HEADS.width(CandidateTarget.WINNER))] =
           1f;
     }
-    int rows = inputs.rows();
+    int rows = readings ? inputs.rows() : 0;
     int[] readingRows = new int[rows];
     float[] reading = new float[rows * HEADS.opponents() * HEADS.readingWidth()];
     for (int r = 0; r < rows; r++) {

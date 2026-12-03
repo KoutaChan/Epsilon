@@ -58,7 +58,6 @@ public class CollectionPlansTest {
       InputFormat base,
       PrismShape shape,
       Precision precision,
-      boolean pages,
       Backend backend,
       List<KernelProvider> providers) {
     var network = new PrismNetwork(base, shape);
@@ -68,7 +67,6 @@ public class CollectionPlansTest {
         GPUS,
         precision,
         KernelInputs.capacity(format, BatchPlan.Capacity.standard(format)),
-        pages,
         backend,
         providers);
   }
@@ -79,47 +77,34 @@ public class CollectionPlansTest {
     var hip = new Fake(Backend.HIP, true, "");
     for (Backend backend : Backend.values()) {
       var expected = backend == Backend.HIP ? hip : cuda;
-      for (boolean pages : List.of(false, true)) {
+      for (PrismShape shape : List.of(ShapeArm.V4.shape(), PrismShape.standard())) {
         var plans =
-            select(
-                    FOUR_PLAYER,
-                    ShapeArm.V4_S.shape(),
-                    Precision.BFLOAT16,
-                    pages,
-                    backend,
-                    List.of(cuda, hip))
+            select(FOUR_PLAYER, shape, Precision.BFLOAT16, backend, List.of(cuda, hip))
                 .orElseThrow();
         assertEquals(plans.backend(), backend);
-        assertEquals(plans.cache(), pages ? Cache.CAUSAL : Cache.OFF);
         assertEquals(plans.devices().keySet(), Set.copyOf(GPUS));
         for (Device device : GPUS) {
           var lane = plans.devices().get(device);
           assertSame(lane.provider(), expected);
           assertEquals(lane.request().device(), device.getDeviceId());
           assertEquals(lane.request().backend(), backend);
-          assertEquals(lane.request().cache(), plans.cache());
+          assertEquals(lane.request().cache(), Cache.OFF);
         }
       }
     }
     var published =
-        select(
-                THREE_PLAYER,
-                ShapeArm.V3.shape(),
-                Precision.BFLOAT16,
-                true,
-                Backend.HIP,
-                List.of(hip))
+        select(THREE_PLAYER, ShapeArm.V3.shape(), Precision.BFLOAT16, Backend.HIP, List.of(hip))
             .orElseThrow();
-    assertEquals(published.cache(), Cache.OFF, "V3 declares no event pages");
+    assertSame(published.devices().get(GPUS.getFirst()).provider(), hip);
   }
 
   @Test
   public void unsupportedDeclarationsRunEagerWithoutProviders() {
     for (Precision precision : Precision.values()) {
       for (PrismShape shape :
-          List.of(new PrismShape.V4(512), new PrismShape.V2(384, 512, 256, 2))) {
+          List.of(new PrismShape.V2(512, 1024, 512, 2), new PrismShape.V2(384, 512, 256, 2))) {
         assertTrue(
-            select(FOUR_PLAYER, shape, precision, true, Backend.HIP, List.of()).isEmpty(),
+            select(FOUR_PLAYER, shape, precision, Backend.HIP, List.of()).isEmpty(),
             shape + " " + precision);
       }
     }
@@ -127,11 +112,11 @@ public class CollectionPlansTest {
 
   @Test
   public void supportedDeclarationsStopWithoutAUsableProvider() {
-    var shape = ShapeArm.V4_M.shape();
+    var shape = ShapeArm.V4.shape();
     var none =
         expectThrows(
             IllegalStateException.class,
-            () -> select(FOUR_PLAYER, shape, Precision.BFLOAT16, false, Backend.HIP, List.of()));
+            () -> select(FOUR_PLAYER, shape, Precision.BFLOAT16, Backend.HIP, List.of()));
     assertTrue(none.getMessage().contains("HIP"), none.getMessage());
     assertTrue(none.getMessage().contains("GPU 0"), none.getMessage());
     var other =
@@ -142,7 +127,6 @@ public class CollectionPlansTest {
                     FOUR_PLAYER,
                     shape,
                     Precision.BFLOAT16,
-                    false,
                     Backend.HIP,
                     List.of(new Fake(Backend.CUDA, true, ""))));
     assertTrue(other.getMessage().contains("No PRISM HIP collection provider"), other.getMessage());
@@ -154,12 +138,10 @@ public class CollectionPlansTest {
                     FOUR_PLAYER,
                     shape,
                     Precision.BFLOAT16,
-                    true,
                     Backend.CUDA,
                     List.of(new Fake(Backend.CUDA, false, "the fixture library is not bundled"))));
     assertTrue(
         missing.getMessage().contains("the fixture library is not bundled"), missing.getMessage());
-    assertTrue(missing.getMessage().contains("EVENT_PAGES"), missing.getMessage());
   }
 
   @Test
@@ -172,7 +154,6 @@ public class CollectionPlansTest {
                     FOUR_PLAYER,
                     PrismShape.standard(),
                     Precision.FLOAT32,
-                    false,
                     Backend.HIP,
                     List.of(new Fake(Backend.HIP, true, ""))));
     assertTrue(error.getMessage().contains("BFLOAT16"), error.getMessage());

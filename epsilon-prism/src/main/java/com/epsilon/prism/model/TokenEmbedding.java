@@ -32,10 +32,20 @@ final class TokenEmbedding extends Module {
     int hidden = shape.hidden();
     for (TokenType type : TokenType.values()) {
       String suffix = type.suffix();
-      tables.put(type, table("table" + suffix, type.pack(format).tableRows(), type.dimension()));
-      projections.put(type, weight("project" + suffix, new Shape(hidden, type.inputWidth(format))));
+      tables.put(type, table(table(type), type.pack(format).tableRows(), type.dimension()));
+      projections.put(type, weight(projection(type), new Shape(hidden, type.inputWidth(format))));
       biases.put(type, bias("project" + suffix + "Bias", hidden));
     }
+  }
+
+  /** 型の埋め込みの表のパラメーターの名前。 */
+  static String table(TokenType type) {
+    return "table" + type.suffix();
+  }
+
+  /** 型ごとの Linear の重みのパラメーターの名前。 */
+  static String projection(TokenType type) {
+    return "project" + type.suffix();
   }
 
   /**

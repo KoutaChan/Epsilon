@@ -38,13 +38,6 @@ public final class HandScorer {
 
   private static final long DRAGONS = Tiles.range(Tiles.HAKU, Tiles.CHUN);
   private static final long WINDS = Tiles.range(Tiles.TON, Tiles.PEI);
-  private static final long GREEN =
-      Tiles.bit(Tiles.S2)
-          | Tiles.bit(Tiles.S3)
-          | Tiles.bit(Tiles.S4)
-          | Tiles.bit(Tiles.S6)
-          | Tiles.bit(Tiles.S8)
-          | Tiles.bit(Tiles.HATSU);
 
   /** 数牌の 3 色。{@code Group} で宣言した順に並ぶ。 */
   private static final Tiles.Group[] SUITS =
@@ -456,7 +449,7 @@ public final class HandScorer {
     handYaku = yaku;
     long yakuman =
         when(ScoringYaku.TSUUIISOU, suits == 0)
-            | when(ScoringYaku.RYUUIISOU, (kinds & ~GREEN) == 0)
+            | when(ScoringYaku.RYUUIISOU, (kinds & ~Tiles.GREEN) == 0)
             | when(ScoringYaku.CHINROUTOU, (kinds & ~Tiles.TERMINALS) == 0)
             | when(ScoringYaku.SUUKANTSU, kans == Variant.MAX_MELDS)
             | when(ScoringYaku.CHUUREN, suits == 1 && !honors && chuuren());

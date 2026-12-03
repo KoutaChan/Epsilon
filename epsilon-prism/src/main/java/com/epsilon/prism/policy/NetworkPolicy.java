@@ -6,7 +6,6 @@ import ai.djl.pytorch.engine.PtEngine;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.runtime.DecisionDevicePipeline;
 import com.epsilon.agent.runtime.DecisionInferenceIngress;
-import com.epsilon.agent.runtime.EventCacheSettings;
 import com.epsilon.agent.runtime.InferenceDispatcher;
 import com.epsilon.agent.runtime.Kernels;
 import com.epsilon.agent.runtime.NetworkRuntime;
@@ -16,7 +15,6 @@ import com.epsilon.prism.backend.KernelDevices;
 import com.epsilon.prism.backend.WeightPack;
 import com.epsilon.prism.input.BatchPlan;
 import com.epsilon.prism.input.InputFormat;
-import com.epsilon.prism.kernel.KernelProvider;
 import com.epsilon.prism.kernel.KernelProvider.Backend;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
@@ -87,8 +85,7 @@ public final class NetworkPolicy implements PolicyService {
   private final int maxBatch;
   private final BatchEncoder encoder;
   private final List<DecisionDevicePipeline.Lease> leases = new ArrayList<>();
-  private final List<InferenceDispatcher.Registration<Batch, Void>> registrations =
-      new ArrayList<>();
+  private InferenceDispatcher.Registration<Batch, Void> registration;
   private final Set<CompletableFuture<Void>> returning = ConcurrentHashMap.newKeySet();
   private final LongAdder decisions = new LongAdder();
   private final LongAdder batches = new LongAdder();
@@ -124,14 +121,8 @@ public final class NetworkPolicy implements PolicyService {
         leases.add(lease);
         backends.add(new GpuBackend(lease, device));
       }
-      if (encoder.eventPages) {
-        for (GpuBackend backend : backends)
-          registrations.add(runtime.dispatcher().register(List.of(backend)));
-      } else {
-        registrations.add(runtime.dispatcher().register(backends));
-      }
+      registration = runtime.dispatcher().register(backends);
     } catch (RuntimeException | Error failure) {
-      for (var registration : registrations) registration.close();
       for (var lease : leases) {
         try {
           lease.close();
@@ -192,9 +183,7 @@ public final class NetworkPolicy implements PolicyService {
     InputFormat format = header.format();
     if (inference == Kernels.NATIVE && devices.getFirst().isGpu()) {
       var network = new PrismNetwork(format, shape);
-      var selected =
-          CollectionPlans.select(
-              network, devices, precision, runtime == null ? null : runtime.eventCache());
+      var selected = CollectionPlans.select(network, devices, precision);
       if (selected.isPresent()) {
         var plans = selected.get();
         if (runtime == null)
@@ -202,7 +191,6 @@ public final class NetworkPolicy implements PolicyService {
         try (var manager = NDManager.newBaseManager(Device.cpu(), PtEngine.ENGINE_NAME)) {
           network.readWeights(model, manager);
           var pack = plans.pack(network, params.version());
-          var cache = plans.cache() == KernelProvider.Cache.CAUSAL ? runtime.eventCache() : null;
           return assemble(
               format,
               params,
@@ -212,11 +200,7 @@ public final class NetworkPolicy implements PolicyService {
               runtime,
               maxBatch,
               new BatchEncoder(
-                  format,
-                  BatchEncoder.UNBOUNDED,
-                  BatchEncoder.Memory.PINNED,
-                  cache != null,
-                  params.agariOrder()),
+                  format, BatchEncoder.UNBOUNDED, BatchEncoder.Memory.PINNED, params.agariOrder()),
               device -> {
                 var selectedDevice = plans.devices().get(device);
                 return NativeInference.open(
@@ -226,12 +210,7 @@ public final class NetworkPolicy implements PolicyService {
                     Math.multiplyExact(maxBatch, Limits.MAX_LEGAL_ACTIONS),
                     () ->
                         KernelLane.open(
-                            device,
-                            selectedDevice.provider(),
-                            selectedDevice.request(),
-                            pack,
-                            format),
-                    cache);
+                            device, selectedDevice.provider(), selectedDevice.request(), pack));
               });
         }
       }
@@ -273,8 +252,7 @@ public final class NetworkPolicy implements PolicyService {
         devices,
         runtime,
         maxBatch,
-        new BatchEncoder(
-            format, tokenBudget, BatchEncoder.Memory.DIRECT, false, params.agariOrder()),
+        new BatchEncoder(format, tokenBudget, BatchEncoder.Memory.DIRECT, params.agariOrder()),
         device -> EagerInference.load(model, device, precision));
   }
 
@@ -298,10 +276,6 @@ public final class NetworkPolicy implements PolicyService {
     WeightPack pack = WeightPack.load(model, params.version());
     InputFormat format = PrismNetwork.readFormat(model);
     int scores = Math.multiplyExact(maxBatch, Limits.MAX_LEGAL_ACTIONS);
-    boolean reuse =
-        devices.stream().allMatch(Device::isGpu)
-            && pack.layout().reusableEventPrefix()
-            && runtime.eventCache().mode() == EventCacheSettings.Mode.CAUSAL;
     return assemble(
         format,
         params,
@@ -314,16 +288,10 @@ public final class NetworkPolicy implements PolicyService {
             format,
             tokenBudget,
             devices.getFirst().isGpu() ? BatchEncoder.Memory.PINNED : BatchEncoder.Memory.DIRECT,
-            reuse,
             params.agariOrder()),
         device ->
             NativeInference.open(
-                device,
-                pack,
-                device.isGpu() ? runtime.slots() : 1,
-                scores,
-                lanes,
-                reuse ? runtime.eventCache() : null));
+                device, pack, device.isGpu() ? runtime.slots() : 1, scores, lanes));
   }
 
   /**
@@ -372,11 +340,6 @@ public final class NetworkPolicy implements PolicyService {
   }
 
   @Override
-  public boolean reuseEventPrefix() {
-    return encoder.eventPages;
-  }
-
-  @Override
   public int version() {
     return params.version();
   }
@@ -417,31 +380,23 @@ public final class NetworkPolicy implements PolicyService {
   }
 
   @Override
-  public int admission(Observation observation, long wall) {
-    return encoder.eventPages ? Math.floorMod(wall, devices.size() * runtime.slots()) : 0;
-  }
-
-  @Override
   public boolean needsWork() {
-    if (registrations.isEmpty()) return true;
-    for (var registration : registrations) if (registration.needsWork()) return true;
-    return false;
+    return registration == null || registration.needsWork();
   }
 
   @Override
   public synchronized DecisionInferenceIngress.Attempt tryAcquireIngress(int admission) {
     if (closed) throw new IllegalStateException("network policy is closed");
-    if (registrations.isEmpty()) {
+    if (registration == null) {
       return DecisionInferenceIngress.Attempt.acquired(DecisionInferenceIngress.direct(this));
     }
     var wake = encoder.whenFull();
     if (wake != null) return DecisionInferenceIngress.Attempt.blocked(wake);
-    var attempt =
-        registrations.get(encoder.eventPages ? admission / runtime.slots() : 0).tryReserve();
+    var attempt = registration.tryReserve();
     if (!attempt.acquired()) return DecisionInferenceIngress.Attempt.blocked(attempt.available());
     var reservation = attempt.reservation();
     try {
-      var input = new InputReservation(reservation, encoder.borrow(), admission);
+      var input = new InputReservation(reservation, encoder.borrow());
       return DecisionInferenceIngress.Attempt.acquired(
           new DecisionInferenceIngress(
               this,
@@ -464,17 +419,16 @@ public final class NetworkPolicy implements PolicyService {
    *
    * @param dispatch 実行先（GPU）の予約
    * @param encoding 借りた作業領域
-   * @param admission 予約した区分。実行のレーンもこの区分で選ぶ
    */
   private record InputReservation(
-      InferenceDispatcher.Reservation<Batch, Void> dispatch, Encoding encoding, int admission) {}
+      InferenceDispatcher.Reservation<Batch, Void> dispatch, Encoding encoding) {}
 
   @Override
   public CompletableFuture<Void> submit(
       List<PolicyRequest> rows, DecisionInferenceIngress ingress) {
     var ownership = ingress.handoff(this);
     first.compareAndSet(UNSET, System.nanoTime());
-    if (registrations.isEmpty()) {
+    if (registration == null) {
       ownership.move();
       return submitDirect(rows);
     }
@@ -484,7 +438,7 @@ public final class NetworkPolicy implements PolicyService {
     try {
       if (backend != null && rows.size() > maxBatch)
         throw new IllegalArgumentException("input exceeds reserved row capacity");
-      encoding.reset(rows, input.admission());
+      encoding.reset(rows);
     } catch (RuntimeException | Error failure) {
       try {
         encoder.release(encoding);
@@ -568,7 +522,7 @@ public final class NetworkPolicy implements PolicyService {
     closed = true;
     Throwable failure = null;
     try {
-      for (var registration : registrations) registration.close();
+      if (registration != null) registration.close();
     } catch (RuntimeException | Error problem) {
       failure = problem;
     }
@@ -680,18 +634,13 @@ public final class NetworkPolicy implements PolicyService {
       return new DecisionDevicePipeline.BatchMetadata(batch.encoding().rows().size(), maxBatch);
     }
 
-    /** 前のバッチが GPU で動いている間に、次のバッチの配置と転送の引数を用意する。 */
+    /** 入力は提出のときに推論のバックエンドが転送するので、ここでは何もしない。 */
     @Override
-    public void stage(DecisionDevicePipeline.Slot slot) {
-      if (encoder.eventPages) {
-        work = device.work(batch.encoding());
-        work.prepare(slot);
-      }
-    }
+    public void stage(DecisionDevicePipeline.Slot slot) {}
 
     @Override
     public void submit(DecisionDevicePipeline.Slot slot) {
-      if (work == null) work = device.work(batch.encoding());
+      work = device.work(batch.encoding());
       work.submit(slot);
     }
 

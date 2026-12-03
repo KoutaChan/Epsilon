@@ -184,19 +184,8 @@ public class LuckSettlementTest {
    */
   @Test
   public void theSettingsRejectWhatTheJarCannotSettle() {
-    rejects(
-        "noise.ledger.compute",
-        "not available",
-        "noise.ledger.compute=[IMPROVE, POINTS, DORA, URA, POLICY, SLOPE]");
     rejects("noise.ledger.apply", "subset", "noise.ledger.compute=[POINTS]");
-    rejects("noise.ledger.compute", "must not compute URA", "noise.ura.mode=EXPECTED");
-    rejects(
-        "noise.ura",
-        "not available",
-        "noise.ura.mode=EXPECTED",
-        "noise.ledger.compute=[IMPROVE, POINTS, DORA, POLICY]",
-        "noise.ledger.apply=[IMPROVE, POINTS, DORA, POLICY]");
-    rejects("noise.ledger", "not available", "noise.ledger.coefficients=PREVIOUS_COHORT");
+    rejects("noise.ura", "not available", "noise.ura.mode=EXPECTED");
     PrismSettings accepted =
         TestSettings.of(
             "noise.ledger.mode=AUDIT",

@@ -34,7 +34,8 @@ prism::schema::Model fixture(const std::string& weight) {
           {Stage::COMPOSE_VALUES},
           {{"PASS", Composition::ZERO}},
           {Arithmetic::VALUE_ACTION_ORDER},
-          {{weight, Element::FP32, {1}}}};
+          {{weight, Element::FP32, {1}}},
+          {{2, 1, 64, 9, 20, 7, 0, 1, 2, 3, 4, 5, 27, std::vector<int32_t>(27 * 27, 5)}}};
 }
 }
 

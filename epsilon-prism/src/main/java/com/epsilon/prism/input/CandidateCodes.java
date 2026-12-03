@@ -102,62 +102,6 @@ public final class CandidateCodes {
     return slots;
   }
 
-  /** 公開順の入力から候補の区分を復元するために、入力の列・語彙の値・各桁の重みを推論カーネルに渡す。 */
-  public int[] restoration(InputFormat format) {
-    if (!format.eventsSettleOnPublication() || this != format.candidateCodes() || slots.isEmpty()) {
-      throw new IllegalArgumentException(
-          "candidate restoration requires public events and candidate segments");
-    }
-    var words = java.util.stream.IntStream.builder();
-    var event = format.event();
-    words.add(event.column(InputSchema.EventField.KIND));
-    words.add(event.column(InputSchema.EventField.AUTHOR));
-    words.add(event.column(InputSchema.EventField.TILE));
-    words.add(event.column(InputSchema.EventField.RIICHI_DECLARATION));
-    words.add(
-        Ids.of(event.spec(InputSchema.EventField.KIND).values(), EventTable.PublicEvent.DISCARD));
-    words.add(Ids.seat(0, format.seats()));
-    words.add(format.tile().column(TileField.OWN_RIVER));
-    words.add(format.seat().column(InputSchema.SeatField.RIICHI));
-    words.add(
-        Ids.of(
-            format.seat().spec(InputSchema.SeatField.RIICHI).values(),
-            com.epsilon.mahjong.score.RiichiState.NONE));
-    var safety = format.tile().spec(TileField.SAFETY).values();
-    words.add(Ids.of(safety, TileSafety.Safety.GENBUTSU));
-    words.add(Ids.of(safety, TileSafety.Safety.PASSED_AFTER_RIICHI));
-    words.add(Ids.of(safety, TileSafety.Safety.PASSED_THIS_CYCLE));
-    words.add(format.tileKeyCode().first());
-    var base = format.tileKeyCode().space();
-    for (var digit :
-        List.of(
-            TileKeyCode.Digit.UKEIRE, TileKeyCode.Digit.WAIT_CLASS, TileKeyCode.Digit.DISCARDED)) {
-      words.add(base.weight(digit));
-      words.add(base.radix(digit));
-    }
-    for (Slot slot : slots) {
-      var digits = slot.space();
-      words.add(slot.seat);
-      // 候補のドラの桁は表示牌の枚数だけを表す。牌特徴に含まれる抜きドラの加点を戻す。
-      words.add(slot.segment == Segment.DORA ? format.tileTokens().nukiDoraToken() : -1);
-      if (slot.segment == Segment.SEAT) {
-        words.add(slot.seat == 0 ? -1 : format.tile().column(TileField.SAFETY, slot.seat - 1));
-        words.add(digits.weight(Digit.WAIT));
-        words.add(digits.weight(Digit.DISCARDED));
-        words.add(digits.weight(Digit.SAFETY));
-        words.add(digits.weight(Digit.RIICHI));
-      } else {
-        boolean river = slot.segment == Segment.RIVER;
-        words.add(format.tile().column(river ? TileField.OWN_RIVER : TileField.DORA));
-        words.add(digits.weight(Digit.UKEIRE));
-        words.add(0);
-        words.add(digits.weight(river ? Digit.OWN_RIVER : Digit.DORA));
-        words.add(0);
-      }
-    }
-    return words.build().toArray();
-  }
-
   /** 各区分の列と行の範囲を推論カーネルに渡す。 */
   public SegmentLayout hip() {
     return new SegmentLayout(

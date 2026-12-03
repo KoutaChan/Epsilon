@@ -202,7 +202,10 @@ public record FitCohorts(
         if (start != null) {
           try (NDManager manager = NDManager.newBaseManager(devices.primary())) {
             PrismNetwork first = PrismNetwork.load(Snapshot.model(start), manager);
-            if (!first.shape().equals(network)) {
+            if (first.shape().equals(network)) {
+              LOG.info("fit-cohorts starts from {} ({})", start, network);
+              fitted.mixIn(first, 1);
+            } else {
               throw new IllegalArgumentException(
                   "--start "
                       + start
@@ -211,8 +214,6 @@ public record FitCohorts(
                       + ", the fit learns "
                       + network);
             }
-            LOG.info("fit-cohorts starts from {} ({})", start, network);
-            fitted.mixIn(first, 1);
           }
         }
         Fitted result =
@@ -277,7 +278,7 @@ public record FitCohorts(
         rows.length,
         steps,
         network,
-        fitting.auxiliary(),
+        plan.auxiliary(),
         devices.devices());
     FitResult result =
         Fit.run(
@@ -460,10 +461,9 @@ public record FitCohorts(
 
   /** 始めのネットワークの形。アームがあればアームの形、無ければ run の network の形。 */
   private PrismShape network(PrismSettings settings) {
-    if (shape == null) {
-      return settings.network().shape();
-    }
-    return depth == null ? shape.shape() : shape.shape(depth);
+    return shape == null
+        ? settings.network().shape()
+        : depth == null ? shape.shape() : shape.shape(depth);
   }
 
   /** 行を上限の数で切ったもの（上限が無ければそのまま）。 */

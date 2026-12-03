@@ -42,6 +42,7 @@ import java.util.Set;
  *       席の数になる。
  *   <li>PRISM の王者との決闘は「良い」の判定だけで昇格させ、確かめの卓を打たないので、確かめの卓を書いた卓は拒む。
  *   <li>LATE のモードを使い始める設定は、最後の局を数え上げられるルール（{@link FinalRound#VARIANTS}）でだけ受け付ける。
+ *   <li>まとめ直しは TEMPO の反復をたどり直すので、TEMPO を使う設定でだけ受け付ける。
  * </ul>
  *
  * @param run run のルールと乱数の種
@@ -114,6 +115,11 @@ public record PrismSettings(
       throw new InvalidSetting("inference.precision", "PRISM's native kernels compute in BFLOAT16");
     }
     requireEvaluation(evaluation, module.opponents(), variant);
+    if (fit.consolidate() instanceof ConsolidateSettings.On && !noise.tempo().anchored()) {
+      throw new InvalidSetting(
+          "fit.consolidate.enabled",
+          "the consolidation retraces TEMPO iterations: enable noise.tempo");
+    }
     if (phi.lateSettings().map(LateSettings::from).orElse(0) > 0
         && !FinalRound.VARIANTS.contains(variant)) {
       throw new InvalidSetting(

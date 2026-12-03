@@ -19,6 +19,7 @@ public sealed interface PrismCommand extends Command<PrismSettings>
         GrpCalibration,
         FitCohorts,
         FitPlateau,
+        Consolidate,
         Records,
         RefitGrp,
         SwitchGrp,

@@ -40,7 +40,7 @@ public class LateSettingsTest {
 
   @Test
   public void bindsUnderTheGrpSourcesOnly() {
-    LateSettings defaults = new LateSettings(0, 1e-5, 1_048_576);
+    LateSettings defaults = new LateSettings(0, PhiMode.LATE, 1e-5, 1_048_576);
     PhiSettings self = TestSettings.of("phi.source=SELF_GRP").phi();
     Assert.assertEquals(((PhiSettings.SelfGrp) self).late(), defaults);
     Assert.assertEquals(self.lateSettings().orElseThrow(), defaults);
@@ -57,7 +57,15 @@ public class LateSettingsTest {
                 "phi.late.cutoff=1e-6",
                 "phi.late.cache=4096")
             .phi();
-    Assert.assertEquals(set.lateSettings().orElseThrow(), new LateSettings(4, 1e-6, 4096));
+    Assert.assertEquals(
+        set.lateSettings().orElseThrow(), new LateSettings(4, PhiMode.LATE, 1e-6, 4096));
+    Assert.assertEquals(
+        TestSettings.of("phi.source=SELF_GRP", "phi.late.mode=LATE_MERGED")
+            .phi()
+            .lateSettings()
+            .orElseThrow()
+            .mode(),
+        PhiMode.LATE_MERGED);
     var withOutcomes =
         (PhiSettings.FixedGrp)
             TestSettings.of(
@@ -83,6 +91,7 @@ public class LateSettingsTest {
   @Test
   public void startAndCutoffAreFixedForTheRunAndTheCacheIsPerMachine() {
     Assert.assertEquals(change(LateSettings.class, "from"), Change.FIXED);
+    Assert.assertEquals(change(LateSettings.class, "mode"), Change.FIXED);
     Assert.assertEquals(change(LateSettings.class, "cutoff"), Change.FIXED);
     Assert.assertEquals(change(LateSettings.class, "cache"), Change.MACHINE);
     Assert.assertEquals(change(PhiSettings.FixedGrp.class, "outcomes"), Change.FIT);
@@ -97,6 +106,10 @@ public class LateSettingsTest {
     assertProblem(
         List.of("phi.source=SELF_GRP", "phi.late.cutoff=0.02"), "phi.late.cutoff=0.02", "a number");
     assertProblem(List.of("phi.source=SELF_GRP", "phi.late.from=-1"), "phi.late.from=-1", "");
+    assertProblem(
+        List.of("phi.source=SELF_GRP", "phi.late.mode=GRP"),
+        "phi.late.mode",
+        "the late mode enumerates the last hand, got GRP");
     assertProblem(
         List.of("phi.source=FIXED_GRP", "phi.grp=/grp/a", "phi.late.from=2"),
         "phi.late.from=2",
@@ -123,7 +136,8 @@ public class LateSettingsTest {
         "phi.late",
         "does not apply to phi.source=SCORE_RANK");
     InvalidSetting cache =
-        Assert.expectThrows(InvalidSetting.class, () -> new LateSettings(0, 1e-5, 12));
+        Assert.expectThrows(
+            InvalidSetting.class, () -> new LateSettings(0, PhiMode.LATE, 1e-5, 12));
     Assert.assertEquals(cache.component(), "cache");
   }
 
@@ -165,7 +179,8 @@ public class LateSettingsTest {
           "the late cache needs a power of two slots, got " + slots);
     for (int slots : new int[] {0, -4, 3, 1_048_575})
       Assert.assertEquals(
-          Assert.expectThrows(InvalidSetting.class, () -> new LateSettings(0, 1e-5, slots))
+          Assert.expectThrows(
+                  InvalidSetting.class, () -> new LateSettings(0, PhiMode.LATE, 1e-5, slots))
               .component(),
           "cache");
   }

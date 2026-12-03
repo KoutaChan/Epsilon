@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,14 +38,18 @@ import org.slf4j.LoggerFactory;
  *
  * <p>run が一時停止している間は、区切り・採点するコホート・学び直しのそれぞれの前で待つ（{@link Gate}）。
  *
- * <p>閉じるときは停止のフラグを立てる。区切りと採点はコホートの途中では止めないが、次のコホートと学習は始めない。学習は次のステップの
- * 前に止まり、その試行を捨てる。
+ * <p>閉じ方は 2 つある。{@link #close} は停止のフラグを立てる。区切りと採点はコホートの途中では止めないが、次のコホートと学習は
+ * 始めない。学習は次のステップの前に止まり、その試行を捨てる。{@link #finish} は新しい作業を始めないだけで、走っている学習は最後まで
+ * 回して候補を残す。待つ間に止める条件が成り立てば、{@link #close} と同じに学習を止める。
  */
 public final class GrpBackground implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(GrpBackground.class);
 
   /** 閉じるときに実行中の作業を待つ間、ログを 1 行書く間隔（秒）。 */
   private static final long CLOSE_NOTE_SECONDS = 60;
+
+  /** 実行中の作業が終わるのを待つ間、学習を止める条件を見る間隔（ミリ秒）。 */
+  static final long FINISH_CHECK_MILLIS = 200;
 
   /** 学び直しの途中で、頼みが取り消されたかを control から読む間隔（ナノ秒）。 */
   private static final long CANCEL_CHECK_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -74,6 +79,10 @@ public final class GrpBackground implements AutoCloseable {
   /** 処理を済ませた後も、Φ の段を待たせている区切り（無ければ 0）。 */
   private int held;
 
+  /** 閉じ始めた。新しい区切り・採点・学習を始めない。 */
+  private volatile boolean closing;
+
+  /** 走っている学習を止める（試行を捨てる）。立てるのは閉じ始めた後だけ。 */
   private volatile boolean stopping;
 
   private GrpBackground(GrpFiles files, PhiSetup setup, Gate gate, ThreadPoolExecutor executor) {
@@ -126,7 +135,7 @@ public final class GrpBackground implements AutoCloseable {
     if (lifecycle == null || cohort < 1) return true;
     long deadline = System.nanoTime() + timeout.toNanos();
     synchronized (this) {
-      while ((processed < cohort || held == cohort) && !stopping) {
+      while ((processed < cohort || held == cohort) && !closing) {
         long left = deadline - System.nanoTime();
         if (left <= 0) return false;
         TimeUnit.NANOSECONDS.timedWait(this, left);
@@ -160,7 +169,7 @@ public final class GrpBackground implements AutoCloseable {
       sealed = lastSealed();
       if (lifecycle != null) boundaries(sealed);
       if (setup.scores()) scorePending();
-      if (lifecycle != null && !stopping) {
+      if (lifecycle != null && !closing) {
         gate.awaitRunning();
         refits(sealed);
       }
@@ -182,7 +191,7 @@ public final class GrpBackground implements AutoCloseable {
   private void boundaries(int sealed) throws IOException, InterruptedException {
     int next = PhiHistory.nextIteration(files);
     int last = lifecycle.lastBoundary();
-    if (!stopping && lifecycle.gateLeft(last)) {
+    if (!closing && lifecycle.gateLeft(last)) {
       gate.awaitRunning();
       boolean waits = hold(last);
       try {
@@ -193,14 +202,14 @@ public final class GrpBackground implements AutoCloseable {
         release();
       }
     }
-    for (int b = last + 1; b <= sealed && !stopping; b++) {
+    for (int b = last + 1; b <= sealed && !closing; b++) {
       gate.awaitRunning();
       try {
         if (b + 1 >= next
             && setup.selfGrp().grp().refit() == GrpRefit.SCHEDULE
             && !lifecycle.halted())
           GrpRefitter.refit(files, setup, b - 1, RefitCause.SCHEDULE, () -> stopping);
-        if (stopping) return;
+        if (closing) return;
         boolean waits = hold(b);
         try {
           lifecycle.boundary(b, waits);
@@ -222,13 +231,13 @@ public final class GrpBackground implements AutoCloseable {
   private void refits(int sealed) throws IOException, InterruptedException {
     if (lifecycle.halted()) return;
     ControlRequest request;
-    while (!stopping && (request = nextRefit(sealed)) != null) {
+    while (!closing && (request = nextRefit(sealed)) != null) {
       int slot = ((Request.GrpRefit) request.request()).slot();
       CancelWatch cancel = new CancelWatch(request);
       try {
         GrpRefitter.refit(
             files, setup, slot, RefitCause.MANUAL, () -> stopping || cancel.cancelled());
-        if (stopping) return;
+        if (closing) return;
         if (!cancel.cancelled) {
           boolean waits = hold(slot + 1);
           try {
@@ -256,7 +265,7 @@ public final class GrpBackground implements AutoCloseable {
       }
       gate.awaitRunning();
     }
-    if (setup.selfGrp().grp().refit() == GrpRefit.SCHEDULE && sealed >= 1 && !stopping)
+    if (setup.selfGrp().grp().refit() == GrpRefit.SCHEDULE && sealed >= 1 && !closing)
       GrpRefitter.refit(files, setup, sealed, RefitCause.SCHEDULE, () -> stopping);
   }
 
@@ -316,7 +325,7 @@ public final class GrpBackground implements AutoCloseable {
   /** 未採点のコホート（{@link PhiScorer#pending}）を古い順に採点する。コホートごとの失敗は警告を書いて次に進む。 */
   private void scorePending() throws IOException, InterruptedException {
     for (int cohort : PhiScorer.pending(files)) {
-      if (stopping) return;
+      if (closing) return;
       gate.awaitRunning();
       try {
         PhiScorer.score(files, setup, cohort).ifPresent(line -> LOG.info("{}", line.summary()));
@@ -338,21 +347,36 @@ public final class GrpBackground implements AutoCloseable {
     notifyAll();
   }
 
-  /** 停止のフラグを立て、待っている要求を捨て、実行中の作業が終わるのを待つ。 */
+  /** 停止のフラグを立て、待っている要求を捨て、実行中の作業が終わるのを待つ。走っている学習は止めて、その試行を捨てる。 */
   @Override
   public void close() {
+    finish(() -> true);
+  }
+
+  /**
+   * 待っている要求を捨て、新しい作業を始めずに、実行中の作業が終わるのを待つ。走っている学習は最後まで回し、候補を残す。待つ間に
+   * {@code abort} が成り立てば、学習を止めてその試行を捨てる。
+   *
+   * @param abort 走っている学習を止める条件（{@link #FINISH_CHECK_MILLIS} ごとに見る）
+   */
+  public void finish(BooleanSupplier abort) {
     if (executor == null) return;
-    stopping = true;
+    closing = true;
     synchronized (this) {
       notifyAll();
     }
     executor.getQueue().clear();
     executor.shutdown();
     boolean interrupted = false;
+    long noted = System.nanoTime();
     while (true) {
+      if (!stopping && abort.getAsBoolean()) stopping = true;
       try {
-        if (executor.awaitTermination(CLOSE_NOTE_SECONDS, TimeUnit.SECONDS)) break;
-        LOG.info("waiting for the GRP background to finish");
+        if (executor.awaitTermination(FINISH_CHECK_MILLIS, TimeUnit.MILLISECONDS)) break;
+        if (System.nanoTime() - noted >= TimeUnit.SECONDS.toNanos(CLOSE_NOTE_SECONDS)) {
+          noted = System.nanoTime();
+          LOG.info("waiting for the GRP background to finish");
+        }
       } catch (InterruptedException ignored) {
         interrupted = true;
       }

@@ -6,28 +6,32 @@ import com.epsilon.grp.train.PhiStamp;
 import java.util.Objects;
 
 /**
- * 反復で使う Φ。GRP の項目（phi.jsonl の行か、固定の出どころの項目）に、モードの行を当てたもの。LATE のモードを求められても、
- * 項目が局の結果のネットワークを持たなければ GRP のモードで求める。
+ * 反復で使う Φ。GRP の項目（phi.jsonl の行か、固定の出どころの項目）に、モードの行を当てたもの。数え上げるモード（LATE と
+ * LATE_MERGED）を求められても、項目が局の結果のネットワークを持たなければ GRP のモードで求める。
  *
  * @param entry GRP の項目
  * @param requested モードの行が求めたモード。効いている行が無ければ GRP
  * @param mode 使ったモード
- * @param cutoff LATE のモードの数え上げの打ち切りの値。GRP のモードでは無い
+ * @param cutoff 数え上げるモードの打ち切りの値。GRP のモードでは無い
  */
 public record PhiValue(
     PhiEntry entry,
     PhiMode requested,
     PhiMode mode,
-    @Key(doc = "LATE のモードの数え上げの打ち切りの値。GRP のモードでは無い", presence = Presence.ABSENT) Double cutoff) {
+    @Key(doc = "数え上げるモードの打ち切りの値。GRP のモードでは無い", presence = Presence.ABSENT) Double cutoff) {
 
   public PhiValue {
     Objects.requireNonNull(entry, "entry");
     Objects.requireNonNull(requested, "requested");
     Objects.requireNonNull(mode, "mode");
-    if (mode == PhiMode.LATE
-        && (requested != PhiMode.LATE || !entry.hasOutcomes() || cutoff == null)) {
+    if (mode.enumerates() && (requested != mode || !entry.hasOutcomes() || cutoff == null)) {
       throw new IllegalArgumentException(
-          "The LATE mode needs a LATE line, an outcome network and a cutoff: " + entry.id());
+          "The "
+              + mode
+              + " mode needs a "
+              + mode
+              + " line, an outcome network and a cutoff: "
+              + entry.id());
     }
     if (mode == PhiMode.GRP && cutoff != null) {
       throw new IllegalArgumentException("The GRP mode takes no cutoff: " + entry.id());
@@ -61,13 +65,13 @@ public record PhiValue(
   }
 
   /**
-   * 項目に、求めたモードと打ち切りの値を当てた値。打ち切りの値を持つのは LATE のモードの値だけ。
+   * 項目に、求めたモードと打ち切りの値を当てた値。打ち切りの値を持つのは、数え上げるモードの値だけ。
    *
-   * @param cutoff LATE の打ち切りの値。GRP のモードになるときは読まない
-   * @throws IllegalArgumentException LATE のモードになるのに、打ち切りの値が無いとき
+   * @param cutoff 数え上げの打ち切りの値。GRP のモードになるときは読まない
+   * @throws IllegalArgumentException 数え上げるモードになるのに、打ち切りの値が無いとき
    */
   static PhiValue of(PhiEntry entry, PhiMode requested, Double cutoff) {
-    PhiMode mode = requested == PhiMode.LATE && entry.hasOutcomes() ? PhiMode.LATE : PhiMode.GRP;
-    return new PhiValue(entry, requested, mode, mode == PhiMode.LATE ? cutoff : null);
+    PhiMode mode = requested.enumerates() && entry.hasOutcomes() ? requested : PhiMode.GRP;
+    return new PhiValue(entry, requested, mode, mode.enumerates() ? cutoff : null);
   }
 }

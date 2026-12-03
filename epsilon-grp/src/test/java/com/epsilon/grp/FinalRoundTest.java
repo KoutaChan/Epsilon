@@ -2,6 +2,7 @@ package com.epsilon.grp;
 
 import com.epsilon.mahjong.rules.BaseClass;
 import com.epsilon.mahjong.rules.RankUtility;
+import com.epsilon.mahjong.rules.RoundOutcome;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.ArrayList;
 import java.util.List;
@@ -259,6 +260,89 @@ public class FinalRoundTest {
       }
     }
     Assert.assertTrue(first.cacheHits() > hits, "the second pass reads the cache");
+  }
+
+  /**
+   * 場の供託を受け取る和了者の立直をまとめる数え方は、打ち切りの値が 0 なら、別々に数える全列挙と同じ分布を出す（丸めの差だけ）。
+   * 精算の回数は減る。打ち切りの値が正なら、別々に数えて残る組はまとめても必ず残るので、打ち切る確率は増えない。四人打ちと三人打ちで
+   * 確かめる。
+   */
+  @Test
+  public void mergedWinnerRiichiMatchesTheFullEnumeration() {
+    for (Variant variant : FinalRound.VARIANTS) {
+      OutcomeShape shape = new OutcomeShape(variant, GrpFixtures.plainFields(), 8);
+      OutcomeNetwork outcomes = GrpFixtures.outcomes(shape, 53, 0.5);
+      GrpNetwork leaf = GrpFixtures.network(GrpFixtures.shape(variant, 8, false), 59, 0.5);
+      FinalRound split = FinalRound.of(outcomes, leaf, 0);
+      FinalRound merged = FinalRound.of(outcomes, leaf, 0, WinnerRiichi.MERGED);
+      FinalRound prunedSplit = FinalRound.of(outcomes, leaf, 1e-5, WinnerRiichi.SPLIT);
+      FinalRound prunedMerged = FinalRound.of(outcomes, leaf, 1e-5, WinnerRiichi.MERGED);
+      Assert.assertEquals(split.winnerRiichi(), WinnerRiichi.SPLIT);
+      FinalRoundWorkspace splitWorkspace = FinalRoundWorkspace.of(split);
+      FinalRoundWorkspace mergedWorkspace = FinalRoundWorkspace.of(merged);
+      FinalRoundWorkspace prunedSplitWorkspace = FinalRoundWorkspace.of(prunedSplit);
+      FinalRoundWorkspace prunedMergedWorkspace = FinalRoundWorkspace.of(prunedMerged);
+      int count = RankPermutations.of(variant).count();
+      double[] expected = new double[count];
+      double[] p = new double[count];
+      Random random = new Random(61);
+      int last = variant.lastRound();
+      for (int trial = 0; trial < 30; trial++) {
+        GrpState any = GrpFixtures.state(variant, random);
+        GrpState state =
+            new GrpState(
+                variant,
+                last + random.nextInt(variant.finalRound() - last + 1),
+                any.honba(),
+                any.sticks(),
+                any.scores());
+        Assert.assertEquals(split.permutations(state, splitWorkspace, expected), 0.0);
+        Assert.assertEquals(merged.permutations(state, mergedWorkspace, p), 0.0);
+        for (int k = 0; k < count; k++) {
+          Assert.assertEquals(p[k], expected[k], 1e-12, state + " permutation " + k);
+        }
+        Assert.assertEquals(
+            mergedWorkspace.terminalMass(), splitWorkspace.terminalMass(), 1e-12, state.toString());
+        double droppedSplit = prunedSplit.permutations(state, prunedSplitWorkspace, p);
+        double droppedMerged = prunedMerged.permutations(state, prunedMergedWorkspace, p);
+        assertDistribution(p);
+        Assert.assertTrue(
+            droppedMerged <= droppedSplit + 1e-12,
+            state + " dropped " + droppedMerged + " > " + droppedSplit);
+      }
+      Assert.assertTrue(
+          mergedWorkspace.settled() < splitWorkspace.settled(),
+          variant + " settled " + mergedWorkspace.settled() + " of " + splitWorkspace.settled());
+      Assert.assertTrue(prunedMergedWorkspace.settled() < prunedSplitWorkspace.settled());
+    }
+  }
+
+  /** 場の供託を受け取るのは、和了者が 1 人ならその席、ダブロンなら放銃者から手番が近い方の席。和了でない終わり方には居ない。 */
+  @Test
+  public void theDepositGoesToTheWinnerNearestToTheLoser() {
+    for (Variant variant : FinalRound.VARIANTS) {
+      HandOutcomes hands = HandOutcomes.of(variant);
+      int seats = variant.seats();
+      for (int main = 0; main < hands.mainCount(); main++) {
+        int expected =
+            switch (hands.section(main)) {
+              case TSUMO, RON -> hands.winner(main);
+              case DOUBLE_RON ->
+                  Math.floorMod(hands.secondWinner(main) - hands.loser(main), seats)
+                          < Math.floorMod(hands.winner(main) - hands.loser(main), seats)
+                      ? hands.secondWinner(main)
+                      : hands.winner(main);
+              case DRAW, ABORTIVE -> NONE;
+            };
+        Assert.assertEquals(hands.receiver(main), expected, variant + " main " + main);
+        if (hands.section(main) == OutcomeSection.DOUBLE_RON) {
+          RoundOutcome outcome = new RoundOutcome(variant);
+          hands.place(main, 0, 0, 0, 1, outcome);
+          Assert.assertEquals(
+              outcome.winner(0), Seats.absolute(1, hands.receiver(main), seats), "main " + main);
+        }
+      }
+    }
   }
 
   /** 立直の確率を 0 に寄せたロジット（ほかは 0）。 */

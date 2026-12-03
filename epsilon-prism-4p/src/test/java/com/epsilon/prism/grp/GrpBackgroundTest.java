@@ -3,14 +3,21 @@ package com.epsilon.prism.grp;
 import com.epsilon.agent.app.Exit;
 import com.epsilon.agent.run.ControlRequest;
 import com.epsilon.agent.run.ControlRequests;
+import com.epsilon.agent.run.Ending;
+import com.epsilon.agent.run.Jars;
 import com.epsilon.agent.run.Request;
 import com.epsilon.agent.run.RunDirectory;
+import com.epsilon.agent.run.Runner;
 import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.grp.train.GameRecordCodec;
 import com.epsilon.grp.train.GrpInit;
 import com.epsilon.grp.train.GrpTrainer;
 import com.epsilon.grp.train.RecencyWindow;
+import com.epsilon.prism.TestSettings;
+import com.epsilon.prism.run.PrismRun;
 import com.epsilon.prism.run.Snapshot;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -437,6 +444,120 @@ public class GrpBackgroundTest {
     Assert.assertTrue(RefitRecord.readAll(files).isEmpty(), "the stopped attempt writes nothing");
     Assert.assertEquals(requests.pending(), List.of(placed, cancel));
     Assert.assertEquals(retiredRequests(), List.of());
+  }
+
+  /**
+   * 新しい作業を始めない閉じ方（finish）は、走っている学習を最後まで待って候補を残す。待つ間に止める条件が成り立てば、学習を止めて
+   * 試行を捨てる。どちらも、学習の後に続く作業（関門・頼みの片付け）は始めず、頼みは次の起動に残す。
+   */
+  @Test(groups = "native", timeOut = 300_000)
+  public void finishingWaitsForTheRunningRefitAndAnAbortDiscardsIt() throws Exception {
+    // エポックの上限と打ち切りを届かない数にして、止めるまで学習を続けさせる
+    PhiSetup endless =
+        GrpFixtures.scoreStart(
+            "phi.grp.trustGames=10",
+            "phi.grp.threads=1",
+            "phi.grp.training.scratchEpochs=1000000000",
+            "phi.grp.training.stopPatience=1000000000");
+    GrpFixtures.writeState(run, 5);
+    PhiEntry initial = PhiHistory.initialize(files, endless);
+    for (int t = 1; t <= 4; t++)
+      GrpFixtures.record(files, t, initial, GrpFixtures.games(100L * t, 400, t));
+    ControlRequests requests = new ControlRequests(new RunDirectory(run));
+    ControlRequest placed = requests.submit(new Request.GrpRefit(3));
+
+    GrpBackground aborted = GrpBackground.start(files, endless, () -> {});
+    aborted.request();
+    awaitTraining();
+    int[] looks = {0};
+    aborted.finish(() -> ++looks[0] > 3);
+    Assert.assertTrue(looks[0] > 3, "the finish waited while the abort condition was false");
+    Assert.assertTrue(RefitRecord.readAll(files).isEmpty(), "the aborted attempt writes nothing");
+    Assert.assertEquals(requests.pending(), List.of(placed));
+
+    // 学習が終わる設定に替える。閉じ始めた時点で学習が走っていれば、止めない閉じ方は候補が書かれるまで戻らない
+    PhiSetup finite =
+        GrpFixtures.scoreStart(
+            "phi.grp.trustGames=10",
+            "phi.grp.threads=1",
+            "phi.grp.training.scratchEpochs=40",
+            "phi.grp.training.stopPatience=1000000000");
+    GrpBackground finished = GrpBackground.start(files, finite, () -> {});
+    finished.request();
+    awaitTraining();
+    Assert.assertTrue(RefitRecord.readAll(files).isEmpty(), "the refit is still training");
+    finished.finish(() -> false);
+    List<RefitRecord> records = RefitRecord.readAll(files);
+    Assert.assertEquals(records.size(), 1, "the candidate is kept and not gated: " + records);
+    Assert.assertEquals(records.getFirst().status(), RefitStatus.TRAINED);
+    Assert.assertEquals(records.getFirst().slot(), 3);
+    Assert.assertTrue(Files.isDirectory(files.candidate(records.getFirst().id())));
+    Assert.assertEquals(
+        requests.pending(), List.of(placed), "the request waits for the next start");
+    Assert.assertEquals(retiredRequests(), List.of());
+  }
+
+  /**
+   * 反復を閉じ終えて終わる系譜の呼び出しは、走っている学び直しを打ち切らずに待つ。run の外から来た GRP から始めた系譜を 3 反復回すと、
+   * 学び直しに使える最初のコホート 3 の学び直し（g000 の続きから）の候補が、呼び出しが戻った時点で残っている。学び直しは反復 3 の収集の
+   * 後に始まり、学習と公開の段を合わせたより長くかかっているので、反復を閉じた時点ではまだ走っていた。
+   */
+  @Test(
+      groups = {"native", "slow"},
+      timeOut = 1_800_000)
+  public void aCallThatClosedItsIterationsWaitsForTheRunningRefit() throws Exception {
+    Path start = GrpFixtures.network(run.resolve("start"), 3);
+    Path lineage = run.resolve("lineage");
+    TestSettings.create(
+        lineage,
+        TestSettings.cpuLineage(
+            "phi.source=SELF_GRP",
+            "phi.start.kind=GRP_CHECKPOINT",
+            "phi.start.grp=" + start,
+            "phi.grp.monitor=RECORD",
+            "phi.grp.refit=SCHEDULE",
+            "phi.grp.switching=PROPOSE",
+            "phi.grp.threads=1",
+            "phi.grp.training.warmEpochs=40000",
+            "phi.grp.training.halvingPatience=1000000000",
+            "phi.grp.training.stopPatience=1000000000",
+            "schedule.cohorts=[{from = 1, games = 2}, {from = 3, games = 16}]",
+            "schedule.iterations=4",
+            "fit.maxSteps=8"));
+    Ending ending =
+        new Runner<>(
+                new RunDirectory(lineage),
+                PrismRun.LINEAGE,
+                new Runner.Options(Jars.running(), 3, null, () -> false))
+            .train();
+    Assert.assertEquals(ending, Ending.LIMIT);
+    List<RefitRecord> records = RefitRecord.readAll(new GrpFiles(lineage));
+    Assert.assertEquals(records.size(), 1, records.toString());
+    Assert.assertEquals(records.getFirst().slot(), 3);
+    Assert.assertEquals(records.getFirst().status(), RefitStatus.TRAINED, records.toString());
+    Assert.assertEquals(records.getFirst().init(), GrpInit.WARM);
+    Assert.assertEquals(records.getFirst().parent(), PhiEntry.INITIAL_ID);
+    JsonObject steps =
+        JsonParser.parseString(
+                Files.readAllLines(new RunDirectory(lineage).report(RunDirectory.ITERATIONS))
+                    .getLast())
+            .getAsJsonObject()
+            .getAsJsonObject("steps");
+    double closing =
+        steps.getAsJsonObject("LEARN").get("seconds").getAsDouble()
+            + steps.getAsJsonObject("PUBLISH").get("seconds").getAsDouble();
+    Assert.assertTrue(
+        records.getFirst().seconds() > closing,
+        "the refit took " + records.getFirst().seconds() + "s, the closing steps " + closing);
+  }
+
+  /** 裏の作業のスレッドが GRP のネットワークの学習に入るまで待つ。 */
+  private static void awaitTraining() throws InterruptedException {
+    while (true) {
+      for (Thread thread : Thread.getAllStackTraces().keySet())
+        if (thread.getName().equals("grp-background") && training(thread)) return;
+      Thread.sleep(1);
+    }
   }
 
   /** スレッドが GRP のネットワークの学習の中にいれば true。 */

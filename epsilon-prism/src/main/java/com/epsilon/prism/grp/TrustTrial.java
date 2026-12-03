@@ -186,7 +186,7 @@ public record TrustTrial(
             null,
             rows.train(),
             rows.stop(),
-            GrpRefitter.rule(operations.training(), GrpInit.SCRATCH, seed),
+            GrpRefitter.rule(operations, GrpInit.SCRATCH, seed),
             operations.threads(),
             () -> false);
     RankUtility utility = setup.utility();

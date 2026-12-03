@@ -56,6 +56,7 @@ public class ModeSwitchTest {
   @Test
   public void theAliasesNameTheModesOnly() {
     Assert.assertEquals(PhiMode.byAlias("late"), Optional.of(PhiMode.LATE));
+    Assert.assertEquals(PhiMode.byAlias("late_merged"), Optional.of(PhiMode.LATE_MERGED));
     Assert.assertEquals(PhiMode.byAlias("grp"), Optional.of(PhiMode.GRP));
     for (String other : new String[] {"LATE", "Grp", "late ", "", "g000", PhiEntry.FIXED_ID})
       Assert.assertEquals(PhiMode.byAlias(other), Optional.empty(), other);

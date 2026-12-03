@@ -5,7 +5,6 @@ import static com.epsilon.prism.input.InputSchema.UTILITY;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.codec.SchemaDigest;
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.VariantScoped;
 import com.epsilon.mahjong.rules.Vocabulary;
@@ -186,10 +185,6 @@ public final class InputFormat {
 
   public Variant variant() {
     return variant;
-  }
-
-  public RankUtility utility() {
-    return UTILITY;
   }
 
   public String fingerprint() {

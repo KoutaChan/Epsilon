@@ -170,7 +170,9 @@ public final class PhiHistory {
     if (late.from() == 0 || !readModes(files).isEmpty()) return;
     write(
         files.modeHistory(),
-        LINES.toJson(ModeLine.late(late.cutoff(), late.from(), "phi.late.from = " + late.from())));
+        LINES.toJson(
+            new ModeLine(
+                late.mode(), late.cutoff(), late.from(), "phi.late.from = " + late.from())));
   }
 
   /**

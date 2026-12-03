@@ -79,6 +79,7 @@ public class CommandsTest {
           "grp-calibration",
           "fit-cohorts",
           "fit-plateau",
+          "consolidate",
           "records",
           "grp-refit",
           "grp-switch",

@@ -10,6 +10,7 @@ import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
 import com.epsilon.agent.settings.Toml;
 import com.epsilon.mahjong.engine.DrawOrder;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.app.PrismApp;
@@ -21,6 +22,7 @@ import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
 import com.epsilon.prism.noise.LedgerCalibration;
 import com.epsilon.prism.noise.LedgerSettings;
+import com.epsilon.prism.noise.TempoLrMode;
 import com.epsilon.prism.noise.TempoSettings;
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,6 +83,101 @@ public class PrismSettingsTest {
         Assert.assertTrue(problem.chars().allMatch(c -> c < 0x80), "not English: " + problem);
       }
     }
+  }
+
+  /**
+   * まとめ直しは既定で切。入れると、閉じた反復の数が周期の倍数で窓以上になった境目で行う。窓は残すコホートの数以下、TEMPO を使う設定で
+   * だけ受け付ける。学習率のピークの倍率は FULL で 1、GAIN で TEMPO の倍率。ピークと下限の倍率を分けた学習の設定は、同じ倍率なら 1 つの
+   * 倍率の設定と同じ。
+   */
+  @Test
+  public void theRunUtilityIsTenhouByDefaultAndReachesPhi() {
+    PrismSettings defaults = TestSettings.of();
+    Assert.assertEquals(defaults.utility(), RankUtility.TENHOU);
+    Assert.assertEquals(defaults.phiSetup().utility(), RankUtility.TENHOU);
+    PrismSettings average = TestSettings.of("run.utility=AVERAGE_RANK_TENHOU_SPAN");
+    Assert.assertEquals(average.utility(), RankUtility.AVERAGE_RANK_TENHOU_SPAN);
+    Assert.assertEquals(average.phiSetup().utility(), RankUtility.AVERAGE_RANK_TENHOU_SPAN);
+    // 平均順位に比例し、1 位と最下位の差は TENHOU と同じ
+    for (Variant variant : Variant.values()) {
+      int last = variant.seats() - 1;
+      double scale =
+          (RankUtility.TENHOU.value(variant, 0) - RankUtility.TENHOU.value(variant, last)) / 2;
+      for (int rank = 0; rank <= last; rank++) {
+        Assert.assertEquals(
+            RankUtility.AVERAGE_RANK_TENHOU_SPAN.value(variant, rank),
+            scale * RankUtility.AVERAGE_RANK.value(variant, rank),
+            1e-12,
+            variant + " rank " + rank);
+      }
+    }
+  }
+
+  @Test
+  public void consolidationIsOffByDefaultAndDueEveryPeriodOnceTheWindowIsKept() {
+    FittingSettings defaults = TestSettings.of().fit();
+    Assert.assertTrue(defaults.consolidate() instanceof ConsolidateSettings.Off);
+    for (int version = 1; version <= 64; version++) {
+      Assert.assertFalse(defaults.consolidate().due(version));
+    }
+    ConsolidateSettings.On on =
+        (ConsolidateSettings.On)
+            TestSettings.of("fit.consolidate.enabled=true").fit().consolidate();
+    Assert.assertEquals(on, new ConsolidateSettings.On(16, 16, TempoLrMode.FULL, 1.0));
+    for (int version = 1; version <= 64; version++) {
+      Assert.assertEquals(on.due(version), version == 17 || version == 33 || version == 49);
+    }
+    ConsolidateSettings wide =
+        TestSettings.of(
+                "fit.consolidate.enabled=true",
+                "fit.consolidate.period=4",
+                "fit.consolidate.window=8",
+                "fit.consolidate.lrMode=GAIN")
+            .fit()
+            .consolidate();
+    for (int version = 1; version <= 20; version++) {
+      Assert.assertEquals(wide.due(version), version == 9 || version == 13 || version == 17);
+    }
+    Assert.assertEquals(on.peakScale(0.15), 1.0);
+    Assert.assertEquals(((ConsolidateSettings.On) wide).peakScale(0.15), 0.15);
+    // 既定の倍率 1 では、たどり直しの学習率の計画は倍率を足す前とビットまで同じ。0.5 ならピークも下限も半分になる
+    FittingSettings fit = TestSettings.of("fit.consolidate.enabled=true").fit();
+    Assert.assertEquals(fit.fit(8, on.peakScale(0.15), on.peakScale(0.15)), fit.fit(8, 1, 1));
+    Assert.assertEquals(
+        fit.fit(8, ((ConsolidateSettings.On) wide).peakScale(0.15), 0.15), fit.fit(8, 0.15, 0.15));
+    ConsolidateSettings.On half =
+        (ConsolidateSettings.On)
+            TestSettings.of("fit.consolidate.enabled=true", "fit.consolidate.lrScale=0.5")
+                .fit()
+                .consolidate();
+    Assert.assertEquals(half, new ConsolidateSettings.On(16, 16, TempoLrMode.FULL, 0.5));
+    Assert.assertEquals(half.peakScale(0.15), 0.5);
+    Assert.assertEquals(
+        fit.fit(8, half.peakScale(0.15), half.peakScale(0.15)).lrPeak(), 0.5 * fit.lrPeak());
+    Assert.assertEquals(
+        fit.fit(8, half.peakScale(0.15), half.peakScale(0.15)).lrFloor(), 0.5 * fit.lrFloor());
+    Assert.assertEquals(
+        new ConsolidateSettings.On(4, 8, TempoLrMode.GAIN, 0.5).peakScale(0.15), 0.5 * 0.15);
+    rejects(
+        "fit.consolidate.lrScale", "", "fit.consolidate.enabled=true", "fit.consolidate.lrScale=0");
+    rejects(
+        "fit.consolidate.lrScale",
+        "",
+        "fit.consolidate.enabled=true",
+        "fit.consolidate.lrScale=1.5");
+    rejects(
+        "fit.consolidate.window",
+        "are kept",
+        "fit.consolidate.enabled=true",
+        "fit.consolidate.window=17");
+    rejects(
+        "fit.consolidate.enabled",
+        "enable noise.tempo",
+        "fit.consolidate.enabled=true",
+        "noise.tempo.enabled=false");
+    Assert.assertEquals(defaults.fit(7, 0.3, 0.3), defaults.fit(7, 0.3));
+    Assert.assertEquals(defaults.fit(7, 1, 0.15).lrPeak(), defaults.lrPeak());
+    Assert.assertEquals(defaults.fit(7, 1, 0.15).lrFloor(), defaults.lrFloor() * 0.15);
   }
 
   @Test

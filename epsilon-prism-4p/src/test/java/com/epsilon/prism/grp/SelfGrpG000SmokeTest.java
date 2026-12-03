@@ -139,10 +139,7 @@ public class SelfGrpG000SmokeTest {
                   "phi.grp.refit=MANUAL",
                   "phi.grp.switching=PROPOSE"));
       for (PrismSettings settings : List.of(fixed, self))
-        Assert.assertEquals(
-            PhiControl.problems(
-                new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed())),
-            List.of());
+        Assert.assertEquals(PhiControl.problems(settings.phiSetup()), List.of());
       Collected expected = collect(fixed, work.resolve("fixed"));
       Collected actual = collect(self, work.resolve("self"));
       Assert.assertEquals(expected.entry().id(), PhiEntry.FIXED_ID);

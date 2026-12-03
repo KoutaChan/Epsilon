@@ -93,6 +93,7 @@ public final class GrpMetrics {
     Clusters sb = new Clusters(ends.groups * PHI_BINS);
     Clusters close = new Clusters(LATE_GROUPS * seats * CLOSE_BINS);
     Clusters tails = new Clusters(TAIL_CELLS);
+    Clusters seatCells = new Clusters(GrpPhase.values().length * seats);
     double[] predictedTails = new double[TAIL_CELLS];
     AdjacentBins keepJumps = new AdjacentBins(LATE_GROUPS * seats, JUMP_BINS);
     AdjacentBins phiJumps = new AdjacentBins(LATE_GROUPS * seats, JUMP_BINS);
@@ -133,6 +134,8 @@ public final class GrpMetrics {
           int base = j * seats;
           squares += residual * residual;
           spg.add(spgCell(ends, group, place, gap), residual);
+          seatCells.add(
+              ends.phase[h] * seats + Math.floorMod(seat - ends.dealer[h], seats), residual);
           sb.add(group * PHI_BINS + phiBin(phi, low, width), residual);
           groupFits.add(group, phi, u, place == last);
           phaseFits.add(ends.phase[h], phi, u, place == last);
@@ -195,6 +198,7 @@ public final class GrpMetrics {
       sb.endGame();
       close.endGame();
       tails.endGame();
+      seatCells.endGame();
       keepJumps.endGame();
       phiJumps.endGame();
     }
@@ -249,7 +253,26 @@ public final class GrpMetrics {
         joint ? jointNll / handEnds : Double.NaN,
         tailReport,
         closeCells(ends, close),
-        jumps(ends, keepJumps, phiJumps));
+        jumps(ends, keepJumps, phiJumps),
+        seatCells(ends, seatCells));
+  }
+
+  private static List<GrpReport.SeatCell> seatCells(HandEnds ends, Clusters seatCells) {
+    int seats = ends.seats;
+    List<GrpReport.SeatCell> cells = new ArrayList<>();
+    for (GrpPhase phase : GrpPhase.values()) {
+      for (int seat = 0; seat < seats; seat++) {
+        int cell = phase.ordinal() * seats + seat;
+        cells.add(
+            new GrpReport.SeatCell(
+                phase.ordinal(),
+                seat,
+                (long) seatCells.count(cell),
+                seatCells.mean(cell),
+                Math.sqrt(seatCells.variance(cell))));
+      }
+    }
+    return cells;
   }
 
   /** 残差の二乗の平均。 */

@@ -49,6 +49,64 @@ public class GrpMetricsTest {
     Assert.assertEquals(biased.seatHands(), (long) GAMES * HANDS * 4);
   }
 
+  /**
+   * 段階 × 相対席の表は、東場で次局の親の上家（相対席 3）だけ Φ を下げた値から、その幅をそのセルにだけ返す。局末の無い段階のセルは
+   * 空で、表を持たない記録から読んだ報告の表は空になる。
+   */
+  @Test
+  public void seatCellsRecoverTheBiasOfOneRelativeSeat() {
+    HandEnds ends = uniformEnds(5);
+    HandEndValues.Builder builder = HandEndValues.builder(ends);
+    double[] uniform = new double[16];
+    Arrays.fill(uniform, 0.25);
+    for (int h = 0; h < ends.handEnds(); h++) {
+      GrpState state = ends.state(h);
+      boolean east = GrpPhase.of(Variant.TENHOU_4P, state.round()) == GrpPhase.EAST;
+      double[] phi = new double[4];
+      for (int seat = 0; seat < 4; seat++) {
+        phi[seat] = east && Math.floorMod(seat - state.dealer(), 4) == 3 ? -BIAS : 0;
+      }
+      builder.set(h, phi, uniform);
+    }
+    GrpReport report = GrpMetrics.measure(ends, builder.build());
+    Assert.assertEquals(report.seats().size(), GrpPhase.values().length * 4);
+    long counted = 0;
+    for (GrpReport.SeatCell cell : report.seats()) {
+      Assert.assertEquals(report.seats().indexOf(cell), cell.phase() * 4 + cell.seat());
+      counted += cell.seatHands();
+      if (cell.seatHands() == 0) {
+        Assert.assertTrue(Double.isNaN(cell.gap()), "an empty cell has no mean");
+        continue;
+      }
+      boolean biased = cell.phase() == GrpPhase.EAST.ordinal() && cell.seat() == 3;
+      Assert.assertEquals(cell.gap(), biased ? BIAS : 0, 0.015, cell.toString());
+      Assert.assertTrue(cell.standardError() > 0 && cell.standardError() < 0.01, cell.toString());
+    }
+    Assert.assertEquals(counted, report.seatHands());
+    Assert.assertTrue(report.seatMaxAbsZ() > 20, "max |z| " + report.seatMaxAbsZ());
+    GrpReport clean = GrpMetrics.measure(ends, constant(ends, 0, 0));
+    Assert.assertTrue(clean.seatMaxAbsZ() < 4, "max |z| " + clean.seatMaxAbsZ());
+    GrpReport old =
+        new GrpReport(
+            clean.games(),
+            clean.seatHands(),
+            clean.mse(),
+            clean.dSpg(),
+            clean.dSb(),
+            clean.groups(),
+            clean.phases(),
+            clean.rankNll(),
+            clean.brier(),
+            clean.fourthEce(),
+            clean.jointNll(),
+            clean.tails(),
+            clean.closeCells(),
+            clean.jumps(),
+            null);
+    Assert.assertTrue(old.seats().isEmpty());
+    Assert.assertTrue(Double.isNaN(old.seatMaxAbsZ()));
+  }
+
   @Test
   public void b4MovesOnlyInTheBiasedGroup() {
     HandEnds ends = uniformEnds(3);

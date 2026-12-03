@@ -34,7 +34,7 @@ public final class InputSchema {
   /** この手で和了するときの翻のフィールドで、この値（数え役満）以上を同じ値にまとめる。 */
   public static final int HAN_SATURATION = 13;
 
-  /** 終局の効用と、待ちの射影に使う効用。 */
+  /** 和了で半荘が終わるときの効用の列（和了の手と、聴牌になる遷移の待ちの射影）に書く効用。run の効用には依らない。 */
   public static final RankUtility UTILITY = RankUtility.TENHOU;
 
   /** 点差と得点のフィールドを割る数（1 万点）。 */

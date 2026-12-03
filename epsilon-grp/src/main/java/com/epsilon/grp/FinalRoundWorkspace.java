@@ -48,6 +48,14 @@ public final class FinalRoundWorkspace {
   final double[] quiet;
   final int[] riichiBits;
 
+  /**
+   * 今の終わり方で、場の供託を受け取る和了者の立直をまとめて数えるなら true。そのときは、その席が立直した確率と立直していない
+   * 確率の和を {@code receiverMass} に置く。
+   */
+  boolean receiverMerged;
+
+  double receiverMass;
+
   long settled;
   long terminalLeaves;
   long networkLeaves;

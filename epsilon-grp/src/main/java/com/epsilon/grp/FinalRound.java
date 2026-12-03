@@ -10,6 +10,7 @@ import com.epsilon.mahjong.util.SeedMixer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -24,6 +25,10 @@ import java.util.Set;
  * ネットワークの p(π|s) で埋める（p ← 足した分 ＋ m·p_ネットワーク(π|s)）。残りの組で割り直さないので、打ち切られやすい組
  * （稀な大物手で順位が入れ替わる組）の分だけネットワークの値に寄る。足す順は番号の順に決まっていて、葉のネットワークの値も卓だけで
  * 決まる。そのため、キャッシュの有無に依らず値はビット単位で再現する。作業領域はスレッドごとに持つ。
+ *
+ * <p>場の供託を受け取る和了者自身の立直は、精算の後の卓を変えない（{@link WinnerRiichi}）。{@link WinnerRiichi#MERGED} では、その
+ * 席の「立直した」と「立直していない」の確率を先に足してから打ち切りの値と比べ、精算は 1 回で済ませる。打ち切りの値が 0 なら、
+ * どちらの数え方でも同じ分布になる（丸めの差だけが残る）。
  */
 public final class FinalRound {
 
@@ -34,16 +39,19 @@ public final class FinalRound {
   private final OutcomeNetwork outcomes;
   private final GrpNetwork leaf;
   private final double cutoff;
+  private final WinnerRiichi winnerRiichi;
   private final Variant variant;
   private final int seats;
   private final HandOutcomes hands;
   private final RankPermutations permutations;
   private final int count;
 
-  private FinalRound(OutcomeNetwork outcomes, GrpNetwork leaf, double cutoff) {
+  private FinalRound(
+      OutcomeNetwork outcomes, GrpNetwork leaf, double cutoff, WinnerRiichi winnerRiichi) {
     this.outcomes = outcomes;
     this.leaf = leaf;
     this.cutoff = cutoff;
+    this.winnerRiichi = winnerRiichi;
     variant = leaf.variant();
     seats = variant.seats();
     hands = HandOutcomes.of(variant);
@@ -51,13 +59,21 @@ public final class FinalRound {
     count = permutations.count();
   }
 
+  /** 場の供託を受け取る和了者の立直を別々に数える（{@link WinnerRiichi#SPLIT}）数え上げを作る。 */
+  public static FinalRound of(OutcomeNetwork outcomes, GrpNetwork leaf, double cutoff) {
+    return of(outcomes, leaf, cutoff, WinnerRiichi.SPLIT);
+  }
+
   /**
    * @param outcomes 次局の結果の確率を出すネットワーク
    * @param leaf 葉の卓の p(π|s′) を出すネットワーク。数え上げない卓と、打ち切った確率を埋めるのにも使う
    * @param cutoff 打ち切りの値。確率の積がこれより小さい組は足さない。0 なら全ての組を足す
+   * @param winnerRiichi 場の供託を受け取る和了者自身の立直の数え方
    * @throws IllegalArgumentException 2 つのネットワークのルールが違うか、打ち切りの値が [0, 1) の外のとき
    */
-  public static FinalRound of(OutcomeNetwork outcomes, GrpNetwork leaf, double cutoff) {
+  public static FinalRound of(
+      OutcomeNetwork outcomes, GrpNetwork leaf, double cutoff, WinnerRiichi winnerRiichi) {
+    Objects.requireNonNull(winnerRiichi, "winnerRiichi");
     if (outcomes.variant() != leaf.variant()) {
       throw new IllegalArgumentException(
           "Outcome network of " + outcomes.variant() + " with a leaf of " + leaf.variant());
@@ -65,7 +81,7 @@ public final class FinalRound {
     if (!(cutoff >= 0 && cutoff < 1)) {
       throw new IllegalArgumentException("The cutoff must be in [0, 1): " + cutoff);
     }
-    return new FinalRound(outcomes, leaf, cutoff);
+    return new FinalRound(outcomes, leaf, cutoff, winnerRiichi);
   }
 
   public OutcomeNetwork outcomes() {
@@ -78,6 +94,10 @@ public final class FinalRound {
 
   public double cutoff() {
     return cutoff;
+  }
+
+  public WinnerRiichi winnerRiichi() {
+    return winnerRiichi;
   }
 
   public Variant variant() {
@@ -225,18 +245,28 @@ public final class FinalRound {
 
   /**
    * 立直の有無を確率に入れる席ごとに、立直した確率、立直していない確率、絶対席のビットを作業領域に置く。局の始めの点が 1,000 点
-   * 未満の席は立直できないので置かず、立直していないものとして数える。
+   * 未満の席は立直できないので置かず、立直していないものとして数える。{@link WinnerRiichi#MERGED} では、場の供託を受け取る和了者も
+   * 置かず、その席の 2 つの確率の和を作業領域に置く。
    *
    * @param main 終わり方の番号
    */
   private void prepareRiichi(
       TableState start, FinalRoundWorkspace workspace, int main, double[] probability) {
     int dealer = start.dealer();
+    int merged = winnerRiichi == WinnerRiichi.MERGED ? hands.receiver(main) : HandOutcomes.NONE;
     int factors = 0;
+    workspace.receiverMerged = false;
     for (int index = 0; index < hands.factorCount(main); index++) {
       int seat = hands.factorSeat(main, index);
       int absolute = Seats.absolute(dealer, seat, seats);
       if (start.score(absolute) < Variant.DEPOSIT) {
+        continue;
+      }
+      if (seat == merged) {
+        workspace.receiverMerged = true;
+        workspace.receiverMass =
+            probability[hands.riichiTerm(main, seat, true)]
+                + probability[hands.riichiTerm(main, seat, false)];
         continue;
       }
       workspace.declared[factors] = probability[hands.riichiTerm(main, seat, true)];
@@ -248,7 +278,8 @@ public final class FinalRound {
   }
 
   /**
-   * 立直した席の組み合わせを数え上げ、打ち切らなかった組の葉の値を足す。
+   * 立直した席の組み合わせを数え上げ、打ち切らなかった組の葉の値を足す。場の供託を受け取る和了者の立直をまとめたときは、その席を
+   * 立直していないものとして精算し、2 つの確率の和を先に掛ける。
    *
    * @return 打ち切った組の確率の和
    */
@@ -261,9 +292,10 @@ public final class FinalRound {
       int base,
       int other) {
     int factors = workspace.factors;
+    double whole = workspace.receiverMerged ? p * workspace.receiverMass : p;
     double dropped = 0;
     for (int mask = 0; mask < 1 << factors; mask++) {
-      double q = p;
+      double q = whole;
       int riichi = 0;
       for (int index = 0; index < factors; index++) {
         if ((mask & 1 << index) != 0) {
@@ -352,6 +384,14 @@ public final class FinalRound {
 
   @Override
   public String toString() {
-    return "FinalRound[" + outcomes + " leaf=" + leaf + " cutoff=" + cutoff + "]";
+    return "FinalRound["
+        + outcomes
+        + " leaf="
+        + leaf
+        + " cutoff="
+        + cutoff
+        + " winnerRiichi="
+        + winnerRiichi
+        + "]";
   }
 }

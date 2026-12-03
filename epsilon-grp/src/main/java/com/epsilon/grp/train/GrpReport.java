@@ -20,6 +20,7 @@ import java.util.List;
  * @param closeCells 終盤の 2 区分の、僅差の 8 セル。点差は、今最下位の席なら 1 つ上の席との差、最下位の 1 つ上の席なら
  *     最下位との差で、2,000 点未満と 2,000〜5,999 点の 2 区間に分ける
  * @param jumps 終盤の 2 区分で、今の順位ごとに見た段差。今の順位のままで終わる率の段差と、Φ の段差がある
+ * @param seats 段階 × 次局の親からの相対席ごとの、残差の平均（段階の順、その中で相対席の順）。この表を持たない記録から読むと空
  */
 public record GrpReport(
     long games,
@@ -35,13 +36,43 @@ public record GrpReport(
     double jointNll,
     Tails tails,
     List<CloseCell> closeCells,
-    List<JumpSeries> jumps) {
+    List<JumpSeries> jumps,
+    List<SeatCell> seats) {
 
   public GrpReport {
     groups = List.copyOf(groups);
     phases = List.copyOf(phases);
     closeCells = List.copyOf(closeCells);
     jumps = List.copyOf(jumps);
+    seats = seats == null ? List.of() : List.copyOf(seats);
+  }
+
+  /** 段階 × 相対席のセルのうち、|z| の最大。測れるセルが無ければ NaN。 */
+  public double seatMaxAbsZ() {
+    double widest = Double.NaN;
+    for (SeatCell cell : seats) {
+      double z = Math.abs(cell.z());
+      if (Double.isFinite(z) && !(z <= widest)) {
+        widest = z;
+      }
+    }
+    return widest;
+  }
+
+  /**
+   * 段階と、次局の親からの相対席で決まるセルの較正。
+   *
+   * @param phase 段階（GrpPhase の順）
+   * @param seat 次局の親を 0 とする相対席
+   * @param seatHands セルに入る席・局末の数
+   * @param gap 残差 u − Φ の平均（実測 − 予測）
+   * @param standardError その標準誤差。半荘が 2 つ未満なら NaN
+   */
+  public record SeatCell(int phase, int seat, long seatHands, double gap, double standardError) {
+
+    public double z() {
+      return gap / standardError;
+    }
   }
 
   /**

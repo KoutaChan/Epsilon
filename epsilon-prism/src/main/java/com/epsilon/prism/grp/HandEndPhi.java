@@ -17,8 +17,8 @@ import java.nio.file.Path;
 /**
  * Φ の項目から Phi を開く唯一の入口。系譜の収集・裏の採点・関門・切り替えの後の監視・check-config はどれもここを通るので、裏で採点した値は
  * ラベルに入った値と同じになる。項目が sha を持つファイル（run の外から来たチェックポイント・表・q）は開くたびに sha を照合し、ルールが
- * 項目と違えば開かない。run が書いた候補とその q は書き直さないので、照合しない。LATE のモードでは、項目のネットワークを数え上げの葉に
- * し、q で最後の局を数え上げる（{@link Phi#late}）。葉は GrpNetwork でなければならない。
+ * 項目と違えば開かない。run が書いた候補とその q は書き直さないので、照合しない。数え上げるモード（LATE と LATE_MERGED）では、項目の
+ * ネットワークを数え上げの葉にし、q で最後の局を数え上げる（{@link Phi#late}）。葉は GrpNetwork でなければならない。
  */
 public final class HandEndPhi {
 
@@ -50,7 +50,7 @@ public final class HandEndPhi {
   public static Phi open(PhiValue value, RankUtility utility, int lateSlots) throws IOException {
     return switch (value.mode()) {
       case GRP -> open(value.entry(), utility);
-      case LATE -> late(value, utility, lateSlots);
+      case LATE, LATE_MERGED -> late(value, utility, lateSlots);
     };
   }
 
@@ -163,11 +163,14 @@ public final class HandEndPhi {
     if (!(model(entry) instanceof GrpNetwork leaf))
       throw new IllegalStateException(
           "The late mode enumerates with a GrpNetwork leaf: " + entry.path());
-    return Phi.late(FinalRound.of(outcomes(entry), leaf, value.cutoff()), utility, lateSlots);
+    return Phi.late(
+        FinalRound.of(outcomes(entry), leaf, value.cutoff(), value.mode().winnerRiichi()),
+        utility,
+        lateSlots);
   }
 
   /** 項目の GRP のチェックポイントを、ルールを照合して読む。項目が sha を持てば（run の外から来たチェックポイント）、sha も照合する。 */
-  private static GrpModel model(PhiEntry entry) throws IOException {
+  static GrpModel model(PhiEntry entry) throws IOException {
     Path directory = Path.of(entry.path());
     if (!entry.sha256().isEmpty()) {
       String sha = GrpCheckpoint.sha256(directory);

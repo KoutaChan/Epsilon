@@ -22,7 +22,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import org.testng.Assert;
 
-/** 両ルールの同じ固定局面で CPU の eager と GPU の全履歴のスコアを照合する。 */
+/** 両ルールの同じ固定局面で CPU の FP32 の eager と GPU の全履歴のスコアを照合する。 */
 public final class BoardTrunkScores {
 
   /**
@@ -85,7 +85,12 @@ public final class BoardTrunkScores {
     }
   }
 
-  /** 固定局面に対する相対 RMS と、任意の計時バッチの判断あたり時間を記録する。 */
+  /**
+   * 固定局面の GPU のスコアを CPU の FP32 の eager のスコアと比べ、相対 RMS が基準の 1.5 倍以下であることを確かめる。任意の計時バッチの
+   * 判断あたり時間も記録する。
+   *
+   * @param baseline この形と固定局面で測った、CPU の FP32 に対する相対 RMS
+   */
   public static void verify(Variant variant, double baseline) {
     var positions = PublishedPositions.sample(variant);
     int timingRows = Integer.getInteger("prism.board.timingRows", 0);
@@ -101,7 +106,7 @@ public final class BoardTrunkScores {
                 model,
                 new ParameterStore(cpu, false),
                 EagerStages.inputs(cpu, sample.input()),
-                Precision.BFLOAT16);
+                Precision.FLOAT32);
         float[] actual = hip.forward(sample.input());
         var diff = Diff.fp32(eager, actual);
         System.out.printf(

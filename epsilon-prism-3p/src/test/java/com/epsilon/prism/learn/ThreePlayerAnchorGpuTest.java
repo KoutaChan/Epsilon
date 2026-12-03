@@ -25,7 +25,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * 三人打ちのアンカーを HIP のバックエンドで動かせることを確かめる（rocm のグループ。GPU 1 枚）。三人打ちの入力形式で乱数で初期化した v2 の
+ * 三人打ちのアンカーを専用カーネルで動かせることを確かめる（gpu のグループ。GPU 1 枚）。三人打ちの入力形式で乱数で初期化した v2 の
  * 深さ 2 と V3 のネットワークを保存し、同じバッチ（エンジンで打った三人打ちの判断と、公開のイベントが多い行）で比べる。HIP のバックエンドを
  * 指定したアンカーは {@link Anchor.Native} で開き、その s は行ごとの先頭の位置を使うと eager のアンカーと同じ手の順に並ぶ。
  *
@@ -34,7 +34,7 @@ import org.testng.annotations.Test;
  * ずれの平均が eager の BF16 の s のずれの平均の {@value #ROUNDING} 倍以内であることを確かめる。HIP と eager の BF16 の差の平均は、
  * 三人打ちの HIP の推論のテストと同じしきい値 {@value #LIMIT} 以内であること。
  */
-@Test(groups = "rocm")
+@Test(groups = "gpu")
 public class ThreePlayerAnchorGpuTest {
   private static final Logger log = LoggerFactory.getLogger(ThreePlayerAnchorGpuTest.class);
 

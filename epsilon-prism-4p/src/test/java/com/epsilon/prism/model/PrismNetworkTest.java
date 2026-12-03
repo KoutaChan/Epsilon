@@ -186,7 +186,7 @@ public class PrismNetworkTest {
     checkBidirectionalStates(Device.cpu(), precision);
   }
 
-  @Test(groups = "rocm", dataProvider = "precisions")
+  @Test(groups = "gpu", dataProvider = "precisions")
   public void gpuAllTokensReadBothDirections(Precision precision) {
     checkBidirectionalStates(Device.gpu(), precision);
   }

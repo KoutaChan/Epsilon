@@ -16,8 +16,8 @@ import com.epsilon.agent.runtime.Precision;
 import com.epsilon.prism.Main;
 import com.epsilon.prism.ThreePlayerSettings;
 import com.epsilon.prism.app.Evaluate;
+import com.epsilon.prism.backend.KernelDevices;
 import com.epsilon.prism.backend.PerturbedNetwork;
-import com.epsilon.prism.kernel.KernelProvider.Backend;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
 import com.epsilon.prism.policy.NetworkPolicy;
@@ -37,8 +37,9 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * 同じバージョンどうしの三人打ちの決闘を HIP で打つ（rocm のグループ。GPU 1 枚）。乱数で初期化した三人打ちのバージョン（v2 の形と V3）を
- * NATIVE の推論で開くと、HIP のバックエンドで動く。evaluate で自分自身を相手に、1v2・2v1 の全ての席の割り当てを打つ（ツモの引き方は、席ごとのツモ列と山の順の 2 つ）。
+ * 同じバージョンどうしの三人打ちの決闘を専用カーネルで打つ（gpu のグループ。GPU 1 枚）。乱数で初期化した三人打ちのバージョン（v2 の形と V3）を
+ * NATIVE の推論で開くと、この機械の GPU のランタイムのバックエンドで動く。evaluate で自分自身を相手に、1v2・2v1 の全ての席の割り当てを打つ
+ * （ツモの引き方は、席ごとのツモ列と山の順の 2 つ）。
  * 同じ行の s はバッチの組み方に依らずビット単位で同じなので、全ての牌山で全ての割り当ての半荘が同じ点で終わり、牌山ごとの差 δ は 0 になる。
  */
 public class ThreePlayerHipDuelTest {
@@ -59,7 +60,7 @@ public class ThreePlayerHipDuelTest {
     };
   }
 
-  @Test(groups = "rocm", dataProvider = "shapes", timeOut = 600_000)
+  @Test(groups = "gpu", dataProvider = "shapes", timeOut = 600_000)
   public void theSameVersionTiesOnEveryWall(String label, PrismShape shape) throws Exception {
     Path root = Files.createTempDirectory("prism-3p-hip-duel");
     try {
@@ -81,8 +82,8 @@ public class ThreePlayerHipDuelTest {
                   Kernels.NATIVE)) {
         Assert.assertEquals(
             policy.backend(),
-            Optional.of(Backend.HIP),
-            label + ": the three-player version opens on HIP");
+            Optional.of(KernelDevices.backend()),
+            label + ": the three-player version opens on the native kernels");
       }
       for (String draws : List.of("SEAT_STREAMS", "WALL_ORDER")) {
         String table = draws.equals("SEAT_STREAMS") ? "streams" : "order";
@@ -126,7 +127,7 @@ public class ThreePlayerHipDuelTest {
     }
   }
 
-  /** 自分自身を相手にする卓を、GPU 0 の NATIVE（HIP）の推論で打つための evaluate の引数。 */
+  /** 自分自身を相手にする卓を、GPU 0 の NATIVE の推論で打つための evaluate の引数。 */
   private static String[] arguments(Path snapshot, Path out, String table, String draws) {
     String prefix = "evaluation.tables." + table + ".";
     List<String> arguments =

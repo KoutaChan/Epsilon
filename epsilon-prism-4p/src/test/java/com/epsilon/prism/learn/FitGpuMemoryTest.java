@@ -24,7 +24,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * 系譜と同じ順で 1 つの JVM の中で学習を続けても、学習のデバイスで PyTorch が確保したメモリが増えないことを確かめる（rocm の
+ * 系譜と同じ順で 1 つの JVM の中で学習を続けても、学習のデバイスで PyTorch が確保したメモリが増えないことを確かめる（gpu の
  * グループ）。GPU が 2 枚なら、本番と同じく gpu1 を主にしたデータ並列で学ぶ。学習のランタイムは使い回し、毎回、前の学習が保存した
  * ネットワークからウォームスタートして学習し、閉じる。行列積の作業領域は最初の学習で確保されるので、2 回目からの確保量を 1 回目の後と比べる。
  */
@@ -34,7 +34,7 @@ public class FitGpuMemoryTest {
   private static final int FITS = 3;
   private static final int STEPS = 3;
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void allocatedMemoryStaysFlatAcrossFits() throws IOException {
     int gpus = Engine.getInstance().getGpuCount();
     if (gpus == 0) {

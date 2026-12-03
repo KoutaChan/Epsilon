@@ -13,12 +13,12 @@ import org.testng.annotations.Test;
 
 /**
  * 順伝播の前に送る教師（{@link LossInputs}）で求めた損失と、s・補助のヘッドの出力への勾配が、GPU でも、損失の中で教師を作る参照の経路
- * （{@link ReferenceLoss}）とビットで同じことを確かめる（rocm のグループ。GPU 1 枚）。標準の形・深さ 2 の乱したネットワークで BF16 の
+ * （{@link ReferenceLoss}）とビットで同じことを確かめる（gpu のグループ。GPU 1 枚）。標準の形・深さ 2 の乱したネットワークで BF16 の
  * 順伝播をし、その出力を葉にする。イベントの数（S）の違う 4 種の行のバッチで、補助のヘッドのある順伝播とない順伝播を比べる。送った領域は
  * 型ごとの 1 本の配列の途中から始まるので、配列の上の位置のアラインメントで GPU の演算が値を変えないことも確かめる。比べ方は
  * {@link PrismLossTest#assertStagedLossMatchesTheReference}。
  */
-@Test(groups = "rocm")
+@Test(groups = "gpu")
 public class PrismLossGpuTest {
 
   private static final int ROWS = 96;

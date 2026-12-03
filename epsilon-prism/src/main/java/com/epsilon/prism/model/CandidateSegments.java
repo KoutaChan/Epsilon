@@ -87,12 +87,24 @@ final class CandidateSegments extends Module {
     NDArray tileOffsets = original.get(new NDIndex(":, {}:", keys - tiles));
     for (int seg = 0; seg < tables.length; seg++) {
       int start = layout.slots().get(seg).column();
-      NDArray ids = codes.get(new NDIndex(":, {}:{}", start, start + tiles)).reshape(-1);
-      tileOffsets =
-          tileOffsets.add(context.rows(tables[seg], ids).reshape(transitions, tiles, width));
+      NDArray span = codes.get(new NDIndex(":, {}:{}", start, start + tiles));
+      NDArray ids = span.reshape(-1);
+      NDArray rows = context.rows(tables[seg], ids);
+      NDArray shaped = rows.reshape(transitions, tiles, width);
+      NDArray sum = tileOffsets.add(shaped);
+      shaped.close();
+      rows.close();
+      ids.close();
+      span.close();
+      tileOffsets.close();
+      tileOffsets = sum;
     }
     NDArray fixed = original.get(new NDIndex(":, :{}", keys - tiles));
-    NDArray table = fixed.concat(tileOffsets, 1).reshape(-1, width);
+    NDArray joined = fixed.concat(tileOffsets, 1);
+    NDArray table = joined.reshape(-1, width);
+    fixed.close();
+    tileOffsets.close();
+    original.close();
     NDArray ids = context.working().arange(transitions * keys).reshape(transitions, keys);
     return new CandidateLayer.Offsets(table, ids);
   }

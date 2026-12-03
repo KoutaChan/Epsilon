@@ -15,6 +15,7 @@ import com.epsilon.grp.GrpWorkspace;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.SplittableRandom;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -391,6 +392,98 @@ public class GrpTrainerTest {
       probabilities[k] /= sum;
     }
     return probabilities;
+  }
+
+  /**
+   * 学習率の動かし方を、検証の損失が一度も良くならない学習で確かめる。PLATEAU は、良くならない回が 2 回続くと学習率を半分にし、4 回で
+   * 止める。LINEAR は、学習率を始めの値から最後のステップの後の 0 まで一次で下げ、エポックの上限まで進む。どちらも、始めの重みを
+   * 最良の重みとして返す。
+   */
+  @Test
+  public void theScheduleMovesTheRate() {
+    int rows = 10;
+    int batchRows = 4;
+    int steps = 3;
+    int epochs = 4;
+    List<Double> plateau =
+        rates(new GrpTrainingRule(GrpInit.SCRATCH, 0.5, 0, epochs, batchRows, 10, 2, 4, 1), rows);
+    Assert.assertEquals(plateau.size(), 2 * steps, "four stale half-epochs stop the training");
+    for (int step = 0; step < plateau.size(); step++) {
+      Assert.assertEquals(plateau.get(step), step < steps ? 0.5 : 0.25, "step " + step);
+    }
+    GrpTrainingRule linear =
+        new GrpTrainingRule(
+            GrpInit.SCRATCH, 0.5, 0, epochs, batchRows, 10, 2, 4, 1, RateSchedule.LINEAR);
+    List<Double> decayed = rates(linear, rows);
+    int total = steps * epochs;
+    Assert.assertEquals(decayed.size(), total, "the linear schedule runs every epoch");
+    for (int step = 0; step < total; step++) {
+      Assert.assertEquals(decayed.get(step), 0.5 * (total - step) / total, "step " + step);
+    }
+    Assert.assertEquals(decayed.getFirst(), 0.5);
+    Assert.assertTrue(decayed.getLast() > 0);
+    Assert.assertThrows(
+        NullPointerException.class,
+        () -> new GrpTrainingRule(GrpInit.SCRATCH, 0.5, 0, 1, 1, 10, 2, 4, 1, null));
+  }
+
+  /** 検証の損失がいつも同じ学習を回し、ステップごとの学習率を返す。 */
+  private static List<Double> rates(GrpTrainingRule rule, int rows) {
+    List<Double> rates = new ArrayList<>();
+    float[] initial = {1f};
+    TrainingLoop.Rows data =
+        new TrainingLoop.Rows() {
+          @Override
+          public int size() {
+            return rows;
+          }
+
+          @Override
+          public double totalWeight() {
+            return rows;
+          }
+        };
+    TrainingLoop.Batch<TrainingLoop.Rows> batch =
+        new TrainingLoop.Batch<>() {
+          @Override
+          public int capacity() {
+            return rule.batchRows();
+          }
+
+          @Override
+          public void clear() {}
+
+          @Override
+          public void add(TrainingLoop.Rows from, int index, float scale) {}
+        };
+    TrainingLoop.Graph<TrainingLoop.Batch<TrainingLoop.Rows>> graph =
+        new TrainingLoop.Graph<>() {
+          @Override
+          public TrainingStep step(
+              TrainingLoop.Batch<TrainingLoop.Rows> filled,
+              double learningRate,
+              double hiddenDecay,
+              double clipNorm) {
+            rates.add(learningRate);
+            return new TrainingStep(1, false);
+          }
+
+          @Override
+          public double weightedNll(TrainingLoop.Batch<TrainingLoop.Rows> filled) {
+            return 1;
+          }
+
+          @Override
+          public float[] weights() {
+            return new float[] {2f};
+          }
+        };
+    TrainingLoop.Result result =
+        TrainingLoop.run(
+            "test", graph, batch, data, data, initial, rule, new SplittableRandom(1), () -> false);
+    Assert.assertSame(result.weights(), initial, "no half-epoch beat the start");
+    Assert.assertEquals(result.ending(), TrainingEnding.COMPLETED);
+    return rates;
   }
 
   /**

@@ -9,9 +9,10 @@ import org.slf4j.LoggerFactory;
  * 学習 1 回の進め方。GRP、局の結果、prism の Sinkhorn の 3 つのネットワークの学習で共通に使う。学習器が用意するのは、順伝播と
  * 損失（Graph）と、行の詰め方（Batch）だけ。エポックごとに学習用の行を並べ替え、設定の行数ずつバッチに詰めて 1 ステップ進める。
  * 行の重みは、和が行数になるように w × 行数 / Σ w に直す。エポックの半ばと終わりに早期終了用の検証の行で Σ w·NLL / Σ w を測り、
- * 最良の重みを残す。始めの重みも候補に入る。この損失が良くならない回が続き、その回数が決めた数に達したら学習率を半分にし、別に
- * 決めた数に達したら止める（どちらの数も GrpTrainingRule の設定）。停止のフラグは毎ステップの前に見て、立っていれば STOPPED で
- * 止める。
+ * 最良の重みを残す。始めの重みも候補に入る。学習率の動かし方は {@link RateSchedule} で決まる。PLATEAU では、この損失が良くならない
+ * 回が続き、その回数が決めた数に達したら学習率を半分にし、別に決めた数に達したら止める（どちらの数も GrpTrainingRule の設定）。
+ * LINEAR では、学習率をステップごとに一次で 0 へ下げ、エポックの上限まで学習する。停止のフラグは毎ステップの前に見て、立っていれば
+ * STOPPED で止める。
  */
 public final class TrainingLoop {
 
@@ -98,6 +99,8 @@ public final class TrainingLoop {
     }
     int steps = (rows + rule.batchRows() - 1) / rule.batchRows();
     int half = (steps + 1) / 2;
+    boolean linear = rule.schedule() == RateSchedule.LINEAR;
+    long totalSteps = (long) steps * rule.maxEpochs();
     double learningRate = rule.learningRate();
     int halfEpochs = 0;
     int stale = 0;
@@ -117,6 +120,10 @@ public final class TrainingLoop {
         for (int index = from; index < Math.min(rows, from + rule.batchRows()); index++) {
           batch.add(train, order[index], scale);
         }
+        if (linear) {
+          long done = (long) epoch * steps + step;
+          learningRate = rule.learningRate() * (totalSteps - done) / totalSteps;
+        }
         TrainingStep result = graph.step(batch, learningRate, rule.hiddenDecay(), rule.clipNorm());
         clipped += result.clipped() ? 1 : 0;
         trainLoss += result.loss();
@@ -132,7 +139,7 @@ public final class TrainingLoop {
           stale = 0;
         } else {
           stale++;
-          if (stale == rule.halvingPatience()) {
+          if (!linear && stale == rule.halvingPatience()) {
             learningRate /= 2;
           }
         }
@@ -148,7 +155,7 @@ public final class TrainingLoop {
             clipped);
         trainLoss = 0;
         trainSteps = 0;
-        if (stale >= rule.stopPatience()) {
+        if (!linear && stale >= rule.stopPatience()) {
           break training;
         }
       }

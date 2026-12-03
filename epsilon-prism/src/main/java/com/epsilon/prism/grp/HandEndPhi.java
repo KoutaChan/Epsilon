@@ -167,7 +167,7 @@ public final class HandEndPhi {
   }
 
   /** 項目の GRP のチェックポイントを、ルールを照合して読む。項目が sha を持てば（run の外から来たチェックポイント）、sha も照合する。 */
-  private static GrpModel model(PhiEntry entry) throws IOException {
+  static GrpModel model(PhiEntry entry) throws IOException {
     Path directory = Path.of(entry.path());
     if (!entry.sha256().isEmpty()) {
       String sha = GrpCheckpoint.sha256(directory);

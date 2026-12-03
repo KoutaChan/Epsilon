@@ -248,11 +248,16 @@ final class PrismSession implements RunSession<PrismSettings, PrismState, PrismI
         learn.appliedR2());
   }
 
-  /** GRP のバックグラウンドの作業を止め、リソースを閉じる。 */
+  /**
+   * GRP のバックグラウンドの作業を終え、リソースを閉じる。止まると決まって閉じるとき（停止の要求・起動し直し・GPU を譲るとき）は、
+   * 走っている GRP の学び直しを止めて試行を捨てる。反復を閉じ終えて閉じるときは、走っている学び直しを最後まで待って候補を残し、
+   * 待つ間に停止のシグナルが来たら止める。
+   */
   @Override
   public void close() {
     try (resources) {
-      background.close();
+      RunControl control = control();
+      background.finish(() -> control.halt().isPresent() || control.signalled());
     }
   }
 

@@ -473,7 +473,7 @@ public class OutcomeRefitTest {
     Assert.assertTrue(record.hasOutcomes(), record.detail());
   }
 
-  /** q をウォームスタートするのは、使う項目が同じ形の q を持つ自己対局の候補のときだけ。使う q が開けなければ、q を持たない候補にする。 */
+  /** q をウォームスタートするのは、使う項目が同じ形の q を持つときだけ。使う q が開けなければ、q を持たない候補にする。 */
   @Test(groups = "native")
   public void qWarmStartsOnlyFromASelfTrainedQOfTheSameShape() throws Exception {
     GrpFiles files = refitRun("warm", true);
@@ -513,9 +513,9 @@ public class OutcomeRefitTest {
         unreadable.detail());
   }
 
-  /** g000 の q からは、ネットワークと同じく、続けて学習しない。 */
+  /** run の外から来た g000 が同じ形のネットワークと q を持てば、ネットワークと同じく、q もその重みから続けて学習する。 */
   @Test(groups = "native")
-  public void qDoesNotWarmStartFromTheStartEntry() throws Exception {
+  public void qWarmStartsFromAStartEntryOfTheSameShape() throws Exception {
     GrpFiles files = refitRun("start", true);
     Path network = GrpFixtures.network(files.run().resolve("same"), 1);
     Path same = GrpFixtures.outcomes(files.run().resolve("q-same"), SHAPE, 7, 0.1);
@@ -528,8 +528,9 @@ public class OutcomeRefitTest {
     RefitRecord record =
         GrpRefitter.refit(files, refitSetup("phi.grp.init=WARM"), 5, RefitCause.MANUAL, () -> false)
             .orElseThrow();
-    Assert.assertEquals(record.init(), GrpInit.SCRATCH);
-    Assert.assertTrue(record.detail().contains("; q init=SCRATCH "), record.detail());
+    Assert.assertEquals(record.init(), GrpInit.WARM);
+    Assert.assertEquals(record.parent(), PhiEntry.INITIAL_ID);
+    Assert.assertTrue(record.detail().contains("; q init=WARM "), record.detail());
   }
 
   /** 学習した q は一様な q より良いので、使用中の項目が q を持たなくても関門を通り、AUTO で足す行に入る。 */

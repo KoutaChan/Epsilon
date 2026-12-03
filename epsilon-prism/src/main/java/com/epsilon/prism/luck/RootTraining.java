@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -206,7 +207,7 @@ public final class RootTraining {
     base = new double[columns.length];
   }
 
-  void parallelize(java.util.concurrent.Executor executor, int capacity) {
+  void parallelize(Executor executor, int capacity) {
     if (gram != null) gram.parallelize(executor, capacity);
   }
 

@@ -17,7 +17,6 @@ import com.epsilon.prism.model.PrismLoss;
  * @param gradientClip 勾配のノルムの上限（0 なら切らない）
  * @param lambdaDiscard 打牌のクラスの温度
  * @param lambdaCommit 確約のクラスの温度
- * @param loss 手の差の学習に使う目的関数
  * @param classWeight クラスごとの損失の重み
  * @param adamEpsilon AdamW の分母に加える ε の扱い
  * @param rowAnchor 行の平均のアンカーの重みの決め方
@@ -32,19 +31,17 @@ public record FitSettings(
     float gradientClip,
     double lambdaDiscard,
     double lambdaCommit,
-    PairLoss.Mode loss,
     PairLoss.ClassWeight classWeight,
     AdamEpsilon adamEpsilon,
     PrismLoss.RowAnchor rowAnchor,
     PrismLoss.RowAnchorDiscards rowAnchorDiscards,
     AgariOrder.Mode agariOrder) {
 
-  /** 指定のない目的関数・判断クラスの重み・ε の扱い・アンカー・和了順序には既定値を使う。 */
+  /** 指定のない判断クラスの重み・ε の扱い・アンカー・和了順序には既定値を使う。 */
   public FitSettings {
     if (adamEpsilon == null) adamEpsilon = AdamEpsilon.FIXED;
     if (rowAnchor == null) rowAnchor = PrismLoss.RowAnchor.GAIN;
     if (rowAnchorDiscards == null) rowAnchorDiscards = PrismLoss.RowAnchorDiscards.MEASURED;
-    if (loss == null) loss = PairLoss.Mode.PRISM;
     if (classWeight == null) classWeight = PairLoss.ClassWeight.INVERSE_LAMBDA;
     if (agariOrder == null) agariOrder = AgariOrder.Mode.LEGACY;
   }
@@ -58,7 +55,6 @@ public record FitSettings(
       float gradientClip,
       double lambdaDiscard,
       double lambdaCommit,
-      PairLoss.Mode loss,
       PairLoss.ClassWeight classWeight,
       AdamEpsilon adamEpsilon,
       PrismLoss.RowAnchor rowAnchor) {
@@ -70,7 +66,6 @@ public record FitSettings(
         gradientClip,
         lambdaDiscard,
         lambdaCommit,
-        loss,
         classWeight,
         adamEpsilon,
         rowAnchor,
@@ -87,7 +82,6 @@ public record FitSettings(
       float gradientClip,
       double lambdaDiscard,
       double lambdaCommit,
-      PairLoss.Mode loss,
       PairLoss.ClassWeight classWeight,
       AdamEpsilon adamEpsilon) {
     this(
@@ -98,7 +92,6 @@ public record FitSettings(
         gradientClip,
         lambdaDiscard,
         lambdaCommit,
-        loss,
         classWeight,
         adamEpsilon,
         null,

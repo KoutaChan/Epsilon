@@ -6,29 +6,7 @@ package com.epsilon.prism.noise;
  */
 public enum PointUnit {
   /** 全ての列を、動く点（千点）で付ける。 */
-  THOUSANDS(false, false),
-  /** 全ての列を、収集が局末の値に使う Φ で付ける。 */
-  PHI(true, true),
+  THOUSANDS,
   /** 全ての列を Φ で付ける。Φ は、終盤の数え上げをせず、葉のネットワークだけで求める。 */
-  PHI_LEAF(true, true),
-  /** ツモの和了の 2 列だけを、収集が局末の値に使う Φ で付ける。放銃と栄和の列は千点で付ける。 */
-  PHI_DRAWS(true, false);
-
-  private final boolean phiDraws;
-  private final boolean phiRons;
-
-  PointUnit(boolean phiDraws, boolean phiRons) {
-    this.phiDraws = phiDraws;
-    this.phiRons = phiRons;
-  }
-
-  /** ツモの和了の列を Φ で付けるなら true。 */
-  public boolean phiDraws() {
-    return phiDraws;
-  }
-
-  /** 放銃と栄和の列を Φ で付けるなら true。 */
-  public boolean phiRons() {
-    return phiRons;
-  }
+  PHI_LEAF
 }

@@ -7,6 +7,7 @@ import ai.djl.ndarray.NDManager;
 import ai.djl.training.ParameterStore;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.prism.backend.HipFixtures;
 import com.epsilon.prism.run.Snapshot;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -194,9 +195,7 @@ public class PrismNetworkFormatTest {
     try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
       PrismNetwork network = network(shape, manager);
       Batches.perturb(network, 0.05f, 83);
-      var host =
-          com.epsilon.prism.backend.HipFixtures.encode(
-              com.epsilon.prism.backend.HipFixtures.mixedRows(4, 89), shape);
+      var host = HipFixtures.encode(HipFixtures.mixedRows(4, 89), shape);
       Path directory = root.resolve("model");
       network.save(directory);
       Assert.assertEquals(PrismNetwork.readShape(directory), shape);

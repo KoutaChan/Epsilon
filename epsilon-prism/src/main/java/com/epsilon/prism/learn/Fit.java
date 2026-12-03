@@ -9,6 +9,7 @@ import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -428,7 +429,7 @@ public final class Fit {
           try {
             learner.checkpoint(nextState);
           } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
+            throw new UncheckedIOException(e);
           }
         }
       } catch (RuntimeException | Error failure) {

@@ -42,26 +42,6 @@ public sealed interface NetworkSettings {
     }
   }
 
-  /** v3 の構造から、候補層の 2 段目を外した形（深さ 3）。 */
-  @Case("V3_ONE_STAGE")
-  record V3OneStage() implements NetworkSettings {
-
-    @Override
-    public PrismShape shape() {
-      return ShapeArm.V3_ONE_STAGE.shape(ShapeArm.V3_DEPTH);
-    }
-  }
-
-  /** v3 の構造で、局と席の FFN の幅を 512 にした形（深さ 3）。 */
-  @Case("V3_CONTEXT_512")
-  record V3Context512() implements NetworkSettings {
-
-    @Override
-    public PrismShape shape() {
-      return ShapeArm.V3_CONTEXT_512.shape(ShapeArm.V3_DEPTH);
-    }
-  }
-
   /** 双方向注意と盤の4段を持つ形。 */
   @Case("V4")
   record V4() implements NetworkSettings {

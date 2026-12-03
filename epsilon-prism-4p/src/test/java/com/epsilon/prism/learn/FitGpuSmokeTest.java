@@ -54,7 +54,6 @@ public class FitGpuSmokeTest {
                   0.5f,
                   0.01,
                   0.02,
-                  PairLoss.Mode.PRISM,
                   PairLoss.ClassWeight.INVERSE_LAMBDA,
                   AdamEpsilon.FIXED),
               PrismShape.standard(),

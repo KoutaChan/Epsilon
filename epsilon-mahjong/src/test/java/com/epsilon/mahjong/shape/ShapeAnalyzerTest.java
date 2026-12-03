@@ -4,7 +4,10 @@ import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.TileSet;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.mahjong.util.AllocationProbe;
+import java.util.ArrayList;
 import java.util.Random;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -97,9 +100,9 @@ public class ShapeAnalyzerTest {
       throws Exception {
     ShapeAnalyzer analyzer = new ShapeAnalyzer(variant);
     ShapeCache cache = ShapeCache.shared(variant);
-    var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+    var pool = Executors.newFixedThreadPool(8);
     try {
-      var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+      var futures = new ArrayList<Future<?>>();
       for (int thread = 0; thread < 8; thread++) {
         long seed = 61 + 8L * variant.ordinal() + thread;
         futures.add(

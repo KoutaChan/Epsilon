@@ -105,7 +105,7 @@ public final class InputSamples {
     reference.add("rows=" + rows.size());
     for (boolean segments : new boolean[] {false, true}) {
       for (boolean publicOrder : new boolean[] {false, true}) {
-        var features = java.util.EnumSet.noneOf(InputFeature.class);
+        var features = EnumSet.noneOf(InputFeature.class);
         if (segments) features.add(InputFeature.CANDIDATE_SEGMENTS);
         if (publicOrder) features.add(InputFeature.PUBLIC_ORDER_EVENTS);
         var format = InputFormat.of(base.variant(), features);

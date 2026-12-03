@@ -377,7 +377,7 @@ public class PrismSettingsTest {
             arm.shape(3));
       }
     }
-    rejects("network.depth", "does not apply", "network.shape=V3_ONE_STAGE", "network.depth=3");
+    rejects("network.depth", "does not apply", "network.shape=V3", "network.depth=3");
     rejects("network.depth", "does not apply", "network.shape=V4", "network.depth=2");
     rejects("network.shape", "one of", "network.shape=v3");
   }

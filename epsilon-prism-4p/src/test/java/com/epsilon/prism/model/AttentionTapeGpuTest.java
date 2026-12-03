@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
@@ -219,11 +220,10 @@ public class AttentionTapeGpuTest {
 
   @DataProvider
   public Object[][] sharedLayers() {
-    return java.util.stream.Stream.of(PrismShape.standard(2), PrismShape.standard(3))
+    return Stream.of(PrismShape.standard(2), PrismShape.standard(3))
         .flatMap(
             shape ->
-                java.util.Arrays.stream(Precision.values())
-                    .map(precision -> new Object[] {shape, precision}))
+                Arrays.stream(Precision.values()).map(precision -> new Object[] {shape, precision}))
         .toArray(Object[][]::new);
   }
 
@@ -321,7 +321,7 @@ public class AttentionTapeGpuTest {
 
   @DataProvider
   public Object[][] typedArms() {
-    return new Object[][] {{ShapeArm.V3}, {ShapeArm.V3_ONE_STAGE}, {ShapeArm.V3_CONTEXT_512}};
+    return new Object[][] {{ShapeArm.V3}};
   }
 
   /**

@@ -129,13 +129,15 @@ public class PrismNetworkTest {
 
   @DataProvider
   public Object[][] candidateStages() {
-    return new Object[][] {{ShapeArm.V3_ONE_STAGE, ShapeArm.V3}};
+    return new Object[][] {
+      {new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false), ShapeArm.V3.shape()}
+    };
   }
 
   @Test(dataProvider = "candidateStages")
-  public void blankSecondStageKeepsTheOneStageFunction(ShapeArm oneStage, ShapeArm twoStages) {
-    try (Net one = new Net(oneStage.shape(), 11);
-        Net two = new Net(twoStages.shape(), 13)) {
+  public void blankSecondStageKeepsTheOneStageFunction(PrismShape oneStage, PrismShape twoStages) {
+    try (Net one = new Net(oneStage, 11);
+        Net two = new Net(twoStages, 13)) {
       Batches.perturb(one.network, 0.05f, 43);
       Map<String, Parameter> shared = new HashMap<>();
       one.network

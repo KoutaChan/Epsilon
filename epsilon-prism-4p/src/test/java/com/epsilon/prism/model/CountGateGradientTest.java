@@ -7,6 +7,7 @@ import ai.djl.ndarray.types.Shape;
 import ai.djl.pytorch.engine.PtEngine;
 import com.epsilon.prism.hip.HipAttention;
 import com.epsilon.prism.hip.HipLibrary;
+import java.util.Arrays;
 import java.util.Random;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -19,8 +20,8 @@ public class CountGateGradientTest {
       var fixture = new GateGradientFixture(c[0], c[1], c[2], c[3]);
       var slope = fixture.hostSlope();
       var expected = fixture.reduce(slope, false, false);
-      Assert.assertFalse(java.util.Arrays.equals(expected, fixture.reduce(slope, true, false)));
-      Assert.assertFalse(java.util.Arrays.equals(expected, fixture.reduce(slope, false, true)));
+      Assert.assertFalse(Arrays.equals(expected, fixture.reduce(slope, true, false)));
+      Assert.assertFalse(Arrays.equals(expected, fixture.reduce(slope, false, true)));
     }
   }
 

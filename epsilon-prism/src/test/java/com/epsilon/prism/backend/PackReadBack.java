@@ -7,6 +7,7 @@ import com.epsilon.agent.observe.codec.Bfloat16;
 import com.epsilon.prism.backend.WeightLayout.Conversion;
 import com.epsilon.prism.backend.WeightLayout.Placement;
 import com.epsilon.prism.input.InputFeature;
+import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.kernel.PackedWeightLayout;
 import com.epsilon.prism.kernel.WeightField;
 import com.epsilon.prism.model.BoardLayout;
@@ -24,7 +25,7 @@ import org.testng.Assert;
  * WeightPack を読み直して照合する（CPU で計算し、native は使わない）。確かめるのは次のこと。
  * 推論のパラメーターは全て、表か埋め込みのどちらかにちょうど 1 回だけ置かれている。置いた値は、変換（BF16、BF16 に丸めた FP32、FP32）の
  * とおりにビット単位で読み戻せる。形の記述にある重みは全て埋まっている。牌の関係の表は、表の入力の形式の
- * {@link com.epsilon.prism.input.InputFormat#tileRelationTable()} と同じ。重み同士は重ならない。
+ * {@link InputFormat#tileRelationTable()} と同じ。重み同士は重ならない。
  */
 public final class PackReadBack {
 

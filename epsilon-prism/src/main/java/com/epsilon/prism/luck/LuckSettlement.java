@@ -128,7 +128,7 @@ public final class LuckSettlement {
         fitting == null ? Double.NaN : fitting.biasZ(),
         ledger.corrects(),
         noise.ura(),
-        LedgerMeaning.of(ledger, catalog, noise.lossWeight(), noise.ura()),
+        LedgerMeaning.of(ledger, catalog),
         fitting != null && fitting.calibration().scales() ? fitting.calibration() : null,
         variant,
         fitting == null ? Set.of() : fitting.apply(),

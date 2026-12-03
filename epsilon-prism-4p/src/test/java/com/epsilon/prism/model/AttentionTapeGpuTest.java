@@ -321,7 +321,7 @@ public class AttentionTapeGpuTest {
 
   @DataProvider
   public Object[][] typedArms() {
-    return new Object[][] {{ShapeArm.V3}, {ShapeArm.V3_ONE_STAGE}, {ShapeArm.V3_CONTEXT_512}};
+    return new Object[][] {{ShapeArm.V3}};
   }
 
   /**

@@ -11,7 +11,6 @@ import com.epsilon.prism.auxiliary.OracleCodec;
 import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.noise.LedgerCells;
 import com.epsilon.prism.noise.LedgerGroup;
-import com.epsilon.prism.noise.LossWeightSettings;
 import com.epsilon.prism.noise.PointUnit;
 import com.epsilon.prism.noise.RootCoefficients;
 import com.epsilon.prism.noise.SlopeRefresh;
@@ -237,8 +236,6 @@ public class RootCoefficientsTest {
             SlopeRefresh.DEPOSIT,
             groups,
             LedgerCells.CLASS,
-            LossWeightSettings.Weighting.UNIFORM,
-            "REALIZED",
             null,
             PointUnit.THOUSANDS);
     RootTraining.State state = null;

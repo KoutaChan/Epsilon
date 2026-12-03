@@ -74,7 +74,7 @@ public class CarryKeyTest {
       },
       {"pointClip", new String[] {"noise.ledger.pointClip=16"}},
       {"policyClip", new String[] {"noise.ledger.policyClip=4"}},
-      {"pointUnit", new String[] {"noise.ledger.pointUnit=PHI"}},
+      {"pointUnit", new String[] {"noise.ledger.pointUnit=PHI_LEAF"}},
       {"slopeStep", new String[] {"noise.ledger.slopeStep=2000"}},
       {"slopeRefresh", new String[] {"noise.ledger.slopeRefresh=HAND"}},
       {"apply", new String[] {"noise.ledger.apply=[POINTS, POLICY]"}},

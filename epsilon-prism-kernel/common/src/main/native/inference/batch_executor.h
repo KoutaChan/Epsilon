@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "inference_device.h"
+#include "board_mixing.h"
 #include "execution_plan.h"
 #include "workspace_layout.h"
 #include "packed_weights.h"

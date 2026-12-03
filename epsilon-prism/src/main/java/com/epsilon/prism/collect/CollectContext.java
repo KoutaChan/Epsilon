@@ -65,8 +65,6 @@ final class CollectContext implements TableHooks<PolicyRequest> {
   /** 行（{@link Row}）の受け取り先。経路ごとに {@link RowRecorder} を持ち、ラベル行と根の記録が行を作る。 */
   final RowSink rows;
 
-  final SplitTrial split;
-
   /** 局末の 3 ワードを書くエンコーダー。ドライバのスレッドだけが使う。 */
   private final OutcomeCodec outcomes;
 
@@ -82,9 +80,7 @@ final class CollectContext implements TableHooks<PolicyRequest> {
       TwinDiscard twinDiscard,
       CollectionMetrics metrics,
       StageTimer<CollectStage> timer,
-      RowSink rows,
-      SplitTrial split) {
-    this.split = split;
+      RowSink rows) {
     this.variant = variant;
     this.runSeed = runSeed;
     this.iterationSeed = iterationSeed;
@@ -96,7 +92,6 @@ final class CollectContext implements TableHooks<PolicyRequest> {
             ? null
             : switch (ledger.pointUnit()) {
               case THOUSANDS -> null;
-              case PHI, PHI_DRAWS -> new PhiStakes(phi);
               case PHI_LEAF -> new PhiStakes(phi.leaf());
             };
     this.ura = new UraValues(ura, phi, iterationSeed);

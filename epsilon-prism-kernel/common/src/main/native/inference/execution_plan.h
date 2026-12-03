@@ -1,7 +1,7 @@
 #pragma once
 
 #include "weight_pack_format.h"
-#include "board_mixing.h"
+#include "board_layout.h"
 #include "candidate_segments.h"
 
 #include <array>

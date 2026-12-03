@@ -53,13 +53,11 @@ public final class HipFixtures {
 
   private HipFixtures() {}
 
-  /** 通しのテストで比べる形のアーム。v2 の構造の深さ 2（本番）と 3、v3 の構造の 3 つ。 */
+  /** 通しのテストで比べる形のアーム。v2 の構造の深さ 2（本番）と 3、v3 の構造。 */
   public enum Arm {
     V2_DEPTH_2(ShapeArm.V2, 2),
     V2_DEPTH_3(ShapeArm.V2, 3),
-    V3(ShapeArm.V3, ShapeArm.V3_DEPTH),
-    V3_ONE_STAGE(ShapeArm.V3_ONE_STAGE, ShapeArm.V3_DEPTH),
-    V3_CONTEXT_512(ShapeArm.V3_CONTEXT_512, ShapeArm.V3_DEPTH);
+    V3(ShapeArm.V3, ShapeArm.V3_DEPTH);
 
     /** テストで使うアームを選ぶシステムプロパティ（名前をカンマで区切る。無ければ全てのアーム）。 */
     static final String PROPERTY = "prism.arms";

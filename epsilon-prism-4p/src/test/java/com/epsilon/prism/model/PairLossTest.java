@@ -70,8 +70,7 @@ public class PairLossTest {
   @Test
   public void baseMatchesThePrismGradient() {
     Result prism = result(null);
-    Result base =
-        result(new PairLoss(PairLoss.Weighting.BASE, PairLoss.ClassWeight.INVERSE_LAMBDA));
+    Result base = result(new PairLoss(PairLoss.ClassWeight.INVERSE_LAMBDA));
     Assert.assertEquals(base.value(), prism.value());
     for (int a = 0; a < SCORES.length; a++) {
       Assert.assertEquals(base.gradient()[a], prism.gradient()[a], 2e-5f, "action " + a);
@@ -81,7 +80,7 @@ public class PairLossTest {
   @Test
   public void uniformClassWeightsRemoveOnlyTheInverseTemperature() {
     Result prism = result(null);
-    Result uniform = result(PairLoss.Mode.PRISM.objective(PairLoss.ClassWeight.UNIFORM));
+    Result uniform = result(PairLoss.objective(PairLoss.ClassWeight.UNIFORM));
     Assert.assertEquals(uniform.value(), prism.value());
     for (int row = 0; row < LABELS.size(); row++) {
       for (int a = 0; a < SHAPE.get(1); a++) {
@@ -93,80 +92,5 @@ public class PairLossTest {
             "action " + position);
       }
     }
-  }
-
-  @Test
-  public void rowAndStarFollowTheirOrderedPairWeights() {
-    Result prism = result(null);
-    for (PairLoss.Weighting mode : List.of(PairLoss.Weighting.ROW, PairLoss.Weighting.STAR)) {
-      for (PairLoss.ClassWeight weight : PairLoss.ClassWeight.values()) {
-        Result result = result(new PairLoss(mode, weight));
-        Assert.assertEquals(result.value(), prism.value());
-        for (int row = 0; row < LABELS.size(); row++) {
-          double[] expected = gradient(row, mode, weight, 2);
-          for (int a = 0; a < expected.length; a++) {
-            Assert.assertEquals(
-                result.gradient()[row * 4 + a],
-                expected[a],
-                3e-5 * Math.max(1, Math.abs(expected[a])),
-                "row " + row + " action " + a);
-          }
-        }
-      }
-    }
-  }
-
-  @Test
-  public void starUsesTheFirstMaximumAmongMeasuredActions() {
-    int base = 2;
-    Assert.assertEquals(STAR_ROW.played(), 3);
-    Assert.assertEquals(Integer.numberOfTrailingZeros(STAR_ROW.support()), 0);
-    Assert.assertEquals(SCORES[base], SCORES[STAR_ROW.played()]);
-    Assert.assertTrue(SCORES[1] > SCORES[base] && !STAR_ROW.measured(1));
-    PairLoss loss = new PairLoss(PairLoss.Weighting.STAR, PairLoss.ClassWeight.UNIFORM);
-    float[] actual = result(loss).gradient();
-    double[] expected = gradient(0, loss.weighting(), loss.classWeight(), base);
-    for (int a = 0; a < STAR_ROW.actions(); a++) {
-      Assert.assertEquals(actual[a], expected[a], 1e-6, "action " + a);
-    }
-  }
-
-  private static double[] gradient(
-      int row, PairLoss.Weighting mode, PairLoss.ClassWeight weight, int base) {
-    ValueLabel label = LABELS.get(row);
-    int count = label.measuredCount();
-    double[] out = new double[4];
-    if (count < 2) return out;
-    double[] p = new double[4];
-    double[] error = new double[4];
-    double sum = 0;
-    for (int a = 0; a < label.values().length; a++) {
-      if (Float.isNaN(label.values()[a])) continue;
-      double score = SCORES[row * 4 + a];
-      p[a] = Math.exp(score / label.lambda());
-      sum += p[a];
-      error[a] = score - label.values()[a];
-    }
-    for (int a = 0; a < p.length; a++) p[a] /= sum;
-    double mass = 0;
-    for (int a = 0; a < label.values().length; a++) {
-      if (Float.isNaN(label.values()[a])) continue;
-      for (int b = 0; b < label.values().length; b++) {
-        if (a == b
-            || Float.isNaN(label.values()[b])
-            || (mode == PairLoss.Weighting.STAR && b != base)) continue;
-        double w =
-            mode == PairLoss.Weighting.STAR
-                ? p[a] + PrismLoss.WEIGHT_FLOOR / count
-                : p[a] * p[b] + PrismLoss.WEIGHT_FLOOR / (count * count);
-        mass += w;
-        double g = w * (error[a] - error[b]);
-        out[a] += g;
-        if (mode == PairLoss.Weighting.STAR) out[b] -= g;
-      }
-    }
-    double k = weight == PairLoss.ClassWeight.INVERSE_LAMBDA ? 1.0 / label.lambda() : 1.0;
-    for (int a = 0; a < out.length; a++) out[a] *= label.weight() * k / (2 * mass);
-    return out;
   }
 }

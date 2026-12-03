@@ -182,7 +182,6 @@ public class FitTest {
                 0.5f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -261,7 +260,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,
@@ -313,7 +311,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,
@@ -384,7 +381,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -476,7 +472,6 @@ public class FitTest {
             1f,
             0.01,
             0.02,
-            PairLoss.Mode.PRISM,
             PairLoss.ClassWeight.INVERSE_LAMBDA,
             AdamEpsilon.FIXED);
     FitPlan plan = new FitPlan(settings, SHAPE, new AuxiliaryLoss(0f, 0f), BUDGET, 21);
@@ -556,7 +551,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -626,7 +620,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -776,7 +769,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -923,8 +915,6 @@ public class FitTest {
                   "--max-rows",
                   "4",
                   "--set",
-                  "fit.loss=PAIR_STAR",
-                  "--set",
                   "fit.classWeight=UNIFORM"));
       if (arm.selectableDepth()) {
         arguments.addAll(List.of("--depth", "2"));
@@ -933,7 +923,6 @@ public class FitTest {
       Snapshot.Loaded loaded = Snapshot.load(out.resolve(FitCohorts.SNAPSHOT), manager);
       assertEquals(loaded.network().shape(), arm.shape());
       assertEquals(loaded.fit().plan().shape(), loaded.network().shape());
-      assertEquals(loaded.fit().plan().learner().loss(), PairLoss.Mode.PAIR_STAR);
       assertEquals(loaded.fit().plan().learner().classWeight(), PairLoss.ClassWeight.UNIFORM);
       assertEquals(loaded.fit().result().rows(), 4);
       assertEquals(loaded.fit().result().steps(), 1);

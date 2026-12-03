@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.OptionalInt;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -129,20 +128,6 @@ public class GrpRefitterTest {
         PhiControl.requestRefit(run, operations, null).request(), new Request.GrpRefit(5));
     Assert.assertEquals(
         PhiControl.requestRefit(run, operations, 3).request(), new Request.GrpRefit(3));
-    Assert.assertEquals(TrustTrial.latestCohort(files), OptionalInt.of(5));
-  }
-
-  /** 半荘の記録の先頭の項目の id が、そのコホートに効いた項目と違えば、grp-trust の計測（{@link TrustTrial}）は拒む。 */
-  @Test
-  public void theTrustTrialRefusesGamesRecordedUnderAnotherEntry() throws Exception {
-    GrpFixtures.record(
-        files, 4, GrpFixtures.scoreEntry("other", 1), GrpFixtures.games(4000L, 30, 4));
-    IllegalArgumentException refused =
-        Assert.expectThrows(
-            IllegalArgumentException.class, () -> TrustTrial.run(files, setup(), 3, 4, 2));
-    Assert.assertTrue(
-        refused.getMessage().startsWith("Cohort 4 was recorded with other, not g000"),
-        refused.getMessage());
   }
 
   /** 行を消したコホートの半荘も、学び直しの範囲に入る。 */

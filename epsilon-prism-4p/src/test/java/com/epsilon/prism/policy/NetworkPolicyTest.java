@@ -244,7 +244,6 @@ public class NetworkPolicyTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,

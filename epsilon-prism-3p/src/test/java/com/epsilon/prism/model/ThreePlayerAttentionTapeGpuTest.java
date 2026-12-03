@@ -211,7 +211,7 @@ public class ThreePlayerAttentionTapeGpuTest {
   @DataProvider
   public Object[][] arms() {
     return new Object[][] {
-      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V3_ONE_STAGE}, {ShapeArm.V3_CONTEXT_512},
+      {ShapeArm.V2}, {ShapeArm.V3},
     };
   }
 

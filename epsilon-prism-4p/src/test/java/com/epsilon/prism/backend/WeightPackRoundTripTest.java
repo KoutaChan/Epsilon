@@ -36,8 +36,7 @@ public class WeightPackRoundTripTest {
       {PrismShape.standard(2)},
       {PrismShape.standard(3)},
       {ShapeArm.V3.shape(ShapeArm.V3_DEPTH)},
-      {ShapeArm.V3_ONE_STAGE.shape(ShapeArm.V3_DEPTH)},
-      {ShapeArm.V3_CONTEXT_512.shape(ShapeArm.V3_DEPTH)},
+      {new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false)},
       {ShapeArm.V4.shape()},
     };
   }

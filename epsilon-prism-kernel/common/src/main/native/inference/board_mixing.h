@@ -4,19 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "inference_runtime.h"
+#include "board_layout.h"
+#include "inference_device.h"
 
 namespace prism::board {
 using Stream = gpu::Stream;
 
-// 盤の段の数と幅、読む牌の入力の列。boards は全ての段の数、entries は埋め込みの直後に置く段の数。
-struct Shape {
-  int boards, entries, channels, groups;
-  int hand, unseen, dora, red, meld, green, nuki, rawChannels, meldKinds;
-};
-// 牌の入力から作る生の値のうち、副露より前に置く数（手牌 4・見えていない枚数 4・ドラ・赤・緑）。
-constexpr int kMeldChannel = 11;
-enum Meld { kChi, kPon, kKan, kNuki, kMeldKinds };
 constexpr int kChunk = 4096;
 
 struct Neighbors {
@@ -32,8 +25,8 @@ struct BoardWeights {
 
 size_t scratchElements(const Shape& shape, int hidden);
 void mix(const Shape& shape, BoardWeights weights, bool entry, Neighbors neighbors, const uint8_t* categories,
-           int stride, int rows, int seats, int tiles, int hidden, float epsilon, uint16_t* residual, uint16_t* scratch,
-           Stream stream);
+         int stride, int rows, int seats, int tiles, int hidden, float epsilon, uint16_t* residual, uint16_t* scratch,
+         Stream stream);
 void normalizedProjection(const uint16_t* residual, const float* gain, float epsilon, const uint16_t* weight,
                           const float* bias, int rows, int hidden, int outputs, uint16_t* dest, uint16_t* scratch,
                           Stream stream);

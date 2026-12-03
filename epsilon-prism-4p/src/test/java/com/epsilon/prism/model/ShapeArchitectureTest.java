@@ -32,8 +32,8 @@ public class ShapeArchitectureTest {
     long post =
         BoardLayout.STAGES.afterEachLayer() ? 2L * (256 + 64 * 256 + 64 * 576 + 256 * 64) : 0;
     return new Object[][] {
-      {ShapeArm.V2, 1939604L, 1766610L}, {ShapeArm.V3, 4885780L, 4712786L},
-      {ShapeArm.V3_ONE_STAGE, 4719508L, 4546514L}, {ShapeArm.V3_CONTEXT_512, 3835156L, 3662162L},
+      {ShapeArm.V2, 1939604L, 1766610L},
+      {ShapeArm.V3, 4885780L, 4712786L},
       {ShapeArm.V4, 2028964L + post, 1955562L + post},
     };
   }
@@ -117,14 +117,14 @@ public class ShapeArchitectureTest {
       },
       {ShapeArm.V3.shape(3), List.of(ALL_512, v3Fixed, v3Fixed), 1024, CandidateStages.REREAD, 512},
       {
-        ShapeArm.V3_ONE_STAGE.shape(3),
+        new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false),
         List.of(ALL_512, v3Fixed, v3Fixed),
         1024,
         CandidateStages.ONE,
         512
       },
       {
-        ShapeArm.V3_CONTEXT_512.shape(3),
+        new PrismShape.V3(256, 512, 512, 768, 512, 1024, true),
         List.of(
             ALL_512,
             fixed(new FeedForwardShape.Typed(512, 768)),

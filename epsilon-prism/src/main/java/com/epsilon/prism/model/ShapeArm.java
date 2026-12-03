@@ -6,11 +6,7 @@ public enum ShapeArm {
   V2(PrismShape.standard()),
   /** 型ごとの FFN を持つ形（局・席の FFN 1536、候補層の 2 段目あり）。 */
   V3(new PrismShape.V3(256, 512, 512, 768, 1536, 1024, true)),
-  /** V3 から候補層の 2 段目を外した形。 */
-  V3_ONE_STAGE(new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false)),
-  /** V3 の局・席の FFN を 512 にした形。 */
-  V3_CONTEXT_512(new PrismShape.V3(256, 512, 512, 768, 512, 1024, true)),
-  /** 盤の4段と双方向注意を持つ形。 */
+  /** 盤の 4 段と、全トークンの双方向の Attention を持つ形。 */
   V4(new PrismShape.V4());
 
   /** V3 で始まるアームの深さ。 */

@@ -72,7 +72,6 @@ public class FitCohortsSettingsTest {
     FitPlan plan = gson.fromJson(json, FitPlan.class);
     Assert.assertEquals(plan.shape(), shape);
     Assert.assertEquals(plan.learner().adamEpsilon(), com.epsilon.prism.learn.AdamEpsilon.FIXED);
-    Assert.assertEquals(plan.learner().loss(), PairLoss.Mode.PRISM);
     Assert.assertEquals(plan.learner().classWeight(), PairLoss.ClassWeight.INVERSE_LAMBDA);
     JsonObject header = gson.toJsonTree(plan).getAsJsonObject();
     JsonObject record = header.getAsJsonObject("shape");

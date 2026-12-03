@@ -38,6 +38,8 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
   private static final String ROOT_PROPERTY = "prism.publishedModels";
   // CPU の行列積の丸め方によって FP32 の最下位付近に出る差を許す。
   private static final float CPU_FP32_SCORE_TOLERANCE = 5e-7f;
+  // CPU の BF16 の eager の、FP32 の参照に対する相対 RMS の上限。AVX-512 BF16 の有無を変えて測った値は 0.0037〜0.0051。
+  private static final double CPU_BF16_RELATIVE_RMS = 0.01;
 
   @DataProvider
   public static Object[] fourPlayerModels() {
@@ -69,7 +71,10 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
     return snapshot;
   }
 
-  /** 保存したモデルの CPU の eager のスコアを配布モデルの参照と照らす。FP32 は絶対誤差、BF16 はビットで照らす。 */
+  /**
+   * 保存したモデルの CPU の eager のスコアを配布モデルの FP32 の参照と照らす。FP32 は手ごとの絶対誤差で照らす。BF16 は積和の丸めが CPU の
+   * 命令で変わるので、全ての手の相対 RMS で照らす。
+   */
   public void assertEagerScores() throws IOException {
     assertScores(snapshot(), "cpu", Optional.empty(), Kernels.EAGER.name(), Precision.values());
   }
@@ -126,17 +131,20 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
         scores.getProperty(variant + ".inputs"),
         variant.name());
     for (Precision precision : precisions) {
-      String key = directory + "." + path + "." + precision;
+      boolean rounded = expectedBackend.isEmpty() && precision == Precision.BFLOAT16;
+      String key = directory + "." + path + "." + (rounded ? Precision.FLOAT32 : precision);
       String reference = scores.getProperty(key);
       Assert.assertNotNull(reference, key);
       var options = new PolicyOptions(device, precision, 1, kernels);
       try (var policy = ModelFamily.of(Series.PRISM).open(snapshot, variant, options)) {
         Assert.assertEquals(((PrismPolicy) policy).backend(), expectedBackend, key);
-        float tolerance =
-            expectedBackend.isEmpty() && precision == Precision.FLOAT32
-                ? CPU_FP32_SCORE_TOLERANCE
-                : 0.0f;
-        assertScoreRows(policy, rows, reference.split(";"), key, tolerance);
+        if (rounded) {
+          assertRelativeRms(
+              policy, rows, reference.split(";"), key + " in " + precision, CPU_BF16_RELATIVE_RMS);
+        } else {
+          float tolerance = expectedBackend.isEmpty() ? CPU_FP32_SCORE_TOLERANCE : 0.0f;
+          assertScoreRows(policy, rows, reference.split(";"), key, tolerance);
+        }
       }
     }
   }
@@ -203,11 +211,38 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
     }
   }
 
+  /** 全ての局面の全ての合法手のスコアの、参照に対する相対 RMS（√(Σ(a − e)² / Σe²)）が上限以下であることを確かめる。 */
+  private static void assertRelativeRms(
+      Policy policy, ObservationBatch rows, String[] references, String key, double limit) {
+    Assert.assertEquals(rows.size(), references.length, key);
+    var observation = new Observation(rows.variant());
+    double error = 0;
+    double norm = 0;
+    for (int row = 0; row < rows.size(); row++) {
+      float[] actual = policy.evaluate(observation.bind(rows, row)).values();
+      int[] expected = bits(references[row]);
+      Assert.assertEquals(actual.length, expected.length, key + " row " + row);
+      for (int action = 0; action < actual.length; action++) {
+        double reference = Float.intBitsToFloat(expected[action]);
+        error += (actual[action] - reference) * (actual[action] - reference);
+        norm += reference * reference;
+      }
+    }
+    double relative = Math.sqrt(error / norm);
+    Assert.assertTrue(relative <= limit, key + " relative RMS " + relative);
+  }
+
+  /** 1 局面の参照の 16 進の並びを、スコアのビットの並びにする。 */
+  private static int[] bits(String reference) {
+    return Arrays.stream(reference.trim().split("\\s+"))
+        .mapToInt(HexFormat::fromHexDigits)
+        .toArray();
+  }
+
   /** 1 局面の全ての合法手のスコアを、参照の 16 進の並びと照らす。 */
   private static void assertRowScores(
       float[] actual, String reference, String label, float tolerance) {
-    int[] expected =
-        Arrays.stream(reference.trim().split("\\s+")).mapToInt(HexFormat::fromHexDigits).toArray();
+    int[] expected = bits(reference);
     Assert.assertEquals(actual.length, expected.length, label);
     for (int action = 0; action < actual.length; action++) {
       String location = label + " action " + action;

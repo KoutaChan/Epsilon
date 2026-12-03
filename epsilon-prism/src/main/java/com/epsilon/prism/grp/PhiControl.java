@@ -54,7 +54,7 @@ public final class PhiControl {
   private static void open(PhiEntry entry, LateSettings late, PhiSetup setup) throws IOException {
     HandEndPhi.open(entry, setup.utility());
     if (entry.hasOutcomes()) {
-      PhiValue value = PhiValue.of(entry, ModeLine.late(late.cutoff(), 1, "check"));
+      PhiValue value = PhiValue.of(entry, new ModeLine(late.mode(), late.cutoff(), 1, "check"));
       HandEndPhi.openSingleSlot(value, setup.utility());
     }
   }
@@ -164,7 +164,7 @@ public final class PhiControl {
     if (!setup.selfPlay()) PhiHistory.initializeModes(files, late);
     int iteration = from == null ? PhiHistory.firstOpenIteration(files) : from;
     Double lineCutoff =
-        mode == PhiMode.LATE ? Objects.requireNonNullElse(cutoff, late.cutoff()) : cutoff;
+        mode.enumerates() ? Objects.requireNonNullElse(cutoff, late.cutoff()) : cutoff;
     var line = new ModeLine(mode, lineCutoff, iteration, ModeLine.SWITCH + " " + reason);
     Optional<ModeLine> effective = ModeLine.effectiveAt(PhiHistory.readModes(files), iteration);
     PhiMode was = effective.map(ModeLine::mode).orElse(PhiMode.GRP);
@@ -176,7 +176,7 @@ public final class PhiControl {
           iteration);
       return Optional.empty();
     }
-    if (mode == PhiMode.LATE) {
+    if (mode.enumerates()) {
       PhiEntry entry =
           setup.selfPlay()
               ? PhiHistory.effectiveAt(entries, iteration).orElseThrow()

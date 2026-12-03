@@ -2,6 +2,7 @@ package com.epsilon.prism.grp;
 
 import com.epsilon.agent.run.StepReport;
 import com.epsilon.grp.GrpCheckpoint;
+import com.epsilon.grp.WinnerRiichi;
 import com.epsilon.grp.train.PhiStamp;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.run.PhiReport;
@@ -177,6 +178,36 @@ public class PhiValueTest {
     Assert.assertEquals(late.stamp(), new PhiStamp("LATE", 1e-5));
     // q の無い項目に LATE を求めた値でも、印は GRP のモードになる
     Assert.assertEquals(PhiValue.of(PLAIN, ModeLine.late(1e-5, 4, "x")).stamp(), grp.stamp());
+  }
+
+  /**
+   * LATE_MERGED は LATE と別のモード。値・印・モードの行はどれもモードの名前で見分け、q の無い項目では GRP のモードになる。モードの行は
+   * jsonl に書いて読み戻せる。
+   */
+  @Test
+  public void theMergedModeIsAModeOfItsOwn() {
+    Assert.assertTrue(PhiMode.LATE.enumerates() && PhiMode.LATE_MERGED.enumerates());
+    Assert.assertFalse(PhiMode.GRP.enumerates());
+    Assert.assertEquals(PhiMode.LATE.winnerRiichi(), WinnerRiichi.SPLIT);
+    Assert.assertEquals(PhiMode.LATE_MERGED.winnerRiichi(), WinnerRiichi.MERGED);
+    Assert.assertNull(PhiMode.GRP.winnerRiichi());
+    ModeLine line = new ModeLine(PhiMode.LATE_MERGED, 1e-5, 4, "switch: merged");
+    Assert.assertEquals(
+        PhiHistory.LINES.fromJson(PhiHistory.LINES.toJson(line), ModeLine.class), line);
+    PhiValue merged = PhiValue.of(WITH_Q, line);
+    Assert.assertEquals(merged.requested(), PhiMode.LATE_MERGED);
+    Assert.assertEquals(merged.mode(), PhiMode.LATE_MERGED);
+    Assert.assertEquals((double) merged.cutoff(), 1e-5);
+    Assert.assertEquals(merged.stamp(), new PhiStamp("LATE_MERGED", 1e-5));
+    PhiValue late = PhiValue.of(WITH_Q, ModeLine.late(1e-5, 4, "x"));
+    Assert.assertFalse(merged.sameValue(late));
+    Assert.assertFalse(late.sameValue(merged));
+    Assert.assertEquals(PhiValue.of(PLAIN, line).mode(), PhiMode.GRP);
+    Assert.assertThrows(
+        IllegalArgumentException.class,
+        () -> new PhiValue(WITH_Q, PhiMode.LATE, PhiMode.LATE_MERGED, 1e-5));
+    Assert.assertThrows(
+        IllegalArgumentException.class, () -> new ModeLine(PhiMode.LATE_MERGED, null, 4, "x"));
   }
 
   @Test

@@ -87,10 +87,10 @@ public class ModeHistoryTest {
     Assert.assertFalse(Files.exists(new GrpFiles(other).modeHistory()));
     // 固定の GRP の run でも同じ
     GrpFiles fixed = new GrpFiles(run.resolve("fixed"));
-    PhiHistory.initializeModes(fixed, new LateSettings(0, 1e-5, 16_384));
+    PhiHistory.initializeModes(fixed, new LateSettings(0, PhiMode.LATE, 1e-5, 16_384));
     Assert.assertFalse(Files.exists(fixed.directory()));
-    PhiHistory.initializeModes(fixed, new LateSettings(3, 1e-4, 16_384));
-    PhiHistory.initializeModes(fixed, new LateSettings(3, 1e-4, 16_384));
+    PhiHistory.initializeModes(fixed, new LateSettings(3, PhiMode.LATE, 1e-4, 16_384));
+    PhiHistory.initializeModes(fixed, new LateSettings(3, PhiMode.LATE, 1e-4, 16_384));
     Assert.assertEquals(
         PhiHistory.readModes(fixed), List.of(ModeLine.late(1e-4, 3, "phi.late.from = 3")));
   }

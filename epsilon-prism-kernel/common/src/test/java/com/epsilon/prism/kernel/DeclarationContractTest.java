@@ -223,6 +223,10 @@ public class DeclarationContractTest {
         return Backend.values()[0];
       }
 
+      public String architecture(int device) {
+        throw new AssertionError("Discovery asked for the device architecture");
+      }
+
       public Capabilities capabilities(Request ignored) {
         return new Capabilities(ops, "fixture");
       }

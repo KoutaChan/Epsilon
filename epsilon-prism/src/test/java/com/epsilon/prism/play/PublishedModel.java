@@ -14,6 +14,7 @@ import com.epsilon.agent.runtime.Precision;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.backend.KernelDevices;
 import com.epsilon.prism.kernel.KernelProvider.Backend;
+import com.epsilon.prism.kernel.KernelProviders;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.policy.PolicyRequest;
@@ -70,31 +71,55 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
 
   /** 保存したモデルの CPU の eager のスコアを配布モデルの参照と照らす。FP32 は絶対誤差、BF16 はビットで照らす。 */
   public void assertEagerScores() throws IOException {
-    assertScores(snapshot(), "cpu", Optional.empty(), Precision.values());
+    assertScores(snapshot(), "cpu", Optional.empty(), Kernels.EAGER.name(), Precision.values());
   }
 
   /**
-   * この機械の GPU のランタイムのプロバイダーで通常の方策を開き、専用カーネルの参照スコアのビットと照らす。1 局面ずつの評価、固定の局面を
-   * 全て 1 つのバッチにした提出、その並べ替えの 3 通りで照らす。配布モデルが無ければ失敗にする。
+   * この機械の GPU のランタイムのプロバイダーで通常の方策を開き、GPU 0 のアーキテクチャの専用カーネルの参照スコアのビットと照らす。
+   * 1 局面ずつの評価、固定の局面を全て 1 つのバッチにした提出、その並べ替えの 3 通りで照らす。専用カーネルの積和はデバイスの行列演算の
+   * 命令で行い、ビットがアーキテクチャで変わるので、そのアーキテクチャの参照が無ければ飛ばす。配布モデルが無ければ失敗にする。
    */
   public void assertNativeScores() throws IOException {
     Path snapshot = requiredSnapshot();
-    Optional<Backend> backend = Optional.of(KernelDevices.backend());
-    assertScores(snapshot, "gpu0", backend, Precision.BFLOAT16);
-    assertBatchedScores(snapshot, backend);
+    Backend backend = KernelDevices.backend();
+    String path = backend + "." + architecture(backend);
+    String key = directory + "." + path + "." + Precision.BFLOAT16;
+    if (PublishedScoreReference.load(backend.name()).getProperty(key) == null)
+      throw new SkipException(
+          "No published scores are recorded for "
+              + path
+              + ": "
+              + PublishedScoreReference.resource(backend.name())
+              + " has no "
+              + key);
+    assertScores(snapshot, "gpu0", Optional.of(backend), path, Precision.BFLOAT16);
+    assertBatchedScores(snapshot, backend, key);
+  }
+
+  /** この機械のバックエンドのプロバイダーに聞いた、GPU 0 のアーキテクチャの名前。 */
+  private static String architecture(Backend backend) {
+    return KernelProviders.discover().stream()
+        .filter(provider -> provider.backend() == backend)
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("No PRISM " + backend + " kernel provider"))
+        .architecture(0);
   }
 
   /**
    * @param expectedBackend 選ばれるはずの専用カーネルのバックエンド（eager なら空）
+   * @param path 参照のキーの、モデルの名前と精度の間の部分（eager は {@code EAGER}、専用カーネルはバックエンドとアーキテクチャ）
    */
   private void assertScores(
-      Path snapshot, String device, Optional<Backend> expectedBackend, Precision... precisions)
+      Path snapshot,
+      String device,
+      Optional<Backend> expectedBackend,
+      String path,
+      Precision... precisions)
       throws IOException {
     PrismShape saved = PrismNetwork.readShape(Snapshot.model(snapshot));
     Assert.assertEquals(saved, shape, directory);
     Kernels kernels = expectedBackend.isEmpty() ? Kernels.EAGER : Kernels.NATIVE;
-    String path = KernelDevices.label(expectedBackend);
-    var scores = PublishedScoreReference.load(path);
+    var scores = PublishedScoreReference.load(KernelDevices.label(expectedBackend));
     ObservationBatch rows = PublishedPositions.sample(variant);
     Assert.assertEquals(
         PublishedPositions.fingerprint(rows),
@@ -116,11 +141,13 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
     }
   }
 
-  /** 固定の局面を全て 1 つのバッチにし、そのままの順と並べ替えた順で提出して、局面ごとのスコアのビットを参照と照らす。 */
-  private void assertBatchedScores(Path snapshot, Optional<Backend> backend) throws IOException {
-    String path = KernelDevices.label(backend);
-    String key = directory + "." + path + "." + Precision.BFLOAT16;
-    String[] references = PublishedScoreReference.load(path).getProperty(key).split(";");
+  /**
+   * 固定の局面を全て 1 つのバッチにし、そのままの順と並べ替えた順で提出して、局面ごとのスコアのビットを参照と照らす。
+   *
+   * @param key 参照のキー
+   */
+  private void assertBatchedScores(Path snapshot, Backend backend, String key) throws IOException {
+    String[] references = PublishedScoreReference.load(backend.name()).getProperty(key).split(";");
     ObservationBatch rows = PublishedPositions.sample(variant);
     int[] order = new int[rows.size()];
     for (int i = 0; i < order.length; i++) order[i] = i;
@@ -144,7 +171,7 @@ public record PublishedModel(String directory, Variant variant, PrismShape shape
                 rows.size(),
                 Precision.BFLOAT16,
                 Kernels.NATIVE)) {
-      Assert.assertEquals(policy.backend(), backend, key);
+      Assert.assertEquals(policy.backend(), Optional.of(backend), key);
       var reader = new Observation(variant);
       for (int[] batch : List.of(order, shuffled)) {
         var requests = new ArrayList<PolicyRequest>();

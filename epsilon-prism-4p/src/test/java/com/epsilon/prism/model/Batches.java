@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.IntPredicate;
 
 /**
  * テスト用のバッチとネットワークのヘルパー。フィールドは {@link TokenLayout} の語彙の中の乱数で作り、4 種の判断の行は手と遷移の形まで
@@ -287,8 +288,7 @@ final class Batches {
         seed);
   }
 
-  static AuxiliaryLabels auxiliary(
-      int rows, int actionCount, java.util.function.IntPredicate hasTarget, long seed) {
+  static AuxiliaryLabels auxiliary(int rows, int actionCount, IntPredicate hasTarget, long seed) {
     Random random = new Random(seed);
     List<Integer> candidates = new ArrayList<>();
     for (int a = 0; a < actionCount; a++) {

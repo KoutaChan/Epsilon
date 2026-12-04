@@ -8,8 +8,8 @@ import com.epsilon.prism.grp.ActivePhi;
 import com.epsilon.prism.grp.GrpFiles;
 import com.epsilon.prism.grp.PhiResolver;
 import com.epsilon.prism.grp.PhiSettings;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.grp.PhiValue;
+import com.epsilon.prism.learn.Fit;
 import com.epsilon.prism.settings.PrismSettings;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -25,7 +25,7 @@ public final class TrainingResources implements AutoCloseable {
   private final NetworkRuntime runtime;
 
   /**
-   * 学習器にストリームを貸すリソース（{@link com.epsilon.prism.learn.Fit#prepare}）。PyTorch のキャッシュはストリームごとにあるので、
+   * 学習器にストリームを貸すリソース（{@link Fit#prepare}）。PyTorch のキャッシュはストリームごとにあるので、
    * JVM が動いている間は同じストリームで学習し、前の反復の作業領域のキャッシュを使い回す。反復ごとに作り直すと、使われないキャッシュが
    * 反復ごとに 1 回分ずつ GPU に残る。GPU のストリームは、開くときに評価と収集より先に取る。ストリームは最後に返されたものから貸し直される
    * ので、最初の学習のときに取ると、収集が返したばかりのスロットのストリームをキャッシュごと持っていってしまう。そうなると、次の評価と
@@ -66,10 +66,7 @@ public final class TrainingResources implements AutoCloseable {
         }
       }
       table = new TableLoop(settings.table());
-      resolver =
-          PhiResolver.open(
-              new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()),
-              new GrpFiles(root));
+      resolver = PhiResolver.open(settings.phiSetup(), new GrpFiles(root));
       return new TrainingResources(runtime, learning, table, resolver);
     } catch (IOException | RuntimeException | Error failure) {
       try (runtime;

@@ -14,7 +14,6 @@ import com.epsilon.prism.kernel.TokenCounts;
 import com.epsilon.prism.kernel.TokenGroup;
 import com.epsilon.prism.kernel.WeightField;
 import com.epsilon.prism.model.EagerStages;
-import com.epsilon.prism.model.ModelShapes;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
@@ -39,9 +38,7 @@ public class WeightLayoutTest {
       {PrismShape.standard(2)},
       {PrismShape.standard(3)},
       {ShapeArm.V3.shape()},
-      {ModelShapes.bidirectional(256)},
-      {ShapeArm.V4_S.shape()},
-      {ShapeArm.V4_M.shape()}
+      {ShapeArm.V4.shape()}
     };
   }
 
@@ -231,6 +228,6 @@ public class WeightLayoutTest {
 
   @DataProvider
   public Object[][] typedArms() {
-    return new Object[][] {{ShapeArm.V3}, {ShapeArm.V3_ONE_STAGE}, {ShapeArm.V3_CONTEXT_512}};
+    return new Object[][] {{ShapeArm.V3}};
   }
 }

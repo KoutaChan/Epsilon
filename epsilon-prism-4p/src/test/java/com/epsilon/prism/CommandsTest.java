@@ -16,13 +16,9 @@ import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Range;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.prism.app.DuelSigma;
 import com.epsilon.prism.app.Evaluate;
 import com.epsilon.prism.app.FitCohorts;
 import com.epsilon.prism.app.GrpCalibration;
-import com.epsilon.prism.app.GrpSigma;
-import com.epsilon.prism.app.GrpTrust;
-import com.epsilon.prism.app.HoldoutLoss;
 import com.epsilon.prism.app.JobsCreate;
 import com.epsilon.prism.app.JobsList;
 import com.epsilon.prism.app.JobsRetry;
@@ -33,7 +29,6 @@ import com.epsilon.prism.app.PrismApp;
 import com.epsilon.prism.app.Records;
 import com.epsilon.prism.app.RefitGrp;
 import com.epsilon.prism.app.Report;
-import com.epsilon.prism.app.SplitDuel;
 import com.epsilon.prism.app.SwitchGrp;
 import com.epsilon.prism.app.Train;
 import com.epsilon.prism.eval.EvaluationTable;
@@ -73,17 +68,12 @@ public class CommandsTest {
           "report",
           "evaluate",
           "yardstick",
-          "duel-sigma",
-          "holdout-loss",
-          "split-duel",
           "grp-calibration",
           "fit-cohorts",
-          "fit-plateau",
+          "consolidate",
           "records",
           "grp-refit",
           "grp-switch",
-          "grp-trust",
-          "grp-sigma",
           "play-tenhou",
           "play-riichi");
 
@@ -124,8 +114,6 @@ public class CommandsTest {
             "snapshots = \"/r\"\nversions = \"2..4\"\ntable = \"x1n3\"\nout = \"/o\""),
         new Evaluate(null, R, "2..4", "x1n3", O, null));
     Assert.assertEquals(
-        section(DuelSigma.class, "duel-sigma", "run = \"/r\""), new DuelSigma(R, null, 16, 25000));
-    Assert.assertEquals(
         section(FitCohorts.class, "fit-cohorts", "run = \"/r\"\ncohorts = \"3..5\"\nout = \"/o\""),
         new FitCohorts(R, "3..5", O, FitCohorts.Mode.RAW, null, null, null, null, null, 0));
     Assert.assertEquals(
@@ -137,21 +125,8 @@ public class CommandsTest {
         section(SwitchGrp.class, "grp-switch", "run = \"/r\"\nto = \"g002-a1\""),
         new SwitchGrp(R, "g002-a1", null, null, "grp-switch"));
     Assert.assertEquals(
-        section(GrpTrust.class, "grp-trust", "run = \"/r\""), new GrpTrust(R, null, 2000));
-    Assert.assertEquals(
-        section(GrpSigma.class, "grp-sigma", "run = \"/r\""), new GrpSigma(R, null));
-    Assert.assertEquals(
         section(GrpCalibration.class, "grp-calibration", "run = '/r'\ncohort = 1"),
         new GrpCalibration(R, 1));
-    Assert.assertEquals(
-        section(
-            HoldoutLoss.class,
-            "holdout-loss",
-            "run = '/r'\nversions = ['/r']\ncohort = 1\nout = '/o'"),
-        new HoldoutLoss(R, 1, List.of(R), O));
-    Assert.assertEquals(
-        section(SplitDuel.class, "split-duel", "a = '/r'\nb = '/r'\nmu = '/r'\ngames = 2\nq = 0.5"),
-        new SplitDuel(R, R, R, 0, 2, 0.5, null, null, null));
     Assert.assertEquals(
         section(PlayTenhou.class, "play-tenhou", "model = \"prism:/m\"\nroom = \"1234\""),
         new PlayTenhou(

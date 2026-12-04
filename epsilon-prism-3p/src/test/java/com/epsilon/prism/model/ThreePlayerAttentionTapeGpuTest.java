@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
@@ -75,6 +76,9 @@ public class ThreePlayerAttentionTapeGpuTest {
   /** アームごとに変える、ネットワークと行の種の数。 */
   private static final int SEEDS = 4;
 
+  /** 1 つのパラメーターの勾配の、HIP の経路と djl の経路の相対の差に許す上限（勾配の経路が抜けると 1 の桁になる）。 */
+  private static final double PARAMETER_LIMIT = 0.5;
+
   /** 三人打ちの席の区分のコードの上限（クエリとキーの両方に持ち主の席がある: 1〜3、キーだけ: 4〜6、クエリだけ: 7〜9）。 */
   private static final int SEAT_CODES = 3 * THREE_PLAYER.seats();
 
@@ -90,9 +94,14 @@ public class ThreePlayerAttentionTapeGpuTest {
 
   /** 種 {@code seed} のバッチ（ふつうの行の後に、公開のイベントが多い行を足す）。 */
   private HostBatch batch(int seed) {
+    return batch(seed, PrismShape.standard());
+  }
+
+  /** 種 {@code seed} のバッチを、形が読む入力形式で符号化する。 */
+  private HostBatch batch(int seed, PrismShape shape) {
     List<long[]> rows = new ArrayList<>(ThreePlayerRows.mixedRows(ROWS, 900 + 13L * seed));
     rows.addAll(longRows);
-    return ThreePlayerRows.encode(rows);
+    return ThreePlayerRows.encode(rows, shape);
   }
 
   public void relationCodesMatchEager() throws IOException {
@@ -202,12 +211,14 @@ public class ThreePlayerAttentionTapeGpuTest {
   @DataProvider
   public Object[][] arms() {
     return new Object[][] {
-      {ShapeArm.V2},
-      {ShapeArm.V3},
-      {ShapeArm.V3_ONE_STAGE},
-      {ShapeArm.V3_CONTEXT_512},
-      {ShapeArm.V4_S},
+      {ShapeArm.V2}, {ShapeArm.V3},
     };
+  }
+
+  /** 盤を持つ V4 を、ほかの形と同じ線で比べる。 */
+  @Test
+  public void boardTapeMatchesTheDjlOperatorAndTheReference() {
+    tapeMatchesTheDjlOperatorAndTheReference(ShapeArm.V4);
   }
 
   @Test(dataProvider = "arms")
@@ -218,9 +229,10 @@ public class ThreePlayerAttentionTapeGpuTest {
     double[] djlRounding = new double[SEEDS];
     double[] hipRounding = new double[SEEDS];
     List<String> silent = new ArrayList<>();
+    List<String> distant = new ArrayList<>();
     Device gpu = Device.gpu(0);
     for (int seed = 0; seed < SEEDS; seed++) {
-      HostBatch batch = batch(seed);
+      HostBatch batch = batch(seed, shape);
       try (NDManager manager = NDManager.newBaseManager(gpu, "PyTorch");
           PtStream stream = ((PtEngine) manager.getEngine()).newStream(gpu);
           PtStreamScope ignored = stream.openScope()) {
@@ -235,6 +247,19 @@ public class ThreePlayerAttentionTapeGpuTest {
         double djlMillis = run(network, manager, batch, null, Precision.BFLOAT16).millis();
         put(djl, seed, eager, hip);
         put(host, seed, reference, hip);
+        for (Map.Entry<String, float[]> entry : eager.gradients().entrySet()) {
+          double error =
+              ThreePlayerSteps.relative(entry.getValue(), hip.gradients().get(entry.getKey()));
+          log.info(
+              "PRISM-3P-TAPE-PARAM {} seed={} {} rel={}",
+              arm,
+              seed,
+              entry.getKey(),
+              String.format("%.3g", error));
+          if (error >= PARAMETER_LIMIT) {
+            distant.add("seed " + seed + " " + entry.getKey() + "=" + error);
+          }
+        }
         djlRounding[seed] = ThreePlayerSteps.relative(truth.scores(), eager.scores());
         hipRounding[seed] = ThreePlayerSteps.relative(truth.scores(), hip.scores());
         for (ThreePlayerSteps.Outcome outcome : List.of(eager, reference, hip)) {
@@ -289,6 +314,8 @@ public class ThreePlayerAttentionTapeGpuTest {
         String.format("%.4f", mean(djlRounding)),
         String.format("%.4f", mean(hipRounding)));
     Assert.assertEquals(silent, List.of(), arm + " gradients that are exactly zero");
+    Assert.assertEquals(
+        distant, List.of(), arm + " parameters whose HIP gradient is far from djl's");
     for (double[][] against : List.of(djl, host)) {
       String name = against == djl ? " vs djl" : " vs reference";
       Assert.assertTrue(

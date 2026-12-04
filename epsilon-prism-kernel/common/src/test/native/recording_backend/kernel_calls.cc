@@ -1,3 +1,4 @@
+#include "board_mixing.h"
 #include "candidate_classification.h"
 #include "inference_stages.h"
 
@@ -5,6 +6,26 @@ namespace prism {
 namespace {
 void launch(gpu::Stream stream) { test::append(test::Command::kLaunch, stream); }
 }
+
+namespace board {
+size_t scratchElements(const Shape&, int) { return 1; }
+void mix(const Shape&, BoardWeights, bool, Neighbors, const uint8_t*, int, int, int, int, int, float, uint16_t*,
+         uint16_t*, Stream stream) {
+  launch(stream);
+}
+void mixNormalized(const Shape&, BoardWeights, Neighbors, int, int, int, float, uint16_t*, const float*, uint16_t*,
+                   uint16_t*, Stream stream) {
+  launch(stream);
+}
+void normalizedProjection(const uint16_t*, const float*, float, const uint16_t*, const float*, int, int, int, uint16_t*,
+                          uint16_t*, Stream stream) {
+  launch(stream);
+}
+void candidateMemory(const uint16_t*, const float*, float, const uint16_t*, const float*, int, int, int, int, uint16_t*,
+                     uint16_t*, uint16_t*, Stream stream) {
+  launch(stream);
+}
+}  // namespace board
 
 size_t embedSharedBytes(int, const EmbeddingSpec (&)[kEmbeddingSlots]) { return 0; }
 void launchEmbed(int, const EmbedArgs&, int, size_t, gpu::Stream stream) { launch(stream); }

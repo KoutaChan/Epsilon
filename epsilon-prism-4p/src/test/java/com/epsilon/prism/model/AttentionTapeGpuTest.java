@@ -17,6 +17,7 @@ import com.epsilon.prism.backend.HipFixtures;
 import com.epsilon.prism.backend.HipParity;
 import com.epsilon.prism.hip.HipAttention;
 import com.epsilon.prism.hip.HipLibrary;
+import com.epsilon.prism.input.HostBatch;
 import com.epsilon.prism.kernel.TrainingKernels;
 import com.epsilon.prism.model.Batches.Batch;
 import java.util.ArrayList;
@@ -36,8 +37,9 @@ import org.testng.annotations.Test;
 
 /**
  * 自前の HIP の Attention（{@link AttentionTape}）で学習するときの損失・s・全てのパラメーターの勾配が、djl-rocm の演算を使う経路と
- * 同じことを確かめる（rocm のグループ。GPU 1 枚）。標準の形の深さ 2 と 3、型ごとの FFN のアーム（{@link ShapeArm} の v3 のアーム）で、
- * 乱したネットワークを比べる。バッチにはイベントの数（S）の違う行を混ぜる。どの経路でも、勾配がちょうど 0 のパラメーターはない。
+ * 同じことを確かめる（GPU 1 枚。HIP の演算を使う比べは rocm のグループ、参照の実装だけを差し込む FP32 の比べは gpu のグループ）。
+ * 標準の形の深さ 2 と 3、型ごとの FFN のアーム（{@link ShapeArm} の v3 のアーム）で、乱したネットワークを比べる。バッチにはイベントの数（S）の
+ * 違う行を混ぜる。どの経路でも、勾配がちょうど 0 のパラメーターはない。
  *
  * <ul>
  *   <li>BF16: HIP の経路（関係のコード、Attention、正規化、勾配の VJP の注入）。違うのは Attention と正規化の FP32 の
@@ -71,6 +73,12 @@ public class AttentionTapeGpuTest {
   private static final Pattern ATTENTION =
       Pattern.compile("encoder\\d+_(qkv|qkvBias|relation|output|outputBias)$");
 
+  /** 盤を持つ V4 で比べる対局の行の数。 */
+  private static final int BOARD_ROWS = 48;
+
+  /** 盤を持つ V4 で、1 つのパラメーターの勾配の相対の差に許す上限。 */
+  private static final double BOARD_PARAMETER_LIMIT = 0.5;
+
   /** 判定する差の種類（s、全ての勾配、Attention に接する勾配）。 */
   private enum Metric {
     SCORES,
@@ -78,42 +86,27 @@ public class AttentionTapeGpuTest {
     ATTENTION
   }
 
-  @DataProvider
-  public Object[][] v4KernelArms() {
-    return new Object[][] {
-      {"V4_S", new PrismShape.V4()},
-      {"V4_M", new PrismShape.V4(384)},
-      {"V4_S_BIDIRECTIONAL", com.epsilon.prism.model.ModelShapes.bidirectional(256)},
-      {"V4_M_BIDIRECTIONAL", com.epsilon.prism.model.ModelShapes.bidirectional(384)}
-    };
-  }
-
-  @Test(groups = "rocm", dataProvider = "v4KernelArms")
-  public void v4KernelGradients(String arm, PrismShape.V4 shape) throws java.io.IOException {
-    Device gpu = Device.gpu(0);
-    try (NDManager manager = NDManager.newBaseManager(gpu, "PyTorch");
-        PtStream stream = ((PtEngine) manager.getEngine()).newStream(gpu);
-        PtStreamScope ignored = stream.openScope()) {
-      HipAttention attention = HipAttention.on(HipLibrary.load(), stream);
-      compareV4KernelGradients(
-          arm + "/random/BF16", network(manager, shape, 0), manager, attention);
-      String checkpoints = System.getProperty("prism.v4.checkpoints");
-      if (checkpoints != null) {
-        PrismNetwork trained = PrismNetwork.load(java.nio.file.Path.of(checkpoints, arm), manager);
-        Assert.assertEquals(trained.shape(), shape);
-        trained
-            .getParameters()
-            .forEach(pair -> pair.getValue().getArray().setRequiresGradient(true));
-        compareV4KernelGradients(arm + "/trained", trained, manager, attention);
-      }
+  /**
+   * 盤を持つ V4 で、Attention の記録の経路を djl-rocm の経路（全て自動微分の中）と、同じ重み・同じ行で比べる。行は対局から取る。
+   *
+   * <ul>
+   *   <li>FP32・つなぎ込み: 幹の Attention と正規化を参照の実装に替える。損失 ≤ 1e-5、s ≤ 1e-5、勾配の全体 ≤ 1e-4。
+   *   <li>FP32・候補層の演算: 候補層の注意だけを自前の HIP の演算にする。損失 ≤ 1e-3、s ≤ 1e-3、勾配の全体 ≤ 1e-2。
+   *   <li>BF16・HIP: 幹の Attention・正規化・関係のコード、候補層の注意と牌の和を自前の演算にする（GPU の学習と同じ）。損失 ≤ 1e-3、
+   *       s ≤ 2e-2、勾配の全体 ≤ 2e-2、候補層の追加の表の勾配はテンソルごとに ≤ 5e-2。
+   * </ul>
+   *
+   * どの比べでも、全てのパラメーターについて勾配の相対の差をログに出し、どのパラメーターも {@value #BOARD_PARAMETER_LIMIT} 未満で
+   * あることを見る（勾配の経路が抜けたパラメーターは 1 の桁になる）。どの経路でも、勾配がちょうど 0 のパラメーターはない。
+   */
+  @Test(groups = "rocm")
+  public void boardTapeMatchesTheDjlOperator() {
+    if (Engine.getInstance().getGpuCount() == 0) {
+      throw new SkipException("no GPU");
     }
-  }
-
-  private static void compareV4KernelGradients(
-      String label, PrismNetwork network, NDManager manager, HipAttention attention) {
-    Precision precision = Precision.BFLOAT16;
-    var host = HipFixtures.encode(HipFixtures.mixedRows(48, 800), network.shape());
-    var actions = HipParity.Actions.of(host);
+    PrismShape shape = new PrismShape.V4();
+    HostBatch host = HipFixtures.encode(HipFixtures.mixedRows(BOARD_ROWS, 800), shape);
+    HipParity.Actions actions = HipParity.Actions.of(host);
     Random random = new Random(11);
     List<ValueLabel> labels = new ArrayList<>();
     for (int count : actions.rowCount()) {
@@ -125,61 +118,127 @@ public class AttentionTapeGpuTest {
     }
     AuxiliaryLabels auxiliary =
         Batches.auxiliary(
-            labels.size(),
+            0,
             actions.roles().length,
             a -> TargetSchema.hasCandidateTargets(actions.roles()[a]),
             13);
     Function<NDManager, NetworkInputs> inputs = scope -> EagerStages.inputs(scope, host);
-    Outcome hip =
-        runWithTape(
-            network,
-            manager,
-            new AttentionTape(attention),
-            precision,
-            Context.Intermediates.CLOSE,
-            inputs,
-            labels,
-            auxiliary);
-    Outcome eager =
-        run(
-            network,
-            manager,
-            null,
-            precision,
-            Context.Intermediates.CLOSE,
-            inputs,
-            labels,
-            auxiliary);
-    double gradients = report(label, "HIP BF16 vs eager BF16", eager, hip);
-    Assert.assertEquals(hip.loss(), eager.loss(), 1e-3f * Math.abs(eager.loss()) + 1e-5f);
-    Assert.assertTrue(relative(eager.scores(), hip.scores()) < 2e-2, label + " scores");
-    Assert.assertTrue(gradients < 2e-2, label + " gradients " + gradients);
-    for (var entry : eager.gradients().entrySet()) {
-      if (entry.getKey().contains("candidateFeatures")) {
-        double error = relative(entry.getValue(), hip.gradients().get(entry.getKey()));
-        log.info("PRISM-V4-GRADIENT {} {} relative L2 {}", label, entry.getKey(), error);
-        Assert.assertTrue(error < 5e-2, label + " " + entry.getKey() + " gradient " + error);
+    Device gpu = Device.gpu(0);
+    try (NDManager manager = NDManager.newBaseManager(gpu, "PyTorch");
+        PtStream stream = ((PtEngine) manager.getEngine()).newStream(gpu);
+        PtStreamScope ignored = stream.openScope()) {
+      PrismNetwork network = network(manager, shape, 0);
+      HipAttention attention = HipAttention.on(HipLibrary.load(), stream);
+      Context.Intermediates close = Context.Intermediates.CLOSE;
+      Precision fp32 = Precision.FLOAT32;
+      Precision bf16 = Precision.BFLOAT16;
+      Outcome truth = run(network, manager, null, fp32, close, inputs, labels, auxiliary);
+      Outcome wired =
+          run(network, manager, new ReferenceAttention(), fp32, close, inputs, labels, auxiliary);
+      Outcome candidate =
+          runWithTape(
+              network,
+              manager,
+              AttentionTape.candidateOnly(attention),
+              fp32,
+              close,
+              inputs,
+              labels,
+              auxiliary);
+      Outcome eager = run(network, manager, null, bf16, close, inputs, labels, auxiliary);
+      Outcome hip = run(network, manager, attention, bf16, close, inputs, labels, auxiliary);
+      // 2 回目に走らせて、ウォームアップ後の時間を取る
+      double eagerMillis =
+          run(network, manager, null, bf16, close, inputs, labels, auxiliary).millis();
+      double hipMillis =
+          run(network, manager, attention, bf16, close, inputs, labels, auxiliary).millis();
+      log.info(
+          "PRISM-TAPE board rows={} ms/step djl={} hip={} vram peak djl={}GB hip={}GB",
+          BOARD_ROWS,
+          String.format("%.1f", eagerMillis),
+          String.format("%.1f", hipMillis),
+          String.format("%.3f", eager.peakBytes() / 1e9),
+          String.format("%.3f", hip.peakBytes() / 1e9));
+      Assert.assertTrue(Batches.maxAbs(truth.scores()) > 1e-3f, "scores must be non-trivial");
+      for (Outcome outcome : List.of(truth, wired, candidate, eager, hip)) {
+        Assert.assertEquals(silent(outcome), List.of(), "board gradients that are exactly zero");
+      }
+      boardCheck("fp32-reference", truth, wired, 1e-5, 1e-5, 1e-4);
+      boardCheck("fp32-candidate", truth, candidate, 1e-3, 1e-3, 1e-2);
+      boardCheck("bf16-hip", eager, hip, 1e-3, 2e-2, 2e-2);
+      for (Map.Entry<String, float[]> entry : eager.gradients().entrySet()) {
+        if (entry.getKey().contains("candidateFeatures")) {
+          double error = relative(entry.getValue(), hip.gradients().get(entry.getKey()));
+          Assert.assertTrue(error < 5e-2, "board " + entry.getKey() + " gradient " + error);
+        }
       }
     }
   }
 
-  @DataProvider
-  public Object[][] sharedLayers() {
-    return java.util.stream.Stream.of(
-            PrismShape.standard(2), PrismShape.standard(3), ShapeArm.V4_S.shape())
-        .flatMap(
-            shape ->
-                java.util.Arrays.stream(Precision.values())
-                    .map(precision -> new Object[] {shape, precision}))
-        .toArray(Object[][]::new);
+  /**
+   * 盤を持つ V4 の 2 つの経路を比べる。損失・s・勾配の全体の相対の差が上限以下で、全てのパラメーターの勾配の相対の差が
+   * {@value #BOARD_PARAMETER_LIMIT} 未満であることを見る。パラメーターごとの差は全てログに出す。
+   */
+  private static void boardCheck(
+      String name, Outcome reference, Outcome other, double loss, double scores, double gradients) {
+    double total = report("board", name, reference, other);
+    double worst = 0;
+    String worstName = null;
+    for (Map.Entry<String, float[]> entry : reference.gradients().entrySet()) {
+      float[] expected = entry.getValue();
+      double error = relative(expected, other.gradients().get(entry.getKey()));
+      log.info(
+          "PRISM-TAPE-PARAM board {} {} rel={} |ref|={}",
+          name,
+          entry.getKey(),
+          String.format("%.3g", error),
+          String.format("%.3g", Math.sqrt(squared(expected))));
+      if (worstName == null || error > worst) {
+        worst = error;
+        worstName = entry.getKey();
+      }
+    }
+    double lossError = Math.abs(other.loss() - reference.loss()) / Math.abs(reference.loss());
+    double scoreError = relative(reference.scores(), other.scores());
+    log.info(
+        "PRISM-TAPE-BOARD {} loss rel={} scores rel={} gradients rel={} worst parameter {}={}"
+            + " parameters={}",
+        name,
+        String.format("%.3g", lossError),
+        String.format("%.3g", scoreError),
+        String.format("%.3g", total),
+        worstName,
+        String.format("%.3g", worst),
+        reference.gradients().size());
+    Assert.assertTrue(lossError <= loss, "board " + name + " loss rel " + lossError);
+    Assert.assertTrue(scoreError <= scores, "board " + name + " scores rel " + scoreError);
+    Assert.assertTrue(total <= gradients, "board " + name + " gradients rel " + total);
+    Assert.assertTrue(
+        worst < BOARD_PARAMETER_LIMIT,
+        "board " + name + " gradient " + worstName + " rel " + worst);
   }
 
+  @DataProvider
+  public Object[][] sharedLayers() {
+    return new Object[][] {{PrismShape.standard(2)}, {PrismShape.standard(3)}};
+  }
+
+  /** 標準の形（BF16 の HIP の経路を djl-rocm の経路と比べる）。 */
   @Test(groups = "rocm", dataProvider = "sharedLayers")
-  public void tapeMatchesTheDjlOperator(PrismShape shape, Precision precision) {
+  public void tapeMatchesTheDjlOperator(PrismShape shape) {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("no GPU");
     }
-    compare(shape, precision);
+    compare(shape, Precision.BFLOAT16);
+  }
+
+  /** 標準の形（FP32 の参照の実装の経路で、記録のつなぎ込みを比べる）。 */
+  @Test(groups = "gpu", dataProvider = "sharedLayers")
+  public void tapeMatchesTheDjlOperatorInFloat32(PrismShape shape) {
+    if (Engine.getInstance().getGpuCount() == 0) {
+      throw new SkipException("no GPU");
+    }
+    compare(shape, Precision.FLOAT32);
   }
 
   /**
@@ -258,7 +317,7 @@ public class AttentionTapeGpuTest {
   }
 
   /** 型ごとの FFN の V3 のアーム（FP32 の参照の実装の経路で、記録のつなぎ込みを比べる）。 */
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void typedTapeMatchesTheDjlOperatorInFloat32() {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("no GPU");
@@ -268,7 +327,7 @@ public class AttentionTapeGpuTest {
 
   @DataProvider
   public Object[][] typedArms() {
-    return new Object[][] {{ShapeArm.V3}, {ShapeArm.V3_ONE_STAGE}, {ShapeArm.V3_CONTEXT_512}};
+    return new Object[][] {{ShapeArm.V3}};
   }
 
   /**

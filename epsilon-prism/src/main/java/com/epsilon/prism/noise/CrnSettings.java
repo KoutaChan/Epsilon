@@ -12,12 +12,10 @@ import java.util.Objects;
  * @param actions 判断で手を引く乱数を、親と分岐でどう共有するか
  */
 public record CrnSettings(
-    @Key(doc = "分岐の牌山の作り方", value = "SHARED") WallSharing wall,
     @Key(doc = "席ごとのツモ列で打つか（false なら牌山の順にツモる）", value = "true") boolean seatStreams,
     @Key(doc = "判断で手を引く乱数を、親と分岐でどう共有するか", value = "TWO_STAGE_FLOOR") ActionSharing actions) {
 
   public CrnSettings {
-    Objects.requireNonNull(wall, "wall");
     Objects.requireNonNull(actions, "actions");
   }
 

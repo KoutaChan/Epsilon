@@ -12,6 +12,7 @@ import com.epsilon.prism.Limits;
 import com.epsilon.prism.input.InputSchema.ActionRole;
 import com.epsilon.prism.input.InputSchema.DiscardExact;
 import com.epsilon.prism.input.InputSchema.Furiten;
+import com.epsilon.prism.input.InputSchema.PassedAbort;
 import com.epsilon.prism.input.InputSchema.RiichiExact;
 import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TransitionField;
@@ -37,6 +38,10 @@ public final class Tokenizer implements InputFormat.RowWriter {
 
   private static final DiscardExact[] DISCARD_EXACTS = DiscardExact.values();
   private final WinExact[] winFields;
+
+  /** 遷移に、打牌が通ったら起きる途中流局を書く形式なら true。 */
+  private final boolean abortiveDiscards;
+
   private static final RiichiExact[] RIICHI_EXACTS = RiichiExact.values();
 
   private final int[] firstTransition = new int[Limits.MAX_LEGAL_ACTIONS];
@@ -56,52 +61,15 @@ public final class Tokenizer implements InputFormat.RowWriter {
     this.schema = schema;
     writer = new RowInputWriter(schema);
     winFields = schema.winFields().constants().toArray(WinExact[]::new);
+    abortiveDiscards = schema.has(InputFeature.ABORTIVE_DISCARDS);
     facts = new RowFacts(schema);
   }
 
   @Override
   public void write(Observation o, HostInputs batch, int row) {
-    write(o, null, batch, row);
-  }
-
-  @Override
-  public void write(Observation o, EventHistory history, HostInputs batch, int row) {
     RowInputWriter out = writer.bind(batch.input(), row);
-    var prefix = batch.input().publication(row);
-    if (prefix != null) {
-      if (prefix.records != o.events() || prefix.end != o.publicEvents()) {
-        throw new IllegalStateException("event publication does not match the observation");
-      }
-      var previous = EventHistory.Bytes.find(schema, prefix);
-      long extent = previous == null ? 0 : previous.extent();
-      facts.load(o, (int) (extent >>> Integer.SIZE));
-      facts.fromPosition = (int) extent;
-      out.writePublished(facts, previous, prefix);
-      writeRest(o, out);
-    } else if (history != null && history.acquire(schema)) {
-      try {
-        facts.load(o, history.match(o));
-        history.settle(o, facts.settledRecords);
-        out.restoreEvents(history, facts.fromPosition);
-        out.writeColumns(facts);
-        out.saveEvents(history, facts.settledPositions);
-        writeRest(o, out);
-      } finally {
-        history.release();
-      }
-    } else {
-      write(o, out);
-    }
-  }
-
-  private void write(Observation o, RowInputWriter out) {
     facts.load(o);
     out.writeColumns(facts);
-    writeRest(o, out);
-  }
-
-  /** 列の後の、席・遷移・手を書いて行を写す。 */
-  private void writeRest(Observation o, RowInputWriter out) {
     writeSeats(o, out);
     out.prepareCodes(facts);
     writeActions(o, out);
@@ -254,6 +222,9 @@ public final class Tokenizer implements InputFormat.RowWriter {
     }
     field.flag(TransitionField.MENZEN, after.isMenzen());
     field.count(TransitionField.DORA, after.dora());
+    if (abortiveDiscards) {
+      field.value(TransitionField.ABORTS, PassedAbort.of(facts.abortIfPassed(chosen, discard)));
+    }
     long ukeire = 0L;
     long waitMask = 0L;
     Stance stance = Stance.DAMA;

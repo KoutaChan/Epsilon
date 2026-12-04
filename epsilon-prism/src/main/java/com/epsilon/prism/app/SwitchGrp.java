@@ -19,14 +19,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Φ を手動で切り替えるか、前に戻す。行き先がモードの別名（late・grp）なら、Φ のモードを切り替える（{@link PhiControl#switchMode}）。
+ * Φ を手動で切り替えるか、前に戻す。行き先がモードの別名（late・late_merged・grp）なら、Φ のモードを切り替える（{@link PhiControl#switchMode}）。
  * これは Φ を自分の GRP か固定の GRP から作る run で使える。ほかの行き先は GRP の項目の id とみて、その項目に切り替えるか、前の項目に
  * 戻す（{@link PhiControl#switchTo}）。これは Φ を自分の GRP から作る run（SELF_GRP）だけで使える。
  *
  * @param run run のディレクトリ
- * @param to 切り替える先（READY の候補の試行の id、既にある項目の id、モードの別名 late・grp）
+ * @param to 切り替える先（READY の候補の試行の id、既にある項目の id、モードの別名 late・late_merged・grp）
  * @param from 効かせ始める反復（無ければ、始まった最後の反復の次）
- * @param cutoff LATE の打ち切りの値（行き先が late のときだけ使う。無ければ設定の phi.late.cutoff）
+ * @param cutoff 数え上げの打ち切りの値（行き先が late か late_merged のときだけ使う。無ければ設定の phi.late.cutoff）
  * @param reason 記録に書く理由
  */
 @Named(
@@ -37,7 +37,7 @@ public record SwitchGrp(
     @Key(
             doc =
                 "Target (id of a READY candidate trial, id of an existing entry, or a mode alias:"
-                    + " late, grp)",
+                    + " late, late_merged, grp)",
             presence = Presence.REQUIRED)
         String to,
     @Key(
@@ -47,7 +47,9 @@ public record SwitchGrp(
         @Range(min = 1)
         Integer from,
     @Key(
-            doc = "LATE cutoff (only for target late; default: phi.late.cutoff in the settings)",
+            doc =
+                "Enumeration cutoff (only for target late or late_merged; default:"
+                    + " phi.late.cutoff)",
             presence = Presence.ABSENT)
         @Range(min = 0, max = 0.01)
         Double cutoff,
@@ -60,8 +62,9 @@ public record SwitchGrp(
     PrismSettings settings = PrismApp.latest(run);
     PhiSettings phi = settings.phi();
     Optional<PhiMode> mode = PhiMode.byAlias(to);
-    if (cutoff != null && mode.orElse(null) != PhiMode.LATE) {
-      throw new SettingsException(List.of("--cutoff applies to --to late only, not to " + to));
+    if (cutoff != null && !mode.map(PhiMode::enumerates).orElse(false)) {
+      throw new SettingsException(
+          List.of("--cutoff applies to --to late and --to late_merged only, not to " + to));
     }
     if (mode.isPresent()) {
       if (phi.lateSettings().isEmpty()) {
@@ -69,7 +72,8 @@ public record SwitchGrp(
             List.of(
                 "The run " + run + " has the Φ source " + phi.source() + ", which has no Φ modes"));
       }
-      var setup = new PhiSetup(phi, settings.run().variant(), settings.run().seed());
+      var setup =
+          new PhiSetup(phi, settings.run().variant(), settings.utility(), settings.run().seed());
       Optional<ModeLine> appended =
           PhiControl.switchMode(run, setup, mode.get(), cutoff, from, reason);
       return Outcome.ok(

@@ -23,7 +23,8 @@ public final class CollectionOrder {
     return List.copyOf(stages);
   }
 
-  public static List<Arithmetic> arithmetic(boolean folded, boolean causal, boolean segments) {
+  public static List<Arithmetic> arithmetic(
+      boolean folded, boolean causal, boolean segments, boolean board) {
     var arithmetic =
         new ArrayList<>(
             List.of(
@@ -33,6 +34,8 @@ public final class CollectionOrder {
                 Arithmetic.RESIDUAL_ROUND_BF16));
     if (folded) arithmetic.add(Arithmetic.FOLDED_QKV_UNROUNDED_RMS);
     else arithmetic.add(Arithmetic.RMS_XOR_1_2);
+    if (board)
+      arithmetic.addAll(List.of(Arithmetic.BOARD_GROUP_SUM_BF16, Arithmetic.BOARD_ROUNDED_RMS_QKV));
     if (causal)
       arithmetic.addAll(
           List.of(Arithmetic.PREFIX_FULL_SPLIT_BF16, Arithmetic.PREFIX_EDGE_FP32_FMA));

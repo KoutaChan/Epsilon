@@ -259,8 +259,7 @@ public final class Run<Q extends Query> {
       int seat = decisions.seat(slot);
       SeatView view = engine.view(seat);
       TableSeat<Q> policy = seats.get(seat);
-      int record =
-          records.capture(tools, variant, view, decisions, slot, policy.reuseEventPrefix());
+      int record = records.capture(tools, variant, view, decisions, slot);
       Observation observation = tools.reader;
       Q query =
           hooks.query(
@@ -268,7 +267,7 @@ public final class Run<Q extends Query> {
               decisions,
               slot,
               view,
-              policy.admission(observation, game.wall()),
+              policy.admission(observation),
               records.batch(),
               record,
               observation);
@@ -367,7 +366,7 @@ public final class Run<Q extends Query> {
       }
     }
     if (gameEnded || !main) {
-      records.finished();
+      records.clear();
       return true;
     }
     handOrdinal++;

@@ -123,7 +123,7 @@ __global__ __launch_bounds__(kThreads) void embedKernel(EmbedArgs args) {
   while (slot + 1 < kEmbeddingSlots && static_cast<int>(blockIdx.x) >= args.blockStart[slot + 1]) {
     ++slot;
   }
-  const bool folding = slot != static_cast<int>(EmbeddingSlot::kTransition);
+  const bool folding = args.qkv0[slot].data != nullptr;
   const int tid = threadIdx.x;
   const int lane = tid % kWave;
   const int wave = tid / kWave;

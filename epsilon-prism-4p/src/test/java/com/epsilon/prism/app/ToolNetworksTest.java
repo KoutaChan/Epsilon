@@ -13,7 +13,7 @@ import org.testng.annotations.Test;
 
 public class ToolNetworksTest {
   @Test
-  public void cpuOpensThePolicyForEvaluationAndSplitDuel() throws Exception {
+  public void cpuOpensThePolicyForEvaluation() throws Exception {
     var root = Files.createTempDirectory("evaluation-network");
     try {
       var path = root.resolve("version");

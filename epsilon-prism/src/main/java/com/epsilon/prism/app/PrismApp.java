@@ -10,7 +10,6 @@ import com.epsilon.agent.settings.BaseLayer;
 import com.epsilon.agent.settings.Layer;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.grp.PhiControl;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.run.PrismRun;
 import com.epsilon.prism.settings.PrismSettings;
 import com.epsilon.prism.variant.PrismVariant;
@@ -65,10 +64,7 @@ public final class PrismApp {
 
   /** 設定が参照するファイルを確かめる。確かめるのは、Φ の GRP と表、評価の卓で相手にするチェックポイント。 */
   private static List<String> problems(PrismSettings settings) {
-    List<String> problems =
-        new ArrayList<>(
-            PhiControl.problems(
-                new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed())));
+    List<String> problems = new ArrayList<>(PhiControl.problems(settings.phiSetup()));
     for (Map.Entry<String, TableSpec> entry : settings.evaluation().tables().entrySet()) {
       if (TableSpec.kind(entry.getValue().opponent()) == TableSpec.Opponent.CHECKPOINT) {
         Series.Spec spec = Series.parse(entry.getValue().opponent());

@@ -40,8 +40,8 @@ import org.slf4j.LoggerFactory;
  * phi.jsonl の同じ id の行を使う。phi.jsonl の同じ id の行は同じ Φ を持つので、記録したときの項目と同じになる。
  *
  * <p>項目が q を持てば、同じ項目のもう一方のモードの値でも採点し、LATE が数え上げる局末で 2 つのモードを比べる（{@link LateReport}）。
- * さらに、数のファイルの局のうち LATE が数え上げる局で、q の較正を測る。GRP のモードで集めたコホートについて LATE のモードの値を作るときは、その反復までに
- * 効いた最後の LATE の行の打ち切りの値を使い、そういう行が無ければ設定の値を使う。
+ * さらに、数のファイルの局のうち LATE が数え上げる局で、q の較正を測る。GRP のモードで集めたコホートについて数え上げた値を作るときは、その反復までに
+ * 効いた最後の数え上げるモードの行のモードと打ち切りの値を使い、そういう行が無ければ設定の値を使う。
  *
  * <p>影の採点は、自分の GRP の run のときだけ行う。refits.jsonl の最後の状態が READY で、今使っていない候補のうち新しいほうから
  * {@value #SHADOW_CANDIDATES} つを、使ったモードの値で採点する。自分の GRP で WITH_ORIGINAL なら、元の GRP も影に加える。使ったモードに
@@ -238,21 +238,21 @@ public final class PhiScorer {
     HandEndValues used = values(value, ends, setup);
     GrpReport active = GrpMetrics.measure(ends, used);
     if (!entry.hasOutcomes()) return new Modes(active, null, null);
-    boolean late = value.mode() == PhiMode.LATE;
+    boolean late = value.mode().enumerates();
     HandEndValues other;
     GrpReport otherReport;
     try {
       PhiValue otherValue =
           late
               ? PhiValue.grp(entry)
-              : PhiValue.of(entry, PhiMode.LATE, lateCutoff(files, setup, recorded.cohort()));
+              : PhiValue.of(entry, lateLine(files, setup, recorded.cohort()));
       other = values(otherValue, ends, setup);
       otherReport = GrpMetrics.measure(ends, other);
     } catch (IOException | RuntimeException failure) {
       LOG.warn(
           "c{} has no {} mode report: {}",
           recorded.cohort(),
-          late ? PhiMode.GRP : PhiMode.LATE,
+          late ? "GRP" : "enumerating",
           failure.toString());
       return new Modes(active, null, null);
     }
@@ -292,16 +292,18 @@ public final class PhiScorer {
   }
 
   /**
-   * GRP のモードで集めた反復 t について、LATE のモードの値に使う打ち切りの値を返す。t までに効いた最後の LATE の行の値を使い、そういう
-   * 行が無ければ設定の値を使う。
+   * GRP のモードで集めた反復 t について、数え上げた値に使うモードと打ち切りの値を返す。t までに効いた最後の数え上げるモードの行を使い、
+   * そういう行が無ければ設定の値を使う。
    */
-  private static double lateCutoff(GrpFiles files, PhiSetup setup, int t) throws IOException {
+  private static ModeLine lateLine(GrpFiles files, PhiSetup setup, int t) throws IOException {
     List<ModeLine> late = new ArrayList<>();
-    for (ModeLine line : PhiHistory.readModes(files))
-      if (line.mode() == PhiMode.LATE) late.add(line);
+    for (ModeLine line : PhiHistory.readModes(files)) if (line.mode().enumerates()) late.add(line);
     return ModeLine.effectiveAt(late, t)
-        .map(ModeLine::cutoff)
-        .orElseGet(() -> setup.phi().lateSettings().orElseThrow().cutoff());
+        .orElseGet(
+            () -> {
+              LateSettings settings = setup.phi().lateSettings().orElseThrow();
+              return new ModeLine(settings.mode(), settings.cutoff(), 1, "settings");
+            });
   }
 
   /** 影として採点する項目を返す。今使っている項目は除く。 */

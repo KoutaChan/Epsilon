@@ -26,7 +26,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * 三人打ちの PRISM で、製品の入口（{@link NativeLane}）の推論が eager と一致するかを確かめる（rocm のグループ。GPU 1 枚）。ネットワークは
+ * 三人打ちの PRISM で、製品の入口（{@link NativeLane}）の推論が eager と一致するかを確かめる（gpu のグループ。GPU 1 枚）。ネットワークは
  * 三人打ちの入力形式で乱数で初期化した v2 の形と V3 で、行はエンジンで打った三人打ちの半荘の判断（全ての手の種類と、公開のイベントが
  * 多い行を含む）。
  *
@@ -37,7 +37,7 @@ import org.testng.annotations.Test;
  *   <li>同じバッチを 2 回実行しても s がビット単位で同じ。行を並べ替え、前に別の行を足してバッチを組み直しても、同じ行の s はビット単位で同じ
  * </ul>
  */
-@Test(groups = "rocm")
+@Test(groups = "gpu")
 public class ThreePlayerHipGpuTest {
   private static final Logger log = LoggerFactory.getLogger(ThreePlayerHipGpuTest.class);
 

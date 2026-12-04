@@ -84,8 +84,7 @@ sealed interface Anchor extends AutoCloseable permits Anchor.Eager, Anchor.Nativ
     if (path == Kernels.NATIVE && device.isGpu()) {
       var header = PrismNetwork.readHeader(directory);
       var network = new PrismNetwork(header.format(), header.shape());
-      var selected =
-          CollectionPlans.select(network, List.of(device), Precision.BFLOAT16, capacity, null);
+      var selected = CollectionPlans.select(network, List.of(device), Precision.BFLOAT16, capacity);
       if (selected.isPresent()) {
         var lane = selected.get().devices().get(device);
         return Native.open(
@@ -179,7 +178,6 @@ sealed interface Anchor extends AutoCloseable permits Anchor.Eager, Anchor.Nativ
     @Override
     public Scores scores(HostInputs inputs) {
       var batch = sections.batch(inputs.input(), output);
-      inputs.input().materializeEvents();
       plan.submit(batch, VERSION);
       try (var event = stream.newEvent();
           var ignored = stream.openScope()) {

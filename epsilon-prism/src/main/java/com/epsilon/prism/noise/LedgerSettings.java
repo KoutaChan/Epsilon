@@ -56,8 +56,6 @@ public sealed interface LedgerSettings {
 
     int minRowsPerColumn();
 
-    CoefficientSource coefficients();
-
     double biasZ();
 
     LedgerCalibration calibration();
@@ -108,7 +106,6 @@ public sealed interface LedgerSettings {
    * @param cells 係数を当てはめる区分
    * @param ridge 係数を縮める強さ（リッジの強さ）
    * @param minRowsPerColumn 区分に要る行の数（当てはめる列 1 つあたり）
-   * @param coefficients 行に掛ける係数をどの行で当てはめるか
    * @param biasZ 偏りを警告するしきい値（標準誤差の倍数）
    * @param calibration 帳簿の補正率（教師を補正しないので、補正率を求めて報告するところまで）
    */
@@ -142,8 +139,6 @@ public sealed interface LedgerSettings {
           double ridge,
       @Key(doc = "区分に要る行の数（当てはめる列 1 つあたり）", value = "32", change = Change.FIT) @Range(min = 1)
           int minRowsPerColumn,
-      @Key(doc = "行に掛ける係数を、どの行で当てはめるか", value = "OTHER_PARITY", change = Change.FIT)
-          CoefficientSource coefficients,
       @Key(doc = "偏りを警告するしきい値（標準誤差の倍数）", value = "3.0", change = Change.FIT)
           @Range(min = 0, minInclusive = false)
           double biasZ,
@@ -205,8 +200,6 @@ public sealed interface LedgerSettings {
           double ridge,
       @Key(doc = "区分に要る行の数（当てはめる列 1 つあたり）", value = "32", change = Change.FIT) @Range(min = 1)
           int minRowsPerColumn,
-      @Key(doc = "行に掛ける係数を、どの行で当てはめるか", value = "OTHER_PARITY", change = Change.FIT)
-          CoefficientSource coefficients,
       @Key(doc = "偏りを警告するしきい値（標準誤差の倍数）", value = "3.0", change = Change.FIT)
           @Range(min = 0, minInclusive = false)
           double biasZ,

@@ -19,7 +19,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * GPU のスモークテスト（rocm のグループ。GPU 1 枚）。標準の形・2048 行で、BF16 の初期化したままのネットワークで s ≡ 0 になること、
+ * GPU のスモークテスト（gpu のグループ。GPU 1 枚）。標準の形・2048 行で、BF16 の初期化したままのネットワークで s ≡ 0 になること、
  * FP32 と BF16 の s の相対 RMS（丸めの精度の目安）、BF16 の学習の 1 ステップの時間と、値が有限であることを確かめる。
  */
 public class PrismGpuSmokeTest {
@@ -28,7 +28,7 @@ public class PrismGpuSmokeTest {
   private static final int ROWS = 2048;
   private static final int EVENTS = 35;
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void bf16StepOnGpu() {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("no GPU");

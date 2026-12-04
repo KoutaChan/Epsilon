@@ -269,7 +269,9 @@ public final class ModelSchema {
     SEGMENT_DECLARATION_ORDER(9),
     CANDIDATE_KEY_ORDER(10),
     VALUE_ACTION_ORDER(11),
-    FOLDED_QKV_UNROUNDED_RMS(12);
+    FOLDED_QKV_UNROUNDED_RMS(12),
+    BOARD_GROUP_SUM_BF16(13),
+    BOARD_ROUNDED_RMS_QKV(14);
     private final int id;
 
     Arithmetic(int id) {
@@ -294,6 +296,8 @@ public final class ModelSchema {
         case 10 -> CANDIDATE_KEY_ORDER;
         case 11 -> VALUE_ACTION_ORDER;
         case 12 -> FOLDED_QKV_UNROUNDED_RMS;
+        case 13 -> BOARD_GROUP_SUM_BF16;
+        case 14 -> BOARD_ROUNDED_RMS_QKV;
         default -> throw new IllegalArgumentException("Unknown Arithmetic ID");
       };
     }
@@ -460,6 +464,95 @@ public final class ModelSchema {
     }
   }
 
+  /**
+   * 牌のトークンを近傍の組ごとに足して混ぜる盤の段。
+   *
+   * @param entryStages 埋め込みの直後に置く段の数（どの段も入力から作る生の値を読む）
+   * @param layerStages バックボーンの層の後に置く段の数（置かないなら 0、置くなら層の数）
+   * @param channels 段の中の幅
+   * @param groups 近傍の組の数
+   * @param rawChannels 牌の入力の列から作る生の値の数
+   * @param meldKinds 席ごとの副露の種類のビット
+   * @param hand 手牌の枚数の列
+   * @param unseen 見えていない枚数の列
+   * @param dora ドラの数の列
+   * @param red 手牌の赤の列
+   * @param green 緑の牌の列
+   * @param melds 最初の席の副露の列（席の順に続く）
+   * @param nukiTile 抜きドラの牌のトークンの番号に 1 を足した値（抜きドラが無ければ 0）
+   * @param memberships クエリの牌とキーの牌の組ごとの、入る近傍の組のビット（クエリ × キーの順）
+   */
+  public record Board(
+      int entryStages,
+      int layerStages,
+      int channels,
+      int groups,
+      int rawChannels,
+      int meldKinds,
+      int hand,
+      int unseen,
+      int dora,
+      int red,
+      int green,
+      int melds,
+      int nukiTile,
+      List<Integer> memberships) {
+    public Board {
+      DeclarationIO.positive(entryStages);
+      DeclarationIO.size(layerStages);
+      DeclarationIO.positive(channels);
+      DeclarationIO.positive(groups);
+      DeclarationIO.positive(rawChannels);
+      DeclarationIO.size(meldKinds);
+      DeclarationIO.size(hand);
+      DeclarationIO.size(unseen);
+      DeclarationIO.size(dora);
+      DeclarationIO.size(red);
+      DeclarationIO.size(green);
+      DeclarationIO.size(melds);
+      DeclarationIO.size(nukiTile);
+      memberships = List.copyOf(memberships);
+    }
+
+    static Board read(DeclarationIO.Input in) {
+      return new Board(
+          in.positive(),
+          in.size(),
+          in.positive(),
+          in.positive(),
+          in.positive(),
+          in.size(),
+          in.size(),
+          in.size(),
+          in.size(),
+          in.size(),
+          in.size(),
+          in.size(),
+          in.size(),
+          in.list(() -> in.size()));
+    }
+
+    void write(DeclarationIO.Output out) {
+      out.positive(entryStages);
+      out.size(layerStages);
+      out.positive(channels);
+      out.positive(groups);
+      out.positive(rawChannels);
+      out.size(meldKinds);
+      out.size(hand);
+      out.size(unseen);
+      out.size(dora);
+      out.size(red);
+      out.size(green);
+      out.size(melds);
+      out.size(nukiTile);
+      out.size(memberships.size());
+      for (var item : memberships) {
+        out.size(item);
+      }
+    }
+  }
+
   public record Model(
       int seats,
       int tiles,
@@ -488,7 +581,8 @@ public final class ModelSchema {
       List<Stage> stages,
       List<Role> roles,
       List<Arithmetic> arithmetic,
-      List<Weight> weights) {
+      List<Weight> weights,
+      List<Board> boards) {
     public Model {
       DeclarationIO.positive(seats);
       DeclarationIO.positive(tiles);
@@ -518,6 +612,7 @@ public final class ModelSchema {
       roles = List.copyOf(roles);
       arithmetic = List.copyOf(arithmetic);
       weights = List.copyOf(weights);
+      boards = List.copyOf(boards);
     }
 
     static Model read(DeclarationIO.Input in) {
@@ -549,7 +644,8 @@ public final class ModelSchema {
           in.list(() -> Stage.read(in)),
           in.list(() -> Role.read(in)),
           in.list(() -> Arithmetic.read(in)),
-          in.list(() -> Weight.read(in)));
+          in.list(() -> Weight.read(in)),
+          in.list(() -> Board.read(in)));
     }
 
     void write(DeclarationIO.Output out) {
@@ -600,6 +696,10 @@ public final class ModelSchema {
       }
       out.size(weights.size());
       for (var item : weights) {
+        item.write(out);
+      }
+      out.size(boards.size());
+      for (var item : boards) {
         item.write(out);
       }
     }

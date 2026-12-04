@@ -153,16 +153,7 @@ public final class Collector {
    */
   public static Result collect(
       TableLoop table, Cohort cohort, PolicyService policy, Phi phi, RowSink rows) {
-    return play(table, cohort, policy, phi, Objects.requireNonNull(rows, "rows"), null);
-  }
-
-  static Result play(
-      TableLoop table,
-      Cohort cohort,
-      PolicyService policy,
-      Phi phi,
-      RowSink rows,
-      SplitTrial split) {
+    Objects.requireNonNull(rows, "rows");
     if (!PrismVariant.present(cohort.variant()) || phi.variant() != cohort.variant())
       throw new IllegalStateException(
           "Variant mismatch: the cohort holds "
@@ -186,8 +177,7 @@ public final class Collector {
             cohort.twinDiscard(),
             new CollectionMetrics(),
             new StageTimer<>(CollectStage.class),
-            rows,
-            split);
+            rows);
     List<TableSeat<PolicyRequest>> seats = Collections.nCopies(cohort.variant().seats(), policy);
     TableLoop.Result played =
         table.play(

@@ -3,6 +3,7 @@ package com.epsilon.prism.input;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.Vocabulary;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 入力のフィールドの値の書き方・語彙・繰り返し。値 0 は常に「なし・0 個・偽」を表す。
@@ -28,6 +29,20 @@ public record FieldSpec(Coding coding, int vocabulary, int repeats, Vocabulary<?
      * @return 語彙と繰り返し
      */
     FieldSpec spec(Variant variant);
+
+    /**
+     * このフィールドを足す入力の機能を返す。
+     *
+     * @return 入力の機能。基本の入力にあるフィールドは null
+     */
+    default InputFeature feature() {
+      return null;
+    }
+
+    /** 選んだ入力形式がこの列を使うかを返す。 */
+    default boolean enabled(Set<InputFeature> features) {
+      return feature() == null || features.contains(feature());
+    }
   }
 
   /** 値の書き方。 */

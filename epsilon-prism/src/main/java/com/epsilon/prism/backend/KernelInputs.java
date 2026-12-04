@@ -38,7 +38,7 @@ public final class KernelInputs {
         layout.count(Axis.TRANSITION),
         layout.count(Axis.ACTION),
         offsets,
-        input.storage().slice(0, layout.bytes()),
+        input.blob().slice(0, layout.bytes()),
         scores);
   }
 }

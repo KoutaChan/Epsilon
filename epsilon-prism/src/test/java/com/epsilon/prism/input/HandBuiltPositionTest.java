@@ -1,6 +1,7 @@
 package com.epsilon.prism.input;
 
 import static com.epsilon.mahjong.rules.Variant.TENHOU_3P;
+import static com.epsilon.mahjong.rules.Variant.TENHOU_4P;
 import static com.epsilon.prism.input.InputSchema.THREE_PLAYER;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
@@ -16,6 +17,7 @@ import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
 import com.epsilon.mahjong.engine.RuleWorkspace;
+import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.score.RiichiState;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.prism.core.DecisionClass;
@@ -29,6 +31,7 @@ import com.epsilon.prism.input.InputSchema.ActionRole;
 import com.epsilon.prism.input.InputSchema.DiscardExact;
 import com.epsilon.prism.input.InputSchema.EventField;
 import com.epsilon.prism.input.InputSchema.OpenSuit;
+import com.epsilon.prism.input.InputSchema.PassedAbort;
 import com.epsilon.prism.input.InputSchema.RoundField;
 import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TileField;
@@ -36,8 +39,10 @@ import com.epsilon.prism.input.InputSchema.TransitionField;
 import com.epsilon.prism.input.InputSchema.WinExact;
 import com.epsilon.prism.input.InputSchema.Wind;
 import com.epsilon.prism.input.WaitScoring.Stance;
+import com.epsilon.prism.model.PrismShape;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.testng.annotations.Test;
 
 /**
@@ -58,6 +63,66 @@ public class HandBuiltPositionTest {
   private static final String NOTEN_C = "19m369p258s369s57z";
 
   private final RowEncoder r = new RowEncoder(THREE_PLAYER);
+
+  private static void assertBoardFacts(
+      PlayedScene scene, Variant variant, int seat, int relativeOwner, long inMeld, int bits) {
+    InputFormat format = new PrismShape.V4().inputFormat(InputFormat.of(variant));
+    RowEncoder row = new RowEncoder(format);
+    row.encode(scene.engine, scene.engine.decisions().slotOf(seat));
+    assertFalse(format.tile().fields().contains(TileField.TILE));
+    assertEquals(format.tileRelations().classes(), 27);
+    for (int physical = 0; physical < Tiles.KINDS; physical++) {
+      if (!Tiles.contains(variant.tiles().kinds(), physical)) continue;
+      int token = row.tokenizer.canonicalTile(physical);
+      int canonical = format.tileTokens().kind(token);
+      var group = Tiles.Group.of(canonical);
+      assertEquals(
+          row.tile(token, TileField.RANK), group.suited() ? Tiles.number(canonical) + 1 : 0);
+      assertEquals(row.tile(token, TileField.SUIT), group.ordinal() + 1);
+      assertEquals(
+          row.tile(token, TileField.HONOR), group.suited() ? 0 : canonical - Tiles.TON + 1);
+      for (int relative = 0; relative < format.seats(); relative++) {
+        assertEquals(
+            row.tile(token, TileField.MELDS, relative),
+            relative == relativeOwner && Tiles.contains(inMeld, physical) ? bits : 0);
+      }
+      boolean green =
+          switch (physical) {
+            case Tiles.S2, Tiles.S3, Tiles.S4, Tiles.S6, Tiles.S8, Tiles.HATSU -> true;
+            default -> false;
+          };
+      assertEquals(row.tile(token, TileField.GREEN), green ? 1 : 0);
+    }
+  }
+
+  @Test
+  public void chiMarksEachOfTheThreeKinds() {
+    PlayedScene scene =
+        PlayedScene.first(TENHOU_4P)
+            .hand(0, "111m456p789s1234z")
+            .hand(1, "23m456m789p11s567z")
+            .draws("3z")
+            .start();
+    scene.play("0:DAHAI(1m)");
+    String chi =
+        scene.legal(1).stream()
+            .filter(action -> action.startsWith("CHI"))
+            .findFirst()
+            .orElseThrow();
+    scene.play("1:" + chi);
+    long meld = Tiles.range(Tiles.M1, Tiles.M3);
+    assertBoardFacts(scene, TENHOU_4P, 1, 0, meld, 1);
+    scene.play(
+        "1:"
+            + scene.legal(1).stream()
+                .filter(a -> a.startsWith("DAHAI("))
+                .findFirst()
+                .orElseThrow());
+    for (int seat : List.of(2, 3, 0)) {
+      scene.passUntil(s -> s.turnOf(seat));
+      assertBoardFacts(scene, TENHOU_4P, seat, Math.floorMod(1 - seat, 4), meld, 1);
+    }
+  }
 
   private Observation at(PlayedScene scene, int seat) {
     return r.encode(scene.engine, scene.engine.decisions().slotOf(seat));
@@ -151,6 +216,7 @@ public class HandBuiltPositionTest {
 
     scene.play("0:NUKI");
     assertTrue(scene.turnOf(0));
+    assertBoardFacts(scene, TENHOU_3P, 0, 0, Tiles.bit(Tiles.PEI), 8);
     Observation after = at(scene, 0);
     assertEquals(after.remainingWall(), 53, "the replacement shrinks the live wall");
     assertEquals(r.seat(0, SeatField.NUKI), 1);
@@ -167,6 +233,7 @@ public class HandBuiltPositionTest {
     // 次の席から見ると、抜いた席は上家（相対席 2）。
     scene.passUntil(s -> s.turnOf(1));
     at(scene, 1);
+    assertBoardFacts(scene, TENHOU_3P, 1, 2, Tiles.bit(Tiles.PEI), 8);
     assertEquals(r.seat(2, SeatField.NUKI), 1);
     assertEquals(r.event(0, EventField.KIND), r.id(EventField.KIND, PublicEvent.NUKI));
     assertEquals(r.event(0, EventField.AUTHOR), 3);
@@ -260,6 +327,7 @@ public class HandBuiltPositionTest {
       assertTrue(r.transition(first + index, TransitionField.CALL_DISCARD) > 0);
     }
     manzu.play("1:PON(1m)");
+    assertBoardFacts(manzu, TENHOU_3P, 1, 0, Tiles.bit(Tiles.M1), 2);
     Observation posted = at(manzu, 1);
     assertEquals(posted.decisionKind(), EngineDecisionKind.POST_CALL_DAHAI);
     assertEquals(r.seat(0, SeatField.OPEN_SUIT), r.id(SeatField.OPEN_SUIT, OpenSuit.MANZU));
@@ -563,5 +631,183 @@ public class HandBuiltPositionTest {
     at(scene, 0);
     expectThrows(IllegalStateException.class, () -> r.tokenizer.canonicalTile(Tiles.M5));
     assertFalse(scene.legal(0).isEmpty());
+  }
+
+  /** 途中流局の入力を持つ形式の 1 行。 */
+  private static RowEncoder aborts(Variant variant) {
+    return new RowEncoder(InputFormat.of(variant, Set.of(InputFeature.ABORTIVE_DISCARDS)));
+  }
+
+  /** その席の判断を書き、指定した種類と主牌の手の遷移に書かれた途中流局を返す（無ければ null）。 */
+  private static PassedAbort passedAbort(
+      RowEncoder encoder, PlayedScene scene, int seat, Action.Type type, int tile) {
+    encoder.encode(scene.engine, scene.engine.decisions().slotOf(seat));
+    int token = encoder.tokenizer.canonicalTile(tile) + 1;
+    PassedAbort found = null;
+    int matched = 0;
+    for (int transition = 0; transition < encoder.batch.plan().transitions(0); transition++) {
+      if (encoder.transition(transition, TransitionField.ACTION)
+              == encoder.id(TransitionField.ACTION, type)
+          && encoder.transition(transition, TransitionField.MAIN_TILE) == token) {
+        int value = encoder.transition(transition, TransitionField.ABORTS);
+        PassedAbort abort = null;
+        for (PassedAbort candidate : PassedAbort.values()) {
+          if (candidate.in(encoder.format.variant())
+              && encoder.id(TransitionField.ABORTS, candidate) == value) {
+            abort = candidate;
+          }
+        }
+        assertTrue(matched == 0 || abort == found, "twin transitions must agree");
+        found = abort;
+        matched++;
+      }
+    }
+    assertTrue(matched > 0, "no " + type + " of tile " + tile);
+    return found;
+  }
+
+  /** 4 人目が同じ風を打つ手に四風連打が書かれ、エンジンはその打牌で実際に流局する。ほかの牌を打つ手には書かれない。 */
+  @Test
+  public void theFourthSameWindDiscardCarriesFourWinds() {
+    RowEncoder encoder = aborts(TENHOU_4P);
+    PlayedScene scene =
+        PlayedScene.first(TENHOU_4P)
+            .hand(0, "147m258p369s1235z")
+            .hand(1, "258m369p147s1246z")
+            .hand(2, "369m147p258s1347z")
+            .hand(3, "147m258p369s1567z")
+            .draws("5m5s6m6p")
+            .start();
+    for (int seat = 0; seat < 3; seat++) {
+      assertEquals(passedAbort(encoder, scene, seat, Action.Type.DAHAI, Tiles.TON), null);
+      scene.play(seat + ":DAHAI(E)");
+    }
+    assertEquals(
+        passedAbort(encoder, scene, 3, Action.Type.DAHAI, Tiles.TON), PassedAbort.FOUR_WINDS);
+    assertEquals(passedAbort(encoder, scene, 3, Action.Type.DAHAI, Tiles.HAKU), null);
+    assertEquals(passedAbort(encoder, scene, 3, Action.Type.DAHAI, Tiles.M1), null);
+    assertEquals(scene.play("3:DAHAI(E)"), Boundary.ROUND_END);
+  }
+
+  /** 最初の打牌に違う風か数牌が混じるか、鳴きで巡が途切れると、4 人目の同じ風の打牌に四風連打は書かれない。 */
+  @Test
+  public void aDifferentFirstDiscardOrACallBreaksFourWinds() {
+    RowEncoder encoder = aborts(TENHOU_4P);
+    for (String second : List.of("1:DAHAI(S)", "1:DAHAI(2m)")) {
+      PlayedScene scene =
+          PlayedScene.first(TENHOU_4P)
+              .hand(0, "147m258p369s1235z")
+              .hand(1, "258m369p147s1246z")
+              .hand(2, "369m147p258s1347z")
+              .hand(3, "147m258p369s1567z")
+              .draws("5m5s6m6p")
+              .start();
+      scene.play("0:DAHAI(E)");
+      scene.play(second);
+      scene.play("2:DAHAI(E)");
+      assertEquals(passedAbort(encoder, scene, 3, Action.Type.DAHAI, Tiles.TON), null, second);
+      assertEquals(scene.play("3:DAHAI(E)"), Boundary.DECISIONS, second);
+    }
+    PlayedScene called =
+        PlayedScene.first(TENHOU_4P)
+            .hand(0, "147m258p369s1235z")
+            .hand(1, "258m369p147s2346z")
+            .hand(2, "369m147p258s1347z")
+            .hand(3, "147m258p36s11567z")
+            .draws("5m5s6m6p9m")
+            .start();
+    called.play("0:DAHAI(E)");
+    called.play("3:PON(E)");
+    called.play("3:DAHAI(C)");
+    called.play("0:DAHAI_TSUMOGIRI(5s)");
+    called.play("1:DAHAI_TSUMOGIRI(6m)");
+    assertEquals(passedAbort(encoder, called, 2, Action.Type.DAHAI, Tiles.TON), null);
+  }
+
+  /** ほかの 3 人が立直しているときの立直の宣言牌に四家立直が書かれ、同じ牌のダマの打牌には書かれない。 */
+  @Test
+  public void theFourthRiichiDeclarationCarriesFourRiichi() {
+    RowEncoder encoder = aborts(TENHOU_4P);
+    PlayedScene scene =
+        PlayedScene.first(TENHOU_4P)
+            .hand(0, "123m456m789m1122z")
+            .hand(1, "123p456p789p3344z")
+            .hand(2, "123s456s789s5566z")
+            .hand(3, "234m567p678s99m77z")
+            .draws("1s9p1p1s")
+            .start();
+    scene.play("0:RIICHI_TSUMOGIRI(1s)");
+    scene.play("1:RIICHI_TSUMOGIRI(9p)");
+    assertEquals(passedAbort(encoder, scene, 2, Action.Type.RIICHI_DAHAI, Tiles.P1), null);
+    scene.play("2:RIICHI_TSUMOGIRI(1p)");
+    assertEquals(
+        passedAbort(encoder, scene, 3, Action.Type.RIICHI_DAHAI, Tiles.S1),
+        PassedAbort.FOUR_RIICHI);
+    assertEquals(passedAbort(encoder, scene, 3, Action.Type.DAHAI, Tiles.S1), null);
+    assertEquals(scene.play("3:RIICHI_TSUMOGIRI(1s)"), Boundary.ROUND_END);
+  }
+
+  /** 2 人の槓が合わせて 4 つになった後の打牌に四槓散了が書かれる。1 人で 4 つ槓した後の打牌には書かれない。 */
+  @Test
+  public void aDiscardAfterFourKansByTwoSeatsCarriesFourKans() {
+    RowEncoder encoder = aborts(TENHOU_4P);
+    PlayedScene two =
+        PlayedScene.first(TENHOU_4P)
+            .hand(0, "1111m2222m58p1s67z")
+            .hand(1, "3333m4444m137s56z")
+            .hand(2, "99p147s258s9m1234z")
+            .hand(3, "147p258p369s4567z")
+            .draws("9s9p")
+            .rinshan("2z3z2p3p")
+            .start();
+    two.play("0:ANKAN(1m)");
+    two.play("0:ANKAN(2m)");
+    assertBoardFacts(two, TENHOU_4P, 0, 0, Tiles.bit(Tiles.M1) | Tiles.bit(Tiles.M2), 4);
+    assertEquals(passedAbort(encoder, two, 0, Action.Type.DAHAI, Tiles.S9), null);
+    two.play("0:DAHAI(9s)");
+    two.play("1:ANKAN(3m)");
+    two.play("1:ANKAN(4m)");
+    assertEquals(passedAbort(encoder, two, 1, Action.Type.DAHAI, Tiles.P9), PassedAbort.FOUR_KANS);
+    assertEquals(two.play("1:DAHAI(9p)"), Boundary.ROUND_END);
+
+    PlayedScene one =
+        PlayedScene.first(TENHOU_4P)
+            .hand(0, "1111m2222m3333m4m")
+            .hand(1, "147p258p369s1234z")
+            .hand(2, "258p369p147s1234z")
+            .hand(3, "369p147p258s5567z")
+            .draws("4m")
+            .rinshan("4m4m9s9p")
+            .start();
+    one.play("0:ANKAN(1m)");
+    one.play("0:ANKAN(2m)");
+    one.play("0:ANKAN(3m)");
+    one.play("0:ANKAN(4m)");
+    assertEquals(passedAbort(encoder, one, 0, Action.Type.DAHAI, Tiles.S9), null);
+    assertEquals(one.play("0:DAHAI(9s)"), Boundary.DECISIONS);
+  }
+
+  /** 三人打ちの語彙は四槓散了だけで、四風連打と四家立直は持たない。3 人が同じ風を打っても何も書かれない。 */
+  @Test
+  public void threePlayerInputsCarryOnlyFourKans() {
+    RowEncoder encoder = aborts(TENHOU_3P);
+    assertEquals(
+        encoder.format.transition().spec(TransitionField.ABORTS).values().constants(),
+        List.of(PassedAbort.FOUR_KANS));
+    assertEquals(
+        aborts(TENHOU_4P).format.transition().spec(TransitionField.ABORTS).values().constants(),
+        List.of(PassedAbort.values()));
+    assertFalse(THREE_PLAYER.transition().fields().contains(TransitionField.ABORTS));
+    PlayedScene scene =
+        PlayedScene.first(TENHOU_3P)
+            .hand(0, "19m258p369s147s1z6z")
+            .hand(1, "19m369p258s147p1z7z")
+            .hand(2, "19m147p258s369s1z5z")
+            .draws("2z3z4z")
+            .start();
+    scene.play("0:DAHAI(E)");
+    scene.play("1:DAHAI(E)");
+    assertEquals(passedAbort(encoder, scene, 2, Action.Type.DAHAI, Tiles.TON), null);
+    assertEquals(scene.play("2:DAHAI(E)"), Boundary.DECISIONS);
   }
 }

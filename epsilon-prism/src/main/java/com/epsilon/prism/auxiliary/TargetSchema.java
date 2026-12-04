@@ -140,7 +140,7 @@ public final class TargetSchema {
   public String fingerprint() {
     String value = fingerprint;
     if (value == null) {
-      value = digest().hex();
+      value = digest(true).hex();
       fingerprint = value;
     }
     return value;
@@ -171,7 +171,12 @@ public final class TargetSchema {
     return !role.endsHand();
   }
 
-  private SchemaDigest digest() {
+  /** 候補の結果だけを出すヘッドのフィンガープリントを返す。 */
+  public String outcomeFingerprint() {
+    return digest(false).hex();
+  }
+
+  private SchemaDigest digest(boolean reading) {
     StringBuilder roles = new StringBuilder();
     for (Role role : InputFormat.of(variant).roles()) {
       roles.append(role).append('=').append(hasCandidateTargets(role)).append(',');
@@ -182,10 +187,11 @@ public final class TargetSchema {
             .values(Vocabulary.of(ScoringYaku.class, variant))
             .values(Vocabulary.of(Loss.class, variant))
             .values(Vocabulary.of(Reduction.class, variant))
-            .values(Vocabulary.of(Condition.class, variant))
-            .values(Vocabulary.of(ReadingCondition.class, variant))
-            .with("candidateRoles", roles);
+            .values(Vocabulary.of(Condition.class, variant));
+    if (reading) digest.values(Vocabulary.of(ReadingCondition.class, variant));
+    digest.with("candidateRoles", roles);
     for (Class<?> type : SchemaDigest.sorted(Target.class.getPermittedSubclasses())) {
+      if (!reading && type == ReadingTarget.class) continue;
       StringBuilder targets = new StringBuilder();
       for (Object constant : type.getEnumConstants()) {
         Target target = (Target) constant;
@@ -195,7 +201,7 @@ public final class TargetSchema {
       }
       digest.with(SchemaDigest.name(type), targets);
     }
-    return digest.with("shantenClasses", SHANTEN_CLASSES);
+    return reading ? digest.with("shantenClasses", SHANTEN_CLASSES) : digest;
   }
 
   /** 測った手を打った後の経路で、局がどう終わったか（判断した席から見る）。和了率は自分のツモ和了とロン和了の率の和、放銃率は放銃の率。 */

@@ -58,7 +58,6 @@ public final class NetworkRuntime implements AutoCloseable {
   /** GPU ごとに同時に実行するバッチの数。学習だけに使うランタイムでは 0。 */
   private final int slots;
 
-  private final EventCacheSettings eventCache;
   private final int readyBatches;
   private final InferenceDispatcher dispatcher = new InferenceDispatcher();
   private final Map<Device, Streams> devices = new LinkedHashMap<>();
@@ -72,17 +71,6 @@ public final class NetworkRuntime implements AutoCloseable {
    * @param readyBatches GPU ごとに、符号化を終えて実行を待てるバッチの数（同時に実行するバッチの数以上）
    */
   public NetworkRuntime(int encodingWorkers, int slots, int readyBatches) {
-    this(encodingWorkers, slots, readyBatches, EventCacheSettings.DEFAULT);
-  }
-
-  /** run で指定した推論のリソースとイベントページの設定を使う。 */
-  public NetworkRuntime(InferenceSettings settings) {
-    this(settings.encoders(), settings.slots(), settings.readyBatches(), settings.eventCache());
-  }
-
-  private NetworkRuntime(
-      int encodingWorkers, int slots, int readyBatches, EventCacheSettings eventCache) {
-    this.eventCache = eventCache;
     if (encodingWorkers < 1) {
       throw new IllegalArgumentException("Encoding workers must be positive: " + encodingWorkers);
     }
@@ -100,12 +88,11 @@ public final class NetworkRuntime implements AutoCloseable {
     this.readyBatches = readyBatches;
   }
 
-  public EventCacheSettings eventCache() {
-    return eventCache;
+  public NetworkRuntime(InferenceSettings settings) {
+    this(settings.encoders(), settings.slots(), settings.readyBatches());
   }
 
   private NetworkRuntime() {
-    eventCache = EventCacheSettings.DEFAULT;
     encodingWorkers = 0;
     slots = 0;
     readyBatches = 0;

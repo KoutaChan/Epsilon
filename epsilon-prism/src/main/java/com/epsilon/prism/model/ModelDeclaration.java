@@ -2,15 +2,17 @@ package com.epsilon.prism.model;
 
 import ai.djl.nn.Parameter;
 import ai.djl.util.PairList;
-import com.epsilon.agent.facts.MahjongTileRelation;
 import com.epsilon.prism.input.CandidateCodes;
 import com.epsilon.prism.input.InputBlob.Tensor;
+import com.epsilon.prism.input.InputFeature;
 import com.epsilon.prism.input.InputFormat;
+import com.epsilon.prism.input.InputSchema.TileField;
 import com.epsilon.prism.kernel.CollectionCapabilities;
 import com.epsilon.prism.kernel.CollectionOrder;
 import com.epsilon.prism.kernel.FeedForwardShape;
 import com.epsilon.prism.kernel.ModelDeclarations;
 import com.epsilon.prism.kernel.ModelSchema.Axis;
+import com.epsilon.prism.kernel.ModelSchema.Board;
 import com.epsilon.prism.kernel.ModelSchema.Composition;
 import com.epsilon.prism.kernel.ModelSchema.Element;
 import com.epsilon.prism.kernel.ModelSchema.FeedForward;
@@ -58,10 +60,7 @@ final class ModelDeclaration {
     }
     var layers = new ArrayList<Layer>();
     for (var spec : shape.layers()) {
-      var mask =
-          layers.isEmpty() && format.eventsSettleOnPublication()
-              ? Mask.PUBLIC_PREFIX
-              : Mask.ALL_KEYS;
+      var mask = Mask.ALL_KEYS;
       var queries = Queries.valueOf(spec.role().name());
       var source = layers.isEmpty() ? Source.EMBEDDING : Source.PREVIOUS_LAYER;
       layers.add(
@@ -110,8 +109,9 @@ final class ModelDeclaration {
     var arithmetic =
         CollectionOrder.arithmetic(
             CollectionCapabilities.foldsLayerZero(shape.hidden()),
-            format.eventsSettleOnPublication(),
-            shape.candidateSegments());
+            false,
+            shape.candidateSegments(),
+            format.has(InputFeature.BOARD_TILES));
     Model model =
         new Model(
             format.seats(),
@@ -127,7 +127,7 @@ final class ModelDeclaration {
             shape.candidateFfn(),
             format.keys().codes(),
             format.tileKeyCode().first(),
-            MahjongTileRelation.values().length,
+            format.tileRelations().classes(),
             Element.BF16,
             Element.FP32,
             Element.FP32,
@@ -141,8 +141,29 @@ final class ModelDeclaration {
             stages,
             roles,
             arithmetic,
-            weights);
+            weights,
+            format.has(InputFeature.BOARD_TILES) ? List.of(board(shape, format)) : List.of());
     ModelDeclarations.validate(model);
     return model;
+  }
+
+  /** 盤の段の数と幅、読む牌の入力の列、近傍の組を宣言にする。 */
+  private static Board board(PrismShape shape, InputFormat format) {
+    var tile = format.tile();
+    return new Board(
+        BoardLayout.STAGES.atEntry(),
+        BoardLayout.STAGES.afterEachLayer() ? shape.layers().size() : 0,
+        BoardLayout.CHANNELS,
+        BoardLayout.Group.values().length,
+        BoardLayout.rawChannels(format.variant()),
+        BoardLayout.meldKinds(format.variant()),
+        tile.column(TileField.HAND),
+        tile.column(TileField.UNSEEN),
+        tile.column(TileField.DORA),
+        tile.column(TileField.HAND_AKA),
+        tile.column(TileField.GREEN),
+        tile.column(TileField.MELDS, 0),
+        format.tileTokens().nukiDoraToken() + 1,
+        Arrays.stream(BoardLayout.memberships(format.tileTokens())).boxed().toList());
   }
 }

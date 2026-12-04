@@ -6,22 +6,13 @@ import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
 import ai.djl.nn.Parameter;
 import ai.djl.util.Pair;
-import com.epsilon.agent.observe.Observation;
-import com.epsilon.agent.runtime.PinnedUploads;
-import com.epsilon.agent.runtime.Precision;
-import com.epsilon.prism.Limits;
 import com.epsilon.prism.backend.WeightLayout;
-import com.epsilon.prism.input.BatchPlan;
-import com.epsilon.prism.input.HostInputs;
-import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.kernel.CandidateStages;
 import com.epsilon.prism.kernel.CollectionArchitecture;
 import com.epsilon.prism.kernel.EncoderLayerShape;
 import com.epsilon.prism.kernel.FeedForwardShape;
 import com.epsilon.prism.kernel.LayerRole;
 import com.epsilon.prism.kernel.TokenCounts;
-import com.epsilon.prism.play.PublishedPositions;
-import java.nio.ByteBuffer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -38,10 +29,12 @@ public class ShapeArchitectureTest {
 
   @DataProvider
   public Object[][] parameterCounts() {
+    long post =
+        BoardLayout.STAGES.afterEachLayer() ? 2L * (256 + 64 * 256 + 64 * 576 + 256 * 64) : 0;
     return new Object[][] {
-      {ShapeArm.V2, 1939604L, 1766610L}, {ShapeArm.V3, 4885780L, 4712786L},
-      {ShapeArm.V3_ONE_STAGE, 4719508L, 4546514L}, {ShapeArm.V3_CONTEXT_512, 3835156L, 3662162L},
-      {ShapeArm.V4_S, 1985748L, 1812754L}, {ShapeArm.V4_M, 4099220L, 3843538L},
+      {ShapeArm.V2, 1939604L, 1766610L},
+      {ShapeArm.V3, 4885780L, 4712786L},
+      {ShapeArm.V4, 2028964L + post, 1955562L + post},
     };
   }
 
@@ -59,86 +52,10 @@ public class ShapeArchitectureTest {
     }
   }
 
-  @Test
-  public void countsCoreInferenceMacsOnPublishedRows() {
-    var format = FOUR_PLAYER;
-    var rows = PublishedPositions.sample(format.variant());
-    var observation = new Observation(format.variant());
-    var writer = format.writer();
-    var host =
-        HostInputs.allocate(
-            format,
-            new BatchPlan.Capacity(
-                1, Limits.MAX_EVENT_TOKENS, Limits.MAX_TRANSITIONS, Limits.MAX_LEGAL_ACTIONS),
-            ByteBuffer::allocateDirect);
-    var arms = List.of(new PrismShape.V4(), ModelShapes.bidirectional(256), new PrismShape.V4(384));
-    long[] totals = new long[arms.size()];
-    for (int r = 0; r < rows.size(); r++) {
-      host.plan().clear();
-      Assert.assertEquals(host.plan().add(observation.bind(rows, r)), 0);
-      host.plan().seal();
-      writer.write(observation, host, 0);
-      try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
-        NetworkInputs inputs = NetworkInputs.of(manager, PinnedUploads.on(manager), host.input());
-        for (int arm = 0; arm < arms.size(); arm++) {
-          totals[arm] += coreMacs(arms.get(arm), inputs);
-        }
-      }
-    }
-    Assert.assertEquals(rows.size(), 32);
-    Assert.assertEquals(totals, new long[] {1926289698L, 1948031522L, 4228307682L});
-  }
-
-  /** 単独推論の積和。表の参照・K の加算・活性化・正規化・埋め草を除く。 */
-  private static long coreMacs(PrismShape.V4 shape, NetworkInputs row) {
-    var format = row.format();
-    var index = row.index(Pass.inference(Precision.FLOAT32));
-    long fixed = format.fixedTokens(), events = row.events(), tokens = fixed + events;
-    long h = shape.hidden(), a = shape.attention(), g = shape.gate();
-    long embeddings = 0;
-    for (TokenType type : TokenType.values()) {
-      long count = type == TokenType.EVENT ? events : type.perRow(format);
-      embeddings += count * type.inputWidth(format) * h;
-    }
-    long trunk = 0;
-    for (int layer = 0; layer < shape.depth(); layer++) {
-      long queries = layer == 0 ? tokens : fixed;
-      long pairs = queries * tokens;
-      if (layer == 0 && shape.causalEvents()) pairs = fixed * tokens + events * (events + 1) / 2;
-      long ffn = layer == 0 ? shape.layer0Ffn() : shape.ffn();
-      trunk += 2 * h * a * (tokens + queries) + 2 * a * pairs + 2 * h * ffn * queries;
-    }
-    int discard = format.width(Tensor.DISCARD_EXACT), exact = format.width(Tensor.ACTION_EXACT);
-    long fields =
-        FieldPack.of(format)
-            .transition()
-            .inputWidth(CandidateLayer.DIMENSION, discard + format.width(Tensor.TRANSITION_SCALAR));
-    long transitions = row.transitions(), tiles = format.tiles();
-    long candidates =
-        2 * a * h * fixed
-            + transitions
-                * ((fields + h) * h + 2 * a * h + 3 * a * fixed + 2 * h * shape.candidateFfn());
-    long counting =
-        com.epsilon.prism.input.CandidateCodes.COUNT_WIDTH
-            * (tiles * h + transitions * (tiles + h));
-    long heads =
-        transitions * (h * g + g + discard) + index.gateCount * (3 * h * g + exact * g + g + exact);
-    if (index.gateCount > 0) {
-      heads +=
-          h
-              * (index.gateChosen.width * index.gateChosen.spreadCount
-                  + index.gateBase.width * index.gateBase.spreadCount);
-    }
-    return embeddings + trunk + candidates + counting + heads;
-  }
-
   @DataProvider
   public Object[][] invalidShapes() {
     return new Object[][] {
       {(Runnable) () -> new PrismShape.V2(64, 128, 64, 1)},
-      {(Runnable) () -> new PrismShape.V4(336)},
-      {(Runnable) () -> new PrismShape.V4(384, 255, 2, PrismShape.EventAttention.CAUSAL)},
-      {(Runnable) () -> new PrismShape.V4(384, 768, 4, PrismShape.EventAttention.CAUSAL)},
       {(Runnable) () -> new PrismShape.V3(64, 128, 64, 32, 128, 128, true)},
     };
   }
@@ -151,7 +68,7 @@ public class ShapeArchitectureTest {
   @Test
   public void armsKeepTheirLayerCounts() {
     Assert.assertThrows(IllegalArgumentException.class, () -> ShapeArm.V3.shape(2));
-    Assert.assertEquals(ShapeArm.V4_S.shape().layers(), ShapeArm.V2.shape().layers());
+    Assert.assertEquals(ShapeArm.V4.shape().layers(), ShapeArm.V2.shape().layers());
   }
 
   private static final TokenCounts FOUR_PLAYERS = new TokenCounts(4, 34, 109, 23, 110);
@@ -169,7 +86,7 @@ public class ShapeArchitectureTest {
     EncoderLayerShape v3Fixed = fixed(new FeedForwardShape.Typed(1536, 768));
     return new Object[][] {
       {
-        ShapeArm.V4_S.shape(),
+        ShapeArm.V4.shape(),
         List.of(ALL_512, fixed(new FeedForwardShape.Shared(512))),
         512,
         CandidateStages.ONE,
@@ -200,14 +117,14 @@ public class ShapeArchitectureTest {
       },
       {ShapeArm.V3.shape(3), List.of(ALL_512, v3Fixed, v3Fixed), 1024, CandidateStages.REREAD, 512},
       {
-        ShapeArm.V3_ONE_STAGE.shape(3),
+        new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false),
         List.of(ALL_512, v3Fixed, v3Fixed),
         1024,
         CandidateStages.ONE,
         512
       },
       {
-        ShapeArm.V3_CONTEXT_512.shape(3),
+        new PrismShape.V3(256, 512, 512, 768, 512, 1024, true),
         List.of(
             ALL_512,
             fixed(new FeedForwardShape.Typed(512, 768)),
@@ -240,7 +157,15 @@ public class ShapeArchitectureTest {
     Assert.assertEquals(architecture.tau(), EagerStages.tau());
     Assert.assertEquals(architecture.gateKinds(), 6);
     Assert.assertEquals(architecture.roles(), FOUR_PLAYER.roles().size());
-    Assert.assertEquals(architecture.counts(), FOUR_PLAYERS);
+    var format = shape.inputFormat(FOUR_PLAYER);
+    Assert.assertEquals(
+        architecture.counts(),
+        new TokenCounts(
+            FOUR_PLAYERS.seats(),
+            FOUR_PLAYERS.tiles(),
+            FOUR_PLAYERS.keyCodes(),
+            format.tileRelations().classes(),
+            FOUR_PLAYERS.maxEvents()));
     Assert.assertEquals(architecture.counts().fixed(), FOUR_PLAYER.fixedTokens());
     Assert.assertEquals(architecture.counts().keyCodes(), FOUR_PLAYER.keys().codes());
     Assert.assertEquals(architecture.allTokenLayers() + architecture.fixedLayers(), shape.depth());

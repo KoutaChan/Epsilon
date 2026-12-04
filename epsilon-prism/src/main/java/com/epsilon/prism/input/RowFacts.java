@@ -3,7 +3,9 @@ package com.epsilon.prism.input;
 import com.epsilon.agent.facts.SeatFacts;
 import com.epsilon.agent.facts.TileCounts;
 import com.epsilon.agent.observe.Observation;
+import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
+import com.epsilon.mahjong.rules.AbortiveDraw;
 import com.epsilon.mahjong.rules.RuleFlag;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.score.RiichiState;
@@ -22,6 +24,10 @@ final class RowFacts {
   final int[] prefix;
   final int[] declaration;
   final int[] lastDiscard;
+
+  /** 席ごとの最初の打牌の種類。{@link #abortIfPassed} が、途切れていない第一巡の終わりにだけ書く。 */
+  private final int[] firstDiscards;
+
   final int tileCount;
   final TileTokens tokens;
   final boolean nuki;
@@ -44,20 +50,6 @@ final class RowFacts {
   boolean thirteen;
   private boolean projectionReady;
 
-  /**
-   * 前の判断の行を写した記録・公開の位置・副露のイベントの数（全てを書くときは 0）。公開の時点で確定する列は、これより後の位置だけを
-   * 書く（前の位置は写した行にある）。
-   */
-  int fromRecord;
-
-  int fromPosition;
-  int fromMeld;
-
-  /** この判断で確定した記録の数（最後の記録より前）と、その公開の位置の数。 */
-  int settledRecords;
-
-  int settledPositions;
-
   long currentWaits;
   long currentUkeire;
   RiichiState selfRiichi;
@@ -72,6 +64,7 @@ final class RowFacts {
     prefix = new int[seatCount];
     declaration = new int[seatCount];
     lastDiscard = new int[seatCount];
+    firstDiscards = new int[seatCount];
     tokens = schema.tileTokens();
     tileCount = tokens.count();
     nuki = variant.has(RuleFlag.NUKI);
@@ -94,31 +87,12 @@ final class RowFacts {
   }
 
   void load(Observation o) {
-    load(o, 0);
-  }
-
-  /**
-   * 判断の事実を作る。
-   *
-   * @param fromRecord 前の判断の行を写す記録の数（{@link EventHistory#match}。全てを書くなら 0）
-   */
-  void load(Observation o, int fromRecord) {
     observation = o;
     if (o.variant() != variant) {
       throw new IllegalArgumentException(
           "Variant mismatch: expected " + variant + " but found " + o.variant());
     }
-    this.fromRecord = fromRecord;
-    events.load(o, tiles, seatFacts, fromRecord);
-    fromPosition =
-        fromRecord == 0
-            ? 0
-            : fromRecord == events.events() ? events.publicEvents() : events.position(fromRecord);
-    fromMeld = 0;
-    while (fromMeld < events.meldEntries() && events.meldEntry(fromMeld) < fromRecord) fromMeld++;
-    settledRecords = Math.max(fromRecord, events.events() - 1);
-    settledPositions =
-        settledRecords == events.events() ? events.publicEvents() : events.position(settledRecords);
+    events.load(o, tiles, seatFacts);
     for (int seat = 0; seat < seatCount; seat++) {
       declaration[seat] = events.position(events.riichiDeclaration(seat));
       lastDiscard[seat] = events.position(events.lastDiscard(seat));
@@ -211,6 +185,49 @@ final class RowFacts {
     return drawn < 0 ? 0L : Tiles.bit(drawn);
   }
 
+  /**
+   * 手の打牌に誰もロンしなかったら起きる途中流局を返す。判断の時点の記録に、その打牌を足した局面でルールの判定に尋ねる。
+   *
+   * @param chosen 手
+   * @param discard その手で打つ牌の手（打牌の無い手は null。チー・ポンは鳴いた後の打牌）
+   * @return 途中流局。打牌が無いか、起きなければ null
+   */
+  AbortiveDraw abortIfPassed(Action chosen, Action discard) {
+    if (discard == null) {
+      return null;
+    }
+    Observation o = observation;
+    int interruptions = (o.callMade() ? 1 : 0) + (discard == chosen ? 0 : 1);
+    int kans = 0;
+    int mostKans = 0;
+    int otherRiichi = 0;
+    for (int seat = 0; seat < seatCount; seat++) {
+      interruptions += o.nuki(seat);
+      kans += seatFacts.kans(seat);
+      mostKans = Math.max(mostKans, seatFacts.kans(seat));
+      if (seat > 0 && o.riichi(seat) != RiichiState.NONE) {
+        otherRiichi++;
+      }
+    }
+    // 途切れていなければ、記録のイベントは全て打牌
+    int discards = interruptions == 0 ? o.events() + 1 : 0;
+    if (discards == seatCount) {
+      firstDiscards[0] = discard.tile();
+      for (int e = 0; e < o.events(); e++) {
+        firstDiscards[o.eventAuthor(e)] = o.discardTile(e);
+      }
+    }
+    return AbortiveDraw.afterDiscard(
+        variant,
+        interruptions,
+        discards,
+        firstDiscards,
+        chosen.type() == Action.Type.RIICHI_DAHAI,
+        otherRiichi,
+        kans,
+        mostKans);
+  }
+
   void yakuhai(InputColumn column) {
     int roundWind = observation.roundWindTile();
     for (int seat = 0; seat < seatCount; seat++) {
@@ -218,6 +235,29 @@ final class RowFacts {
       for (int honor = Tiles.TON; honor < Tiles.KINDS; honor++) {
         int han = PublicSeatFacts.yakuhai(honor, seatWind, roundWind);
         if (han != 0) column.count(token(honor), seat, han);
+      }
+    }
+  }
+
+  /** 各席の面子にある物理牌を正準の位置に写し、抜き北の枚数を上位ビットに置く。 */
+  void melds(InputColumn column) {
+    for (int seat = 0; seat < seatCount; seat++) {
+      long chi = 0;
+      long pon = 0;
+      long kan = 0;
+      for (int index = 0; index < seatFacts.meldCount(seat); index++) {
+        var meld = seatFacts.meld(seat, index);
+        switch (meld.type()) {
+          case CHI -> chi |= meld.kinds();
+          case PON -> pon |= meld.kinds();
+          case ANKAN, DAIMINKAN, KAKAN -> kan |= meld.kinds();
+        }
+      }
+      for (int token = 0; token < tileCount; token++) {
+        int kind = physicalOf[token];
+        int value = (int) ((chi >>> kind & 1) | (pon >>> kind & 1) << 1 | (kan >>> kind & 1) << 2);
+        if (nuki && kind == Tiles.PEI) value |= observation.nuki(seat) << 3;
+        column.count(token, seat, value);
       }
     }
   }
@@ -243,24 +283,23 @@ final class RowFacts {
       column.id(firstEvent + events.position(e), positions[events.author(e)]);
   }
 
-  /** 公開の位置 {@link #fromPosition} から後のイベントの物理牌を書く。 */
+  /** 全てのイベントの物理牌を書く。 */
   void eventTiles(InputColumn column, int first) {
-    for (int pos = fromPosition; pos < events.publicEvents(); pos++) {
+    for (int pos = 0; pos < events.publicEvents(); pos++) {
       int e = events.entity(pos);
       int kind = e < 0 ? observation.indicatorTile(-e) : events.tile(e);
       column.id(first + pos, tokens.token(kind));
     }
   }
 
-  /** 席のトークンに今の位置を、記録 {@link #fromRecord} から後のイベントに、そのイベントまでの位置を書く。 */
+  /** 席のトークンに今の位置を、各イベントに、そのイベントまでの位置を書く。 */
   void prefixEvents(InputColumn column, boolean riichi) {
     int[] finalPositions = riichi ? declaration : lastDiscard;
     for (int seat = 0; seat < seatCount; seat++) {
       column.id(firstSeat + seat, finalPositions[seat]);
-      prefix[seat] =
-          events.position(riichi ? events.riichiBefore(seat) : events.lastDiscardBefore(seat));
+      prefix[seat] = -1;
     }
-    for (int e = fromRecord; e < events.events(); e++) {
+    for (int e = 0; e < events.events(); e++) {
       int seat = events.author(e);
       int position = events.position(e);
       if (riichi ? events.riichi(e) : events.kind(e) == EventTable.PublicEvent.DISCARD)

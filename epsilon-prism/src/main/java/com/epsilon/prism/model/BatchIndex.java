@@ -7,6 +7,7 @@ import com.epsilon.prism.auxiliary.TargetSchema;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
 import com.epsilon.prism.input.InputBlob.Composition;
 import com.epsilon.prism.input.InputBlob.RowColumn;
+import com.epsilon.prism.input.InputFeature;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.InputFormat.Role;
 import com.epsilon.prism.kernel.CandidateKernels;
@@ -32,6 +33,12 @@ final class BatchIndex {
 
   /** 入力の形式ごとの、牌の関係の種類の表（行列の添字の順）。順伝播ごとに同じ値を送る。 */
   private static final Map<InputFormat, int[]> TILE_RELATIONS = new ConcurrentHashMap<>();
+
+  /** 入力の形式ごとの、盤の近傍の和の行列（{@link BoardMix#adjacency}）。順伝播ごとに同じ値を送る。 */
+  private static final Map<InputFormat, float[]> BOARD_SUMS = new ConcurrentHashMap<>();
+
+  /** 入力の形式ごとの、抜きドラの牌だけが 1 の印（{@link BoardMix#nukiDora}）。順伝播ごとに同じ値を送る。 */
+  private static final Map<InputFormat, float[]> NUKI_DORA = new ConcurrentHashMap<>();
 
   private static final TokenType[] TOKEN_TYPES = TokenType.values();
 
@@ -61,6 +68,12 @@ final class BatchIndex {
 
   /** 牌の関係の種類（{@link MahjongTileRelation} の ordinal、INT32 [T·T]。T は牌のトークンの数）。 */
   final Staging.Section tileRelations;
+
+  /** 盤の近傍の和の行列（FP32 [牌 × 組, 牌]。盤を持たない形式では null）。 */
+  final Staging.Section boardSums;
+
+  /** 抜きドラの牌だけが 1 の印（FP32 [牌]。盤を持たない形式と、抜きドラのないルールでは null）。 */
+  final Staging.Section nukiDora;
 
   /** 遷移ごとの行（INT32 [遷移]）。行の番号は減らない（{@link CandidateKernels} の並びの約束）。 */
   final Staging.Section transitionRows;
@@ -263,8 +276,23 @@ final class BatchIndex {
     tokenSlots = staging.add(tokenSlot, new Shape(tokenSlot.length));
     tokenMask = staging.add(mask, new Shape(rows, tokens));
     tokenTypes = staging.add(types, new Shape(tokens));
-    int[] relations = TILE_RELATIONS.computeIfAbsent(format, f -> f.tileTokens().relations());
+    int[] relations = TILE_RELATIONS.computeIfAbsent(format, InputFormat::tileRelationTable);
     tileRelations = staging.add(relations, new Shape(relations.length));
+    if (format.has(InputFeature.BOARD_TILES)) {
+      int tiles = format.tiles();
+      float[] sums =
+          BOARD_SUMS.computeIfAbsent(format, board -> BoardMix.adjacency(board.tileTokens()));
+      boardSums = staging.add(sums, new Shape(sums.length / tiles, tiles));
+      nukiDora =
+          format.tileTokens().nukiDoraToken() < 0
+              ? null
+              : staging.add(
+                  NUKI_DORA.computeIfAbsent(format, board -> BoardMix.nukiDora(board.tileTokens())),
+                  new Shape(tiles));
+    } else {
+      boardSums = null;
+      nukiDora = null;
+    }
 
     // 遷移
     int[] transitionRow = new int[inputs.transitions()];

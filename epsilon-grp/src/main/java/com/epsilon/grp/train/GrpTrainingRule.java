@@ -15,6 +15,7 @@ import java.util.Objects;
  * @param halvingPatience 検証用の行の損失がこの回数続けて良くならなければ、学習率を半分にする（1 以上）
  * @param stopPatience 検証用の行の損失がこの回数続けて良くならなければ、学習を止める（{@code halvingPatience} 以上）
  * @param seed 並べ替えと、ゼロから学習するときの初期値を決める乱数の種
+ * @param schedule 学習率の動かし方。{@link RateSchedule#LINEAR} では {@code halvingPatience} と {@code stopPatience} を使わない
  */
 public record GrpTrainingRule(
     GrpInit init,
@@ -25,10 +26,12 @@ public record GrpTrainingRule(
     double clipNorm,
     int halvingPatience,
     int stopPatience,
-    long seed) {
+    long seed,
+    RateSchedule schedule) {
 
   public GrpTrainingRule {
     Objects.requireNonNull(init, "init");
+    Objects.requireNonNull(schedule, "schedule");
     if (!(learningRate > 0) || !Double.isFinite(learningRate)) {
       throw new IllegalArgumentException(
           "The learning rate must be positive and finite: " + learningRate);
@@ -48,6 +51,30 @@ public record GrpTrainingRule(
       throw new IllegalArgumentException(
           "Patience must satisfy 1 <= halving <= stop: " + halvingPatience + ", " + stopPatience);
     }
+  }
+
+  /** 学習率を検証用の行の損失で動かす（{@link RateSchedule#PLATEAU}）設定を作る。 */
+  public GrpTrainingRule(
+      GrpInit init,
+      double learningRate,
+      double hiddenDecay,
+      int maxEpochs,
+      int batchRows,
+      double clipNorm,
+      int halvingPatience,
+      int stopPatience,
+      long seed) {
+    this(
+        init,
+        learningRate,
+        hiddenDecay,
+        maxEpochs,
+        batchRows,
+        clipNorm,
+        halvingPatience,
+        stopPatience,
+        seed,
+        RateSchedule.PLATEAU);
   }
 
   /**

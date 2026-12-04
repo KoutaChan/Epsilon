@@ -1,6 +1,5 @@
 package com.epsilon.prism.noise;
 
-import com.epsilon.agent.settings.Change;
 import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Range;
@@ -8,7 +7,6 @@ import com.epsilon.prism.core.ClassTables;
 import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.core.Openness;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -26,17 +24,13 @@ public record RateSettings(
         Map<DecisionClass, @Range(min = 0, max = 1) Double> table,
     @Key(doc = "副露している席の判断で使う、クラスごとのラベル行の率（書かないクラスは率の表の率を使う）")
         Map<DecisionClass, @Range(min = 0, max = 1) Double> open,
-    @Key(doc = "率に掛ける倍率（掛けた値が 1 を超えれば 1 にする）", value = "1.0") @Range(min = 0, minInclusive = false)
-        double multiplier,
     @Key(doc = "全ての合法手を測るクラス", value = "[DISCARD_EARLY, DISCARD_MID, DISCARD_LATE]")
-        Set<DecisionClass> allActions,
-    @Key(doc = "率の見直し", value = "OFF", change = Change.FIT) RateReview review) {
+        Set<DecisionClass> allActions) {
 
   public RateSettings {
     table = ClassTables.copy(table);
     open = ClassTables.copy(open);
     allActions = ClassTables.copy(allActions);
-    Objects.requireNonNull(review, "review");
   }
 
   /**
@@ -49,7 +43,7 @@ public record RateSettings(
     if (rate == null) {
       throw new IllegalArgumentException("No label rate for " + c);
     }
-    return Math.min(1, multiplier * rate);
+    return rate;
   }
 
   /**
@@ -62,6 +56,6 @@ public record RateSettings(
    */
   public double rate(DecisionClass c, Openness hand) {
     Double override = hand == Openness.OPEN ? open.get(c) : null;
-    return override == null ? rate(c) : Math.min(1, multiplier * override);
+    return override == null ? rate(c) : override;
   }
 }

@@ -107,26 +107,24 @@ public class RollInSettingsBindingTest {
     Assert.assertEquals(other.deviation(DecisionClass.CALL), DeviationTarget.ANY);
   }
 
-  /**
-   * 副露の率は副露している席にだけ効き、書かないクラスは率の表の率を使う。どちらも倍率を掛け、1 を上限に切る。1 でない倍率は今の jar の
-   * 設定では拒むので、セクションを直に作る。
-   */
+  /** 副露の率は副露している席にだけ効き、書かないクラスは率の表の率を使う。 */
   @Test
-  public void openRatesUseTheMultiplier() {
+  public void openRatesApplyOnlyToOpenHands() {
     RateSettings bound = TestSettings.of().noise().rates();
     RateSettings rates =
         new RateSettings(
             bound.table(),
             Map.of(DecisionClass.CALL, 0.4, DecisionClass.DISCARD_MID, 0.7),
-            2,
-            bound.allActions(),
-            bound.review());
-    Assert.assertEquals(rates.rate(DecisionClass.CALL, Openness.OPEN), 0.8);
-    Assert.assertEquals(rates.rate(DecisionClass.CALL, Openness.CLOSED), 0.208);
-    Assert.assertEquals(rates.rate(DecisionClass.DISCARD_MID, Openness.OPEN), 1.0);
-    Assert.assertEquals(rates.rate(DecisionClass.DISCARD_MID, Openness.CLOSED), 0.078);
-    Assert.assertEquals(rates.rate(DecisionClass.THREAT, Openness.OPEN), 0.208);
-    Assert.assertEquals(rates.rate(DecisionClass.FINAL_END, Openness.OPEN), 1.0);
+            bound.allActions());
+    Assert.assertEquals(rates.rate(DecisionClass.CALL, Openness.OPEN), 0.4);
+    Assert.assertEquals(
+        rates.rate(DecisionClass.CALL, Openness.CLOSED), bound.rate(DecisionClass.CALL));
+    Assert.assertEquals(rates.rate(DecisionClass.DISCARD_MID, Openness.OPEN), 0.7);
+    Assert.assertEquals(
+        rates.rate(DecisionClass.DISCARD_MID, Openness.CLOSED),
+        bound.rate(DecisionClass.DISCARD_MID));
+    Assert.assertEquals(
+        rates.rate(DecisionClass.THREAT, Openness.OPEN), bound.rate(DecisionClass.THREAT));
     Sampling sampling = Sampling.of(TestSettings.of("noise.rates.open.CALL=0.4"));
     Assert.assertEquals(sampling.labelRate(DecisionClass.CALL, Openness.OPEN), 0.4);
     Assert.assertEquals(sampling.labelRate(DecisionClass.CALL, Openness.CLOSED), 0.104);

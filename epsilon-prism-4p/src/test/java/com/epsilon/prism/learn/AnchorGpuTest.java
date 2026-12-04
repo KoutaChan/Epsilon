@@ -22,11 +22,11 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
- * HIP のバックエンドで求めたアンカーの s を確かめる（rocm のグループ。GPU 1 枚）。保存した同じネットワークと同じバッチで、HIP のアンカー
+ * 専用カーネルで求めたアンカーの s を確かめる（gpu のグループ。GPU 1 枚）。保存した同じネットワークと同じバッチで、HIP のアンカー
  * （収集の方策と同じ自前の推論）と eager のアンカー（GPU の BF16）の s を比べる。行ごとの先頭の位置から同じ手どうしを並べ、相対 RMS が
  * 2e-2 以下で合うこと。
  */
-@Test(groups = "rocm")
+@Test(groups = "gpu")
 public class AnchorGpuTest {
   private static final Logger log = LoggerFactory.getLogger(AnchorGpuTest.class);
 

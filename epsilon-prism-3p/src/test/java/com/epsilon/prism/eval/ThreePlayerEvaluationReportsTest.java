@@ -3,37 +3,25 @@ package com.epsilon.prism.eval;
 import static com.epsilon.prism.eval.ThreePlayerFrozenLadderTest.concat;
 import static com.epsilon.prism.eval.ThreePlayerFrozenLadderTest.table;
 
-import com.epsilon.agent.app.Exit;
-import com.epsilon.agent.eval.ChampionStore;
-import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.eval.DuelResult;
-import com.epsilon.agent.eval.DuelSizing;
-import com.epsilon.agent.eval.Sequential;
-import com.epsilon.agent.eval.StoreEvent;
 import com.epsilon.agent.eval.TableSpec;
-import com.epsilon.agent.eval.Verdict;
 import com.epsilon.agent.run.DurableFiles;
 import com.epsilon.agent.run.JobFile;
 import com.epsilon.agent.run.Jobs;
 import com.epsilon.agent.run.RunControl;
 import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.agent.settings.RecordFile;
-import com.epsilon.prism.Main;
 import com.epsilon.prism.ThreePlayerSettings;
 import com.epsilon.prism.run.PrismCarry;
 import com.epsilon.prism.run.PrismState;
 import com.epsilon.prism.run.Regression;
 import com.epsilon.prism.settings.PrismSettings;
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import org.testng.Assert;
@@ -335,111 +323,5 @@ public class ThreePlayerEvaluationReportsTest {
       Assert.assertTrue(error > 0 && error < 0.05, row.toString());
       Assert.assertEquals(value, theta(version), 3.5 * error, row.toString());
     }
-  }
-
-  // duel-sigma
-
-  /** 済んだ王者との決闘（バージョン 2〜20）の、δ の標準誤差。牌山の数は、v8 は 1,024 で止まり、ほかは 2,048。 */
-  private static double error(int version) {
-    return 0.004 + 0.0003 * ((version * 7) % 19);
-  }
-
-  private static int walls(int version) {
-    return version == 8 ? 1024 : 2048;
-  }
-
-  private String sigma(String... arguments) throws Exception {
-    List<String> all = new ArrayList<>(List.of("duel-sigma", "--run", root.toString()));
-    all.addAll(List.of(arguments));
-    PrintStream saved = System.out;
-    ByteArrayOutputStream captured = new ByteArrayOutputStream();
-    int exit;
-    System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
-    try {
-      exit = Main.run(all.toArray(String[]::new));
-    } finally {
-      System.setOut(saved);
-    }
-    String out = captured.toString(StandardCharsets.UTF_8);
-    Assert.assertEquals(exit, Exit.OK.code(), out);
-    return out;
-  }
-
-  @Test(timeOut = 600_000)
-  public void duelSigmaGivesTheMedianSigmaAndTheSuggestedSizeByHand() throws Exception {
-    PrismSettings settings =
-        lineage(20, ThreePlayerFrozenLadderTest.championTable().toArray(String[]::new));
-    Champion first = Champion.of(EvaluationJobs.label(1), run.snapshot(1), 1);
-    Assert.assertTrue(ChampionStore.open(run.champion()).append(new StoreEvent.Initial(first)));
-    for (int version = 2; version <= 20; version++) {
-      measure(
-          settings,
-          version,
-          job -> SyntheticDuels.decided(Verdict.EVEN, walls(job.version()), error(job.version())),
-          (job, wall, game) -> 0);
-    }
-
-    // 手計算: 直近 16 回（v5〜v20）の σ = SE × √牌山の数 の中央値（偶数個なので、真ん中の 2 つの平均）
-    double[] sigmas = new double[16];
-    for (int version = 5; version <= 20; version++) {
-      sigmas[version - 5] = error(version) * Math.sqrt(walls(version));
-    }
-    Arrays.sort(sigmas);
-    double median = (sigmas[7] + sigmas[8]) / 2;
-    // 王者の卓は 1v2 と 2v1 で牌山 1 つにつき 6 半荘を打ち、512 牌山ごとに判定する。25,000 半荘以内なら判定は 8 回（4,096 牌山、24,576 半荘）
-    Sequential sequential = new Sequential(0.01, 3.0, 512);
-    double[] critical = sequential.boundaries(4096);
-    double margin =
-        (critical[critical.length - 1] + 1.6448536269514722) * median / (1.5 * Math.sqrt(4096));
-    double rounded = Math.ceil(margin / 1e-4) * 1e-4;
-    String out = sigma();
-    Assert.assertTrue(
-        out.contains(
-            String.format(
-                Locale.ROOT,
-                "median sigma %.4f over 16 duels (v00005-champion .. v00020-champion)",
-                median)),
-        out);
-    Assert.assertTrue(
-        out.contains(
-            String.format(
-                Locale.ROOT,
-                "suggested within 25000 games: walls=4096 games=24576 evenMargin=%.4f",
-                rounded)),
-        out);
-    Assert.assertEquals(DuelSizing.choose(sequential, median, 6, 25_000).margin(), margin, 1e-9);
-    // 切り上げた幅でも、真の差が幅の 1.5 倍なら 0.95 以上の確率で見つける
-    String found =
-        out.lines().filter(line -> line.startsWith("suggested")).findFirst().orElseThrow();
-    double power = Double.parseDouble(found.substring(found.lastIndexOf(' ') + 1));
-    Assert.assertTrue(power >= 0.95, found);
-    Assert.assertFalse(out.contains("v00004-champion"), "only the last 16 duels");
-
-    // 直近 4 回（v17〜v20）と、12,288 半荘の上限（判定 4 回、2,048 牌山）
-    double[] four = new double[4];
-    for (int version = 17; version <= 20; version++) {
-      four[version - 17] = error(version) * Math.sqrt(walls(version));
-    }
-    Arrays.sort(four);
-    double fourMedian = (four[1] + four[2]) / 2;
-    double[] fewer = sequential.boundaries(2048);
-    double fourMargin =
-        (fewer[fewer.length - 1] + 1.6448536269514722) * fourMedian / (1.5 * Math.sqrt(2048));
-    String short4 = sigma("--duels", "4", "--games", "12288");
-    Assert.assertTrue(
-        short4.contains(
-            String.format(
-                Locale.ROOT,
-                "suggested within 12288 games: walls=2048 games=12288 evenMargin=%.4f",
-                Math.ceil(fourMargin / 1e-4) * 1e-4)),
-        short4);
-    Assert.assertTrue(
-        short4.contains(String.format(Locale.ROOT, "median sigma %.4f over 4 duels", fourMedian)),
-        short4);
-
-    // 王者との決闘が無い卓を指定するのは、使い方の誤り
-    Assert.assertEquals(
-        Main.run(new String[] {"duel-sigma", "--run", root.toString(), "--table", "nothing"}),
-        Exit.USAGE.code());
   }
 }

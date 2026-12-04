@@ -17,6 +17,7 @@ import com.epsilon.prism.kernel.KernelProvider.Request;
 import com.epsilon.prism.kernel.KernelProvider.Use;
 import com.epsilon.prism.kernel.ModelSchema.Arithmetic;
 import com.epsilon.prism.kernel.ModelSchema.Axis;
+import com.epsilon.prism.kernel.ModelSchema.Board;
 import com.epsilon.prism.kernel.ModelSchema.Composition;
 import com.epsilon.prism.kernel.ModelSchema.Element;
 import com.epsilon.prism.kernel.ModelSchema.FeedForward;
@@ -36,6 +37,7 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import org.testng.annotations.Test;
@@ -88,7 +90,9 @@ public class DeclarationContractTest {
         List.of(Stage.COMPOSE_VALUES),
         List.of(new Role("PASS", Composition.ZERO)),
         List.of(Arithmetic.VALUE_ACTION_ORDER),
-        List.of(new Weight(weight, Element.FP32, List.of(1))));
+        List.of(new Weight(weight, Element.FP32, List.of(1))),
+        List.of(
+            new Board(2, 1, 64, 9, 20, 7, 0, 1, 2, 3, 4, 5, 27, Collections.nCopies(27 * 27, 5))));
   }
 
   @Test
@@ -217,6 +221,10 @@ public class DeclarationContractTest {
     record Provider(int abiVersion, Set<Operation> ops) implements KernelProvider {
       public Backend backend() {
         return Backend.values()[0];
+      }
+
+      public String architecture(int device) {
+        throw new AssertionError("Discovery asked for the device architecture");
       }
 
       public Capabilities capabilities(Request ignored) {

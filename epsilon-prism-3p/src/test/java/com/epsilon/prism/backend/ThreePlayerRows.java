@@ -276,6 +276,21 @@ public final class ThreePlayerRows {
    * @return 確定したバッチ
    */
   public static HostBatch encode(List<long[]> rows) {
+    return encode(rows, THREE_PLAYER);
+  }
+
+  /**
+   * O の並びを、形が読む入力形式で三人打ちの 1 つのバッチに符号化する（blob はダイレクトバッファ）。
+   *
+   * @param rows O のワードの並び
+   * @param shape 入力形式を決めるネットワークの形
+   * @return 確定したバッチ
+   */
+  public static HostBatch encode(List<long[]> rows, PrismShape shape) {
+    return encode(rows, shape.inputFormat(THREE_PLAYER));
+  }
+
+  private static HostBatch encode(List<long[]> rows, InputFormat format) {
     int n = rows.size();
     BatchPlan.Capacity capacity =
         new BatchPlan.Capacity(
@@ -283,11 +298,8 @@ public final class ThreePlayerRows {
             Math.max(n * Limits.MAX_EVENT_TOKENS, Limits.MAX_EVENT_TOKENS),
             Math.max(n * Limits.MAX_TRANSITIONS, Limits.MAX_TRANSITIONS),
             Math.max(n * Limits.MAX_LEGAL_ACTIONS, Limits.MAX_LEGAL_ACTIONS));
-    HostBatch batch =
-        new HostBatch(
-            THREE_PLAYER,
-            capacity,
-            ByteBuffer.allocateDirect(BatchPlan.maxBytes(THREE_PLAYER, capacity)));
+    HostInputs inputs = HostInputs.allocate(format, capacity, ByteBuffer::allocateDirect);
+    HostBatch batch = inputs.input();
     BatchPlan plan = batch.plan();
     plan.clear();
     Observation read = new Observation(TENHOU_3P);
@@ -297,8 +309,7 @@ public final class ThreePlayerRows {
       }
     }
     plan.seal();
-    InputFormat.RowWriter writer = THREE_PLAYER.writer();
-    HostInputs inputs = new HostInputs(batch);
+    InputFormat.RowWriter writer = format.writer();
     for (int row = 0; row < n; row++) {
       writer.write(read.bind(rows.get(row), 0), inputs, row);
     }

@@ -5,7 +5,9 @@ import com.epsilon.grp.GrpCheckpoint;
 import com.epsilon.grp.GrpNetwork;
 import com.epsilon.grp.GrpState;
 import com.epsilon.grp.Phi;
+import com.epsilon.grp.WinnerRiichi;
 import com.epsilon.grp.train.GameRecord;
+import com.epsilon.grp.train.PhiStamp;
 import com.epsilon.prism.run.Snapshot;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -98,6 +100,46 @@ public class LateResolverTest {
       Assert.assertEquals(fourth.value().mode(), PhiMode.LATE);
       assertLate(fourth.phi());
       Assert.assertEquals(resolver.resolve(6, setup.phi()).value().mode(), PhiMode.GRP);
+    }
+  }
+
+  /**
+   * 設定の phi.late.mode が LATE_MERGED なら、初めの行もそのモードになり、開いた Φ は場の供託を受け取る和了者の立直をまとめて数える。
+   * LATE の行を足すと、別々に数える Φ を開き直す。数え上げない局末の値は、どちらもビットで同じ。数え上げる局末の値は、席の和が 0。
+   */
+  @Test
+  public void theMergedModeMergesTheWinnerRiichi() throws IOException {
+    PhiSetup setup =
+        GrpFixtures.grpStart(
+            leaf,
+            "phi.start.outcomes=" + q,
+            "phi.late.from=2",
+            "phi.late.mode=LATE_MERGED",
+            "phi.late.cutoff=1e-4");
+    try (PhiResolver resolver = PhiResolver.open(setup, files)) {
+      Assert.assertEquals(
+          PhiHistory.readModes(files),
+          List.of(new ModeLine(PhiMode.LATE_MERGED, CUTOFF, 2, "phi.late.from = 2")));
+      ActivePhi merged = resolver.resolve(2, setup.phi());
+      Assert.assertEquals(merged.value().mode(), PhiMode.LATE_MERGED);
+      Assert.assertEquals(merged.value().stamp(), new PhiStamp("LATE_MERGED", CUTOFF));
+      Assert.assertEquals(merged.phi().kind(), Phi.Kind.LATE);
+      Assert.assertEquals(merged.phi().finalRound().winnerRiichi(), WinnerRiichi.MERGED);
+      PhiHistory.appendMode(files, ModeLine.late(CUTOFF, 4, "switch: late"));
+      ActivePhi split = resolver.resolve(4, setup.phi());
+      Assert.assertEquals(split.value().mode(), PhiMode.LATE);
+      Assert.assertEquals(split.phi().finalRound().winnerRiichi(), WinnerRiichi.SPLIT);
+      double[] mergedValues = new double[GrpFixtures.VARIANT.seats()];
+      double[] splitValues = new double[GrpFixtures.VARIANT.seats()];
+      for (GrpState state : uncovered) {
+        merged.phi().values(state, mergedValues);
+        split.phi().values(state, splitValues);
+        Assert.assertEquals(mergedValues, splitValues);
+      }
+      for (GrpState state : covered) {
+        merged.phi().values(state, mergedValues);
+        Assert.assertEquals(Arrays.stream(mergedValues).sum(), 0, 1e-9, state.toString());
+      }
     }
   }
 

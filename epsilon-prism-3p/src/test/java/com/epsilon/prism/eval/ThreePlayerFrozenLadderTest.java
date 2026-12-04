@@ -4,6 +4,7 @@ import com.epsilon.agent.eval.Alarm;
 import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.eval.DuelResult;
+import com.epsilon.agent.eval.EvaluationSettings;
 import com.epsilon.agent.eval.Signal;
 import com.epsilon.agent.eval.StoreEvent;
 import com.epsilon.agent.eval.TableSpec;
@@ -39,7 +40,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 /**
- * 三人打ちの系譜の凍結したラダー（{@link EvaluationJobs} と {@link com.epsilon.agent.eval.EvaluationSettings#scheduled}）を確かめる。
+ * 三人打ちの系譜の凍結したラダー（{@link EvaluationJobs} と {@link EvaluationSettings#scheduled}）を確かめる。
  * 合成の決闘（{@link SyntheticDuels}）で、次を確かめる。
  *
  * <ul>

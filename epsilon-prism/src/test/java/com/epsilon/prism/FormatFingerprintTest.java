@@ -1,5 +1,6 @@
 package com.epsilon.prism;
 
+import com.epsilon.agent.observe.ObservationSchema;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.auxiliary.OracleCodec;
 import com.epsilon.prism.auxiliary.OutcomeCodec;
@@ -36,8 +37,6 @@ public class FormatFingerprintTest {
   /** 四人打ちの観測（O）の形式は、以前の PRISM と同じフィンガープリントを持つ。 */
   @Test
   public void observationKeepsTheOldFingerprint() {
-    Assert.assertEquals(
-        com.epsilon.agent.observe.ObservationSchema.of(Variant.TENHOU_4P).fingerprint(),
-        "bb3db98cb8b5b43a");
+    Assert.assertEquals(ObservationSchema.of(Variant.TENHOU_4P).fingerprint(), "bb3db98cb8b5b43a");
   }
 }

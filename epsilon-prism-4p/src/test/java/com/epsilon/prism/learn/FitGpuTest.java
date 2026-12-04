@@ -10,7 +10,6 @@ import ai.djl.ndarray.NDArray;
 import ai.djl.nn.Parameter;
 import ai.djl.util.Pair;
 import com.epsilon.agent.runtime.NetworkDevices;
-import com.epsilon.prism.hip.HipLibrary;
 import com.epsilon.prism.model.AuxiliaryLoss;
 import com.epsilon.prism.model.PairLoss;
 import com.epsilon.prism.model.PrismNetwork;
@@ -35,7 +34,7 @@ import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
-/** BF16 の学習器でパラメーターを更新するテスト。対応する形では HIP の Attention を記録する。 */
+/** BF16 の学習器でパラメーターを更新するテスト。デバイスに学習カーネルがあれば、対応する形で Attention を記録する。 */
 public class FitGpuTest {
   private static final Logger log = LoggerFactory.getLogger(FitGpuTest.class);
 
@@ -59,12 +58,16 @@ public class FitGpuTest {
     }
   }
 
+  @Test(groups = "gpu", timeOut = 600_000)
+  public void gpuLearnerUpdatesTheBoardAndEvents() throws IOException {
+    gpuLearnerUpdatesTheNetwork(ShapeArm.V4.shape());
+  }
+
   /** 乱した重みから学習し、損失が下がり各部の重みが動くことを確かめる。 */
-  @Test(groups = "rocm", timeOut = 600_000, dataProvider = "gpuShapes")
+  @Test(groups = "gpu", timeOut = 600_000, dataProvider = "gpuShapes")
   public void gpuLearnerUpdatesTheNetwork(PrismShape shape) throws IOException {
-    if (Engine.getInstance().getGpuCount() == 0
-        || (shape.supportsAttentionTape() && !HipLibrary.bundled())) {
-      throw new SkipException("needs a GPU and the bundled libprism_hip.so");
+    if (Engine.getInstance().getGpuCount() == 0) {
+      throw new SkipException("needs a GPU");
     }
     FitPlan plan =
         new FitPlan(
@@ -76,7 +79,6 @@ public class FitGpuTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,
@@ -115,8 +117,7 @@ public class FitGpuTest {
     return new Object[][] {
       {new PrismShape.V2(64, 128, 64, 2)},
       {new PrismShape.V3(64, 128, 64, 128, 256, 128, true)},
-      {ShapeArm.V3.shape()},
-      {ShapeArm.V4_S.shape()}
+      {ShapeArm.V3.shape()}
     };
   }
 

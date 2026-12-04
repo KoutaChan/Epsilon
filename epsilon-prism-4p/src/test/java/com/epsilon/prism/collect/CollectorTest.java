@@ -57,6 +57,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -244,6 +245,53 @@ public class CollectorTest {
   private static Collected collect(int workers, int concurrent) {
     return collectGames(
         SAMPLING, null, SEED * 3, 100, 4, FLOOR, new HashedScorePolicy(), workers, concurrent);
+  }
+
+  @Test(timeOut = 120_000)
+  public void mainGameLimitRefillsAndDrainsAllBranches() throws IOException {
+    var ids = List.of(100L, 101L, 102L, 103L);
+    var observer =
+        new GameObserver() {
+          final HashSet<GameKey> live = new HashSet<>(), finished = new HashSet<>();
+          int peak;
+
+          @Override
+          public synchronized void advanced(GameKey game, FullView full) {
+            live.add(game);
+            peak = Math.max(peak, live.size());
+          }
+
+          @Override
+          public synchronized void gameEnded(GameKey game, TableState last) {
+            Assert.assertTrue(live.remove(game));
+            Assert.assertTrue(finished.add(game));
+          }
+        };
+    var cohort =
+        new Collector.Cohort(
+            TENHOU_4P,
+            SEED,
+            SEED * 3,
+            ids,
+            DrawOrder.SEAT_STREAMS,
+            SAMPLING,
+            null,
+            URA,
+            FLOOR,
+            TwinDiscard.TSUMOGIRI,
+            observer);
+    try (var table = new TableLoop(new TableSettings(16, 2, 1000L, 2, 2));
+        var temporary = new TemporaryCohort(null)) {
+      var result =
+          Collector.collect(
+              table, cohort, new BatchedHashedPolicy(true), SCORE_RANK, temporary.sink);
+      Assert.assertEquals(observer.peak, 2);
+      Assert.assertTrue(observer.live.isEmpty());
+      Assert.assertEquals(observer.finished, new HashSet<>(GameKey.onePerWall(ids)));
+      Assert.assertTrue(result.counts().forks() > 0);
+      Assert.assertTrue(result.counts().copies() > 0);
+      Assert.assertEquals(encoded(temporary.sealAndRead()), encoded(collect(1, 1).rows()));
+    }
   }
 
   /** 行の並びに依らない正準形（直列化したフレームを Base64 にして並べ替えたもの）。 */

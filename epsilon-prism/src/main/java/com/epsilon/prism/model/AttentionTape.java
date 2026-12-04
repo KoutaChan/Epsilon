@@ -272,7 +272,6 @@ public final class AttentionTape {
    * @param heads ヘッドの数
    * @param entries 領域あたりの値の数
    * @param scale 内積に掛ける倍率（native には float で渡す。djl-rocm の演算と同じ）
-   * @param causalFixedTokens 因果の Attention で全てのキーを読む固定トークンの数（因果でなければ 0）
    * @return 出力 [行, クエリ, A]（計算の型）
    * @throws IllegalArgumentException q か kv が連続していないとき
    */
@@ -285,8 +284,7 @@ public final class AttentionTape {
       NDArray table,
       int heads,
       int entries,
-      double scale,
-      int causalFixedTokens) {
+      double scale) {
     requireContiguous(query, "attention query");
     requireContiguous(keyValue, "attention keys and values");
     Shape queries = query.getShape();
@@ -302,7 +300,7 @@ public final class AttentionTape {
             Math.toIntExact(table.getShape().get(0) / entries),
             entries,
             (float) scale,
-            causalFixedTokens);
+            0);
     NDArray output = working.create(queries, query.getDataType());
     NDArray outFloat = working.create(queries, DataType.FLOAT32);
     NDArray logSumExp =

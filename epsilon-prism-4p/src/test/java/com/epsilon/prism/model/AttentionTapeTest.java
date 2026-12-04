@@ -7,15 +7,18 @@ import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.training.GradientCollector;
 import ai.djl.training.ParameterStore;
-import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.prism.auxiliary.TargetSchema;
 import com.epsilon.prism.backend.HipFixtures;
+import com.epsilon.prism.backend.HipParity;
 import com.epsilon.prism.input.HostBatch;
 import com.epsilon.prism.model.Batches.Batch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
@@ -25,14 +28,18 @@ import org.testng.annotations.Test;
 /**
  * {@link AttentionTape} のつなぎ込みを確かめる（CPU）。バックボーンの Attention と正規化を自動微分の外の参照の実装（{@link ReferenceAttention}）
  * に替え、そこで区切って逆伝播したときの損失・s・全てのパラメーターの勾配が、eager の経路（全て自動微分の中）と、和の順の違いを除いて同じ。
- * 形は v2 の深さ 2 と 3、型ごとの FFN の小さな形（候補層の 2 段目の有無）、V3 で、イベントの数の違う行を混ぜる。どちらの経路でも全ての
- * パラメーターに勾配が届く。順伝播の区切り（{@link Context#scoped}）で途中の配列を閉じても、閉じないときと損失・s・勾配がビットで同じ。
+ * 形は v2 の深さ 2 と 3、型ごとの FFN の小さな形（候補層の 2 段目の有無）、V3 で、イベントの数の違う行を混ぜる。盤を持つ V4 は、対局から
+ * 取った行で、盤の段をまたいで区切る。どちらの経路でも全てのパラメーターに勾配が届く。順伝播の区切り（{@link Context#scoped}）で途中の
+ * 配列を閉じても、閉じないときと損失・s・勾配がビットで同じ。
  * 記録しない使い方（{@link AttentionTape#forwardOnly}、アンカーの推論）では、s が推論の経路と同じ。
  */
 public class AttentionTapeTest {
   private static final Logger log = LoggerFactory.getLogger(AttentionTapeTest.class);
 
   private static final int[] EVENTS = {0, 3, 9, 17};
+
+  /** 盤を持つ V4 で比べる対局の行の数。 */
+  private static final int BOARD_ROWS = 12;
 
   /** 型ごとの FFN の小さな形（CPU で速く回す）。 */
   private static final PrismShape TYPED = new PrismShape.V3(64, 128, 64, 128, 256, 128, true);
@@ -58,6 +65,17 @@ public class AttentionTapeTest {
   }
 
   /**
+   * 盤を持つ V4 でも、つなぎ込みが勾配を落とさない（FP32 と BF16）。埋め込みの直後の盤の段と各層の後の盤の段は、葉と葉の間の自動微分の
+   * 木に入る。
+   */
+  @Test(timeOut = 600_000)
+  public void boardTapeKeepsTheGradients() {
+    for (Precision precision : Precision.values()) {
+      compare(new PrismShape.V4(), board(), precision);
+    }
+  }
+
+  /**
    * BF16（GPU の学習と同じ丸め）でも、つなぎ込みが勾配を落とさない。2 つの経路の差は和の順と、そこから来る BF16 の丸めの違い（正規化の
    * 出力にまれに出る 1 ulp がネットワークで広がる）だけで、どちらの経路も FP32 から丸めの分だけずれる（型ごとの小さな形で s が約 2.5%）。
    * そこで、記録する経路の s の FP32 からのずれが djl の経路の 1.25 倍以内で、テンソルごとの勾配の差が 5e-2 未満であることを見る
@@ -75,10 +93,10 @@ public class AttentionTapeTest {
   public void forwardOnlyKeepsTheInferenceScores(PrismShape shape) {
     try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
       PrismNetwork network = network(manager, shape);
-      Batch batch = Batches.build(rows(), 5);
-      float[] reference = infer(network, manager, batch, null);
+      Sample sample = sample(shape);
+      float[] reference = infer(network, manager, sample, null);
       float[] kernels =
-          infer(network, manager, batch, AttentionTape.forwardOnly(new ReferenceAttention()));
+          infer(network, manager, sample, AttentionTape.forwardOnly(new ReferenceAttention()));
       double error = relative(reference, kernels);
       log.info("PRISM-TAPE-INFERENCE shape={} scores rel={}", shape, String.format("%.3g", error));
       Assert.assertTrue(Batches.maxAbs(reference) > 1e-3f, "scores must be non-trivial");
@@ -86,23 +104,10 @@ public class AttentionTapeTest {
     }
   }
 
-  @Test(dataProvider = "eagerArms", dataProviderClass = ModelShapes.class)
-  public void unsupportedShapesRejectTheTapeBeforeOpeningIt(PrismShape shape) {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
-      AttentionTape tape = new AttentionTape(new ReferenceAttention());
-      PrismNetwork network = new PrismNetwork(FOUR_PLAYER, shape);
-      HostBatch batch = HipFixtures.encode(HipFixtures.mixedRows(1, 5), shape);
-      NetworkInputs inputs = NetworkInputs.of(manager, PinnedUploads.on(manager), batch);
-      Pass pass =
-          Pass.training(Precision.FLOAT32, new boolean[batch.plan().actions(0)], null, tape);
-      IllegalArgumentException error =
-          Assert.expectThrows(
-              IllegalArgumentException.class,
-              () -> network.forward(new ParameterStore(manager, false), inputs, pass));
-      Assert.assertTrue(
-          error.getMessage().contains("does not support an attention tape"), error.getMessage());
-      tape.open(manager);
-    }
+  /** 盤を持つ V4 の記録しない使い方: 推論の s が、djl-rocm の演算での推論と、和の順の違いを除いて同じ。 */
+  @Test(timeOut = 600_000)
+  public void forwardOnlyKeepsTheBoardInferenceScores() {
+    forwardOnlyKeepsTheInferenceScores(new PrismShape.V4());
   }
 
   /** 記録する使い方は推論では拒み、1 つの記録は 1 回の順伝播だけを記録する。 */
@@ -120,21 +125,22 @@ public class AttentionTapeTest {
 
   /**
    * 区切りで途中の配列を閉じる順伝播と、区切りを作らない順伝播（{@link Context.Intermediates#KEEP}）で、損失・s・全ての勾配がビットで
-   * 同じ（記録の有無、v2 の深さ 2 と型ごとの FFN の小さな形、FP32 と BF16）。どちらも作ったばかりの同じネットワークで 1 回だけ回す
+   * 同じ（記録の有無、v2 の深さ 2・型ごとの FFN の小さな形・盤を持つ V4、FP32 と BF16）。どちらも作ったばかりの同じネットワークで 1 回だけ回す
    * （勾配のバッファの有無で 0 の符号が変わらないように）。
    */
   @Test(timeOut = 600_000)
   public void closingIntermediatesKeepsEveryBit() {
     for (Precision precision : Precision.values()) {
-      for (PrismShape shape : List.of(Batches.small(PrismShape.MIN_DEPTH), TYPED)) {
+      for (PrismShape shape :
+          List.of(Batches.small(PrismShape.MIN_DEPTH), TYPED, new PrismShape.V4())) {
         for (boolean recorded : new boolean[] {false, true}) {
           try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
-            Batch batch = Batches.build(rows(), 5);
+            Sample sample = sample(shape);
             Outcome closed =
                 run(
                     network(manager, shape),
                     manager,
-                    batch,
+                    sample,
                     recorded,
                     precision,
                     Context.Intermediates.CLOSE);
@@ -142,7 +148,7 @@ public class AttentionTapeTest {
                 run(
                     network(manager, shape),
                     manager,
-                    batch,
+                    sample,
                     recorded,
                     precision,
                     Context.Intermediates.KEEP);
@@ -194,13 +200,59 @@ public class AttentionTapeTest {
     return rows;
   }
 
+  /**
+   * 1 回の順伝播と逆伝播に使う入力と教師。
+   *
+   * @param inputs マネージャーに入力を作る
+   * @param labels 行ごとの値の教師
+   * @param auxiliary 補助のヘッドの教師
+   */
+  private record Sample(
+      Function<NDManager, NetworkInputs> inputs,
+      List<ValueLabel> labels,
+      AuxiliaryLabels auxiliary) {}
+
+  /** 形に合う入力と教師。盤を持つ V4 は対局から取った行、ほかは合成した行。 */
+  private static Sample sample(PrismShape shape) {
+    return shape instanceof PrismShape.V4 ? board() : synthetic();
+  }
+
+  /** 合成した行（{@link #rows}）と、全ての手を測った乱数の教師。 */
+  private static Sample synthetic() {
+    Batch batch = Batches.build(rows(), 5);
+    return new Sample(batch::inputs, Batches.values(batch, 11), Batches.auxiliary(batch, 13));
+  }
+
+  /** 盤を持つ V4 の入力の形式で符号化した対局の行と、全ての手を測った乱数の教師。読みのヘッドは持たない。 */
+  private static Sample board() {
+    HostBatch host =
+        HipFixtures.encode(HipFixtures.mixedRows(BOARD_ROWS, 800), new PrismShape.V4());
+    HipParity.Actions actions = HipParity.Actions.of(host);
+    Random random = new Random(11);
+    List<ValueLabel> labels = new ArrayList<>();
+    for (int count : actions.rowCount()) {
+      float[] values = new float[count];
+      for (int i = 0; i < count; i++) {
+        values[i] = random.nextFloat() - 0.5f;
+      }
+      labels.add(new ValueLabel(values, 0.1f, 1f));
+    }
+    AuxiliaryLabels auxiliary =
+        Batches.auxiliary(
+            0,
+            actions.roles().length,
+            a -> TargetSchema.hasCandidateTargets(actions.roles()[a]),
+            13);
+    return new Sample(scope -> EagerStages.inputs(scope, host), labels, auxiliary);
+  }
+
   private static float[] infer(
-      PrismNetwork network, NDManager manager, Batch batch, AttentionTape attention) {
+      PrismNetwork network, NDManager manager, Sample sample, AttentionTape attention) {
     try (NDManager step = manager.newSubManager()) {
       return network
           .forward(
               new ParameterStore(manager, false),
-              batch.inputs(step),
+              sample.inputs().apply(step),
               Pass.inference(Precision.FLOAT32, attention))
           .scores()
           .toFloatArray();
@@ -208,9 +260,12 @@ public class AttentionTapeTest {
   }
 
   private static void compare(PrismShape shape, Precision precision) {
+    compare(shape, synthetic(), precision);
+  }
+
+  private static void compare(PrismShape shape, Sample batch, Precision precision) {
     try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
       PrismNetwork network = network(manager, shape);
-      Batch batch = Batches.build(rows(), 5);
       Outcome reference =
           run(network, manager, batch, false, precision, Context.Intermediates.CLOSE);
       Outcome tape = run(network, manager, batch, true, precision, Context.Intermediates.CLOSE);
@@ -281,12 +336,12 @@ public class AttentionTapeTest {
   private static Outcome run(
       PrismNetwork network,
       NDManager manager,
-      Batch batch,
+      Sample sample,
       boolean recorded,
       Precision precision,
       Context.Intermediates intermediates) {
-    List<ValueLabel> labels = Batches.values(batch, 11);
-    AuxiliaryLabels auxiliary = Batches.auxiliary(batch, 13);
+    List<ValueLabel> labels = sample.labels();
+    AuxiliaryLabels auxiliary = sample.auxiliary();
     boolean[] measured = ValueLabel.measured(labels);
     PrismLoss loss = new PrismLoss(AuxiliaryLoss.standard());
     float value;
@@ -297,7 +352,7 @@ public class AttentionTapeTest {
       Outputs outputs =
           network.forward(
               new ParameterStore(manager, false),
-              batch.inputs(step),
+              sample.inputs().apply(step),
               Pass.training(precision, measured, auxiliary, tape),
               intermediates);
       NDArray total = loss.total(step, outputs, labels, auxiliary, 1f, labels.size(), 1f);

@@ -4,6 +4,7 @@ import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.Vocabulary;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * フィールドの enum から、トークンの列と埋め込みの名前空間を一度だけ作る。入力のライター、ネットワーク、推論カーネルの表はどれもこれを引き、
@@ -11,6 +12,9 @@ import java.util.Objects;
  *
  * <p>列はフィールドの宣言の順に置き、繰り返しのあるフィールドは繰り返しの数だけ列を続ける。名前空間は列ごとの語彙の累積和で、列 c の値 v
  * は埋め込みの表の {@code columnOffsets()[c] + v} 行を引く。列にも名前空間にも、隙間や重なりはない。
+ *
+ * <p>入力の機能が足すフィールド（{@link FieldSpec.BoundedField#feature}）は、その機能を持つ形式でだけ置く。基本のフィールドより後に宣言
+ * するので、基本のフィールドの列と名前空間は機能を足しても動かない。
  *
  * <p>作った後は変わらないので、複数のスレッドから読んでよい。列を引くメソッドはメモリを割り当てない。
  *
@@ -29,10 +33,22 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
   private final FieldSpec.Coding[] columnCoding;
   private final int tableSize;
 
-  private TokenLayout(Class<E> type, Variant variant) {
+  private TokenLayout(Class<E> type, Variant variant, Set<InputFeature> features) {
     this.type = Objects.requireNonNull(type, "type");
     fields = type.getEnumConstants();
-    present = Vocabulary.of(type, variant).constants();
+    boolean added = false;
+    for (E field : fields) {
+      if (field.feature() != null) {
+        added = true;
+      } else if (added) {
+        throw new IllegalStateException(
+            type.getSimpleName() + "." + field.name() + " must precede the feature fields");
+      }
+    }
+    present =
+        Vocabulary.of(type, variant).constants().stream()
+            .filter(field -> field.enabled(features))
+            .toList();
     specs = new FieldSpec[fields.length];
     firstColumn = new int[fields.length];
     int columns = 0;
@@ -69,7 +85,20 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
    */
   public static <E extends Enum<E> & FieldSpec.BoundedField> TokenLayout<E> of(
       Class<E> type, Variant variant) {
-    return new TokenLayout<>(type, variant);
+    return new TokenLayout<>(type, variant, Set.of());
+  }
+
+  /**
+   * フィールドの enum から、入力の機能が足すフィールドも含めた配置を作る。
+   *
+   * @param type フィールドの enum
+   * @param features 形式が持つ入力の機能
+   * @param <E> フィールドの enum
+   * @return 配置
+   */
+  public static <E extends Enum<E> & FieldSpec.BoundedField> TokenLayout<E> of(
+      Class<E> type, Variant variant, Set<InputFeature> features) {
+    return new TokenLayout<>(type, variant, features);
   }
 
   /**
@@ -171,6 +200,16 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
    */
   public int[] columnOffsets() {
     return columnOffset.clone();
+  }
+
+  /**
+   * 列のフィールドを返す。
+   *
+   * @param column 列
+   * @return フィールド
+   */
+  public E field(int column) {
+    return fields[columnField[column]];
   }
 
   /**

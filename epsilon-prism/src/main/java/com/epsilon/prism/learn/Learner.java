@@ -163,7 +163,7 @@ final class Learner implements AutoCloseable {
     loss =
         new PrismLoss(
             plan.auxiliary(), plan.learner().rowAnchor(), plan.learner().rowAnchorDiscards());
-    pair = plan.learner().loss().objective(plan.learner().classWeight());
+    pair = PairLoss.objective(plan.learner().classWeight());
     this.gain = gain;
     this.runtime = runtime;
     kernels = new TrainingKernels[devices.size()];

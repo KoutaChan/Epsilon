@@ -124,7 +124,7 @@ public final class WeightPack {
         buffer,
         layout.header().weight(WeightField.TILE_RELATION, 0),
         layout.header().elements(WeightField.TILE_RELATION, 0),
-        layout.format().tileTokens().relations());
+        layout.format().tileRelationTable());
     return new WeightPack(layout, buffer, version);
   }
 
@@ -138,13 +138,8 @@ public final class WeightPack {
   public static PackedWeights publication(PrismNetwork network, long generation) {
     var layout = WeightLayout.of(network);
     var pack = build(layout, network, generation);
-    var codes = network.format().candidateCodes();
-    int[] restoration =
-        layout.reusableEventPrefix() && !codes.slots().isEmpty()
-            ? codes.restoration(network.format())
-            : new int[0];
     return new PackedWeights(
-        network.declaration(), generation, pack.buffer(), layout.planOptions(), restoration);
+        network.declaration(), generation, pack.buffer(), layout.planOptions(), new int[0]);
   }
 
   public WeightLayout layout() {

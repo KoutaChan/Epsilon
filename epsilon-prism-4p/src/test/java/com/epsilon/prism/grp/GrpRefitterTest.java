@@ -16,7 +16,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.OptionalInt;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -25,8 +24,8 @@ import org.testng.annotations.Test;
 /**
  * 時点 n での GRP の再学習 1 回（{@link GrpRefitter}）のテスト。n までの範囲の記録で学習し、候補を grp/candidates の下に試行の名前で書いて、
  * TRAINED の行を書く。試行の番号は、refits.jsonl と候補のディレクトリ（書きかけも含む）の続きから振る。使用中の Φ が点数だけなら、範囲の
- * 半荘が信頼する数（{@code grpTrustGames}）に届くまでは学習せず、届いたらゼロから学習する。WARM で前のネットワークから続けて学ぶのは、
- * 同じ形の自己対局の候補からだけ。停止のフラグで止めた試行は何も残さない。半減期 τ は、構造を替えた直後の 8 反復は 1 で、監視で範囲を
+ * 半荘が信頼する数（{@code grpTrustGames}）に届くまでは学習せず、届いたらゼロから学習する。WARM では、使う項目が同じ形のネットワーク
+ * なら、自己対局の候補でも run の外から来た g000 でも、そこから続けて学ぶ。停止のフラグで止めた試行は何も残さない。半減期 τ は、構造を替えた直後の 8 反復は 1 で、監視で範囲を
  * 広げている間は 2 倍になる。grp-refit は run の control に要求を置くだけで（置いた数だけ番号の順に待つ）、自前の GRP でない run では
  * 使い方の誤りとして拒む。
  */
@@ -129,20 +128,6 @@ public class GrpRefitterTest {
         PhiControl.requestRefit(run, operations, null).request(), new Request.GrpRefit(5));
     Assert.assertEquals(
         PhiControl.requestRefit(run, operations, 3).request(), new Request.GrpRefit(3));
-    Assert.assertEquals(TrustTrial.latestCohort(files), OptionalInt.of(5));
-  }
-
-  /** 半荘の記録の先頭の項目の id が、そのコホートに効いた項目と違えば、grp-trust の計測（{@link TrustTrial}）は拒む。 */
-  @Test
-  public void theTrustTrialRefusesGamesRecordedUnderAnotherEntry() throws Exception {
-    GrpFixtures.record(
-        files, 4, GrpFixtures.scoreEntry("other", 1), GrpFixtures.games(4000L, 30, 4));
-    IllegalArgumentException refused =
-        Assert.expectThrows(
-            IllegalArgumentException.class, () -> TrustTrial.run(files, setup(), 3, 4, 2));
-    Assert.assertTrue(
-        refused.getMessage().startsWith("Cohort 4 was recorded with other, not g000"),
-        refused.getMessage());
   }
 
   /** 行を消したコホートの半荘も、学び直しの範囲に入る。 */
@@ -202,9 +187,71 @@ public class GrpRefitterTest {
     Assert.assertEquals(GrpRefitter.attemptId(1024, 12), "g1024-a12");
   }
 
-  /** WARM でも、n ＋ 1 に使う項目が同じ形の自己対局の候補のときだけ、そのネットワークから続けて学ぶ。ほかはゼロから学習する。 */
+  /**
+   * run の外から来た GRP から始めた run でも、WARM では g000 のネットワークと q が学び直す形と同じなら、その重みから続けて学ぶ。候補は
+   * 白紙からの学び直しと同じ範囲・同じ親で残り、関門の種類（置き換え）は変わらない。g000 が別の種類のモデル（GruSinkhorn）なら
+   * ゼロから学習する。g000 のチェックポイントの中身が項目の sha と違えば、学ばずに例外を投げる。
+   */
   @Test(groups = "native")
-  public void warmStartsOnlyFromASelfTrainedNetworkOfTheSameShape() throws Exception {
+  public void warmStartsFromAnOutsideCheckpointOfTheSameShape() throws Exception {
+    Path outside = Files.createTempDirectory("prism-refit-outside");
+    try {
+      GrpFiles started = new GrpFiles(outside);
+      Path start = GrpFixtures.network(outside.resolve("start"), 3);
+      Path q =
+          GrpFixtures.outcomes(
+              outside.resolve("start-q"), GrpRefitter.outcomeShape(GrpFixtures.VARIANT), 4, 0.3);
+      PhiSetup setup = GrpFixtures.grpStart(start, "phi.start.outcomes=" + q, "phi.grp.threads=1");
+      GrpFixtures.writeState(outside, 6);
+      PhiEntry initial = PhiHistory.initialize(started, setup);
+      Assert.assertFalse(initial.candidate());
+      for (int t = 1; t <= 5; t++)
+        GrpFixtures.recordCounted(started, t, initial, GrpFixtures.played(t, 1000L * t, 30, t));
+      RefitRecord warm =
+          GrpRefitter.refit(started, setup, 4, RefitCause.SCHEDULE, () -> false).orElseThrow();
+      Assert.assertEquals(warm.status(), RefitStatus.TRAINED, warm.detail());
+      Assert.assertEquals(warm.init(), GrpInit.WARM);
+      Assert.assertEquals(warm.parent(), PhiEntry.INITIAL_ID);
+      Assert.assertEquals(warm.window(), new RecencyWindow(4, 2.0, 64));
+      Assert.assertTrue(warm.detail().contains("q init=WARM"), warm.detail());
+      new SwitchWatchRecord(5, PhiEntry.INITIAL_ID, "", null, null, false, false, "")
+          .append(started);
+      new GrpLifecycle(started, setup).lateGate(4);
+      RefitRecord gated = RefitRecord.latest(RefitRecord.readAll(started), warm.id()).orElseThrow();
+      Assert.assertNotNull(gated.gate(), gated.status() + " " + gated.detail());
+      Assert.assertTrue(
+          gated.status() == RefitStatus.READY || gated.status() == RefitStatus.REJECTED,
+          gated.status().toString());
+
+      Files.write(start.resolve("weights.f32"), new byte[] {1, 2, 3, 4});
+      Assert.assertThrows(
+          IOException.class,
+          () -> GrpRefitter.refit(started, setup, 5, RefitCause.SCHEDULE, () -> false));
+      Assert.assertTrue(RefitRecord.latestAt(RefitRecord.readAll(started), 5).isEmpty());
+    } finally {
+      Snapshot.deleteTree(outside);
+    }
+    Path other = Files.createTempDirectory("prism-refit-gru");
+    try {
+      GrpFiles started = new GrpFiles(other);
+      PhiSetup setup =
+          GrpFixtures.grpStart(GrpFixtures.gru(other.resolve("start"), 5), "phi.grp.threads=1");
+      GrpFixtures.writeState(other, 6);
+      PhiEntry initial = PhiHistory.initialize(started, setup);
+      for (int t = 1; t <= 5; t++)
+        GrpFixtures.record(started, t, initial, GrpFixtures.games(1000L * t, 30, t));
+      RefitRecord scratch =
+          GrpRefitter.refit(started, setup, 4, RefitCause.SCHEDULE, () -> false).orElseThrow();
+      Assert.assertEquals(scratch.status(), RefitStatus.TRAINED, scratch.detail());
+      Assert.assertEquals(scratch.init(), GrpInit.SCRATCH, "another model trains from scratch");
+    } finally {
+      Snapshot.deleteTree(other);
+    }
+  }
+
+  /** WARM では、n ＋ 1 に使う項目が同じ形のネットワークなら、そのネットワークから続けて学ぶ。別の形ならゼロから学習する。 */
+  @Test(groups = "native")
+  public void warmStartsFromANetworkOfTheSameShape() throws Exception {
     Path same = GrpFixtures.network(run.resolve("same"), 1);
     Path other =
         GrpFixtures.network(

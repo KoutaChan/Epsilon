@@ -33,7 +33,8 @@ WorkspaceLayout::WorkspaceLayout(const PlanShape& shape, const ExecutionPlan& pl
   capacity[ordinal(Region::kScores)] = static_cast<size_t>(shape.actions) * sizeof(float);
   capacity[ordinal(Region::kEventKeyValue)] =
       static_cast<size_t>(a.copiedEventLayers()) * shape.events * pairWidth * sizeof(uint16_t);
-  capacity[ordinal(Region::kRereadMemory)] = a.reread() ? shape.tokens() * pairWidth * sizeof(uint16_t) : 0;
+  capacity[ordinal(Region::kRereadMemory)] =
+      a.reread() ? (a.eventReread() ? shape.tokens() : shape.fixed()) * pairWidth * sizeof(uint16_t) : 0;
   // 全トークンの層と固定クエリの層は n を、候補層は Cross-Attention のキーとバリューを、device::Buffer の 32 bit のバイトオフセットで読む。
   require(capacity[ordinal(Region::kNormalized)] <= kBufferBytes,
           "the normalized region of " + std::to_string(capacity[ordinal(Region::kNormalized)]) +

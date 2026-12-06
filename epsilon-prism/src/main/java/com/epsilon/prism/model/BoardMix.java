@@ -29,11 +29,11 @@ final class BoardMix extends Module {
     up = weight(Weight.UP.parameter, new Shape(Weight.UP.dimensions(hidden, stage, variant)));
   }
 
-  /** 問いと組を行、キーを列にした和の行列を作る。 */
+  /** 問いと組を行、キーを列にした和の行列を、全ての組について作る。 */
   static float[] adjacency(TileTokens tokens) {
     int tiles = tokens.count();
     int[] bits = BoardLayout.memberships(tokens);
-    int groups = BoardLayout.Group.values().length;
+    int groups = BoardLayout.GROUPS;
     float[] result = new float[tiles * groups * tiles];
     for (int q = 0; q < tiles; q++) {
       for (int k = 0; k < tiles; k++) {

@@ -94,42 +94,44 @@ public class BoardMixTest {
               suit.suited() ? otherSuits : 0,
               suit.suited() ? (shortSuit ? 2 : 9) : 0,
               suit.suited() ? 0 : suit.size(),
-              tokens.count()
+              tokens.count(),
+              suit.suited() && !shortSuit && rank >= 3 ? 1 : 0,
+              suit.suited() && !shortSuit && rank <= 5 ? 1 : 0
             },
             variant + "/" + q);
       }
     }
   }
 
-  @Test
-  public void boardCommutesWithSuitSwapAndInteriorRankShift() {
+  @Test(dataProvider = "boardArms", dataProviderClass = ModelShapes.class)
+  public void boardCommutesWithSuitSwapAndInteriorRankShift(PrismShape shape) {
     for (Variant variant : Variant.values()) {
       TileTokens tokens = TileTokens.of(variant);
       int tiles = tokens.count();
       try (var manager = NDManager.newBaseManager(Device.cpu())) {
         manager.getEngine().setRandomSeed(125);
-        var stage = new BoardMix(new PrismShape.V4(), 0, variant);
+        var stage = new BoardMix(shape, 0, variant);
         stage.initialize(manager, DataType.FLOAT32);
-        NDArray matrix =
+        NDArray groups =
             manager.create(
-                BoardMix.adjacency(tokens),
-                new Shape(tiles * BoardLayout.Group.values().length, tiles));
+                BoardMix.adjacency(tokens), new Shape(tiles * BoardLayout.GROUPS, tiles));
         for (Precision precision : Precision.values()) {
           var ctx = new Context(new ParameterStore(manager, false), manager, precision, false);
+          NDArray matrix = groups;
           float[][] output = new float[3][];
           for (int move = 0; move < output.length; move++) {
             int delta = move == 2 ? 3 : 0;
-            float[] x = new float[tiles * 256],
+            float[] x = new float[tiles * shape.hidden()],
                 raw = new float[tiles * BoardLayout.rawChannels(variant)];
             for (int group = 0; group < 2; group++) {
               int base = ((group == 0) != (move == 1)) ? Tiles.P1 : Tiles.S1;
               for (int rank = 1; rank <= 3; rank++) {
                 int t = tokens.token(base + rank + delta);
                 raw[t * BoardLayout.rawChannels(variant) + rank] = group + 1;
-                x[t * 256 + group * 9 + rank] = rank;
+                x[t * shape.hidden() + group * 9 + rank] = rank;
               }
             }
-            NDArray state = ctx.toCompute(manager.create(x, new Shape(1, tiles, 256)));
+            NDArray state = ctx.toCompute(manager.create(x, new Shape(1, tiles, shape.hidden())));
             NDArray facts =
                 ctx.toCompute(
                     manager.create(raw, new Shape(1, tiles, BoardLayout.rawChannels(variant))));

@@ -565,16 +565,8 @@ void launchValueGraph(int hidden, const ValueGraphArgs& args, gpu::Stream stream
                                 " gate path features, got " + std::to_string(args.actionExactWidth));
   }
   const dim3 grid((args.rows + kRowsPerGroup - 1) / kRowsPerGroup);
-  switch (hidden) {
-    case kWidthProjected.width:
-      valueGraphKernel<kWidthProjected.width><<<grid, dim3(kThreads), 0, stream>>>(args);
-      break;
-    case kWidthFolded.width:
-      valueGraphKernel<kWidthFolded.width><<<grid, dim3(kThreads), 0, stream>>>(args);
-      break;
-    default:
-      throw std::invalid_argument("value composition has no specialisation for hidden " + std::to_string(hidden));
-  }
+  forWidth(hidden,
+           [&](auto width) { valueGraphKernel<decltype(width)::value><<<grid, dim3(kThreads), 0, stream>>>(args); });
   PRISM_GPU(gpu::lastError());
 }
 

@@ -92,7 +92,7 @@ final class ModelDeclaration {
         codes.slots().stream()
             .map(s -> new Segment(s.parameter(), s.column(), s.firstRow(), s.rows()))
             .toList();
-    var stages = CollectionOrder.stages(shape.candidateSegments(), shape.reread());
+    var stages = CollectionOrder.stages(shape.candidateSegments(), shape.candidateStages());
     var roles =
         format.roles().stream()
             .map(role -> new Role(role.name(), Composition.valueOf(role.composition().name())))
@@ -154,7 +154,7 @@ final class ModelDeclaration {
         BoardLayout.STAGES.atEntry(),
         BoardLayout.STAGES.afterEachLayer() ? shape.layers().size() : 0,
         BoardLayout.CHANNELS,
-        BoardLayout.Group.values().length,
+        BoardLayout.GROUPS,
         BoardLayout.rawChannels(format.variant()),
         BoardLayout.meldKinds(format.variant()),
         tile.column(TileField.HAND),

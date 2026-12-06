@@ -9,6 +9,7 @@ import com.epsilon.mahjong.rules.AbortiveDraw;
 import com.epsilon.mahjong.rules.RuleFlag;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.score.RiichiState;
+import com.epsilon.mahjong.score.SetYaku;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.prism.input.InputSchema.OpenSuit;
 
@@ -39,6 +40,10 @@ final class RowFacts {
   final SuitCanonicalizer suits;
   final PublicSeatFacts seats;
   final TileSafety safety;
+
+  /** 相手の読みの事実。形式が {@link InputFeature#READING_FACTS} を持たなければ null。 */
+  private final ReadingFacts reading;
+
   final ScoreLadder ladder;
   final TransitionHands hands = new TransitionHands();
   final ShapeAnalysis shapes;
@@ -77,8 +82,9 @@ final class RowFacts {
     tiles = new TileCounts(variant);
     seatFacts = new SeatFacts(variant);
     suits = new SuitCanonicalizer(variant);
-    seats = new PublicSeatFacts(seatCount);
+    seats = new PublicSeatFacts(variant, schema.has(InputFeature.YAKU_FACTS));
     safety = new TileSafety(seatCount);
+    reading = schema.has(InputFeature.READING_FACTS) ? new ReadingFacts(seatCount) : null;
     ladder = new ScoreLadder(variant);
     shapes = new ShapeAnalysis(variant);
     waits = new WaitScoring(variant);
@@ -102,6 +108,9 @@ final class RowFacts {
     physicalOf = suits.tileOrder().physicalOf;
     seats.load(o, events, seatFacts, tiles);
     safety.load(events, seatFacts);
+    if (reading != null) {
+      reading.load(events);
+    }
     ladder.load(o);
     projectionReady = false;
     hands.load(o, tiles, seatFacts);
@@ -233,7 +242,7 @@ final class RowFacts {
     for (int seat = 0; seat < seatCount; seat++) {
       int seatWind = PublicSeatFacts.seatWindTile(observation, seat);
       for (int honor = Tiles.TON; honor < Tiles.KINDS; honor++) {
-        int han = PublicSeatFacts.yakuhai(honor, seatWind, roundWind);
+        int han = SetYaku.yakuhaiHan(honor, seatWind, roundWind);
         if (han != 0) column.count(token(honor), seat, han);
       }
     }
@@ -269,6 +278,13 @@ final class RowFacts {
       for (var grade : SAFETIES) {
         column.values(this, first, seat - 1, grade, safety.mask(seat, grade));
       }
+    }
+  }
+
+  /** 各相手の手が変わってから通った牌を書く。 */
+  void passedSinceChange(InputColumn column) {
+    for (int seat = 1; seat < seatCount; seat++) {
+      column.flags(this, seat - 1, reading.passedSinceChange(seat));
     }
   }
 

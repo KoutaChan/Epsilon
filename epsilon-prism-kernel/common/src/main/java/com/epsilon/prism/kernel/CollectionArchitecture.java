@@ -64,9 +64,7 @@ public record CollectionArchitecture(
         model.temperature(),
         layers,
         model.candidateWidth(),
-        model.stages().contains(ModelSchema.Stage.EVENT_REREAD)
-            ? CandidateStages.REREAD
-            : CandidateStages.ONE,
+        CandidateStages.of(model.stages()),
         model.gateWidth(),
         Math.toIntExact(gates),
         model.roles().size(),
@@ -128,7 +126,7 @@ public record CollectionArchitecture(
     CollectionCapabilities.Width capability = CollectionCapabilities.width(hidden);
     if (capability == null
         || (!capability.standard() && !capability.core())
-        || (stages == CandidateStages.REREAD && !capability.reread())) {
+        || (stages.reread() && !capability.reread())) {
       throw new IllegalArgumentException(
           "Collection kernels do not support hidden " + hidden + " with " + stages);
     }
@@ -271,7 +269,16 @@ public record CollectionArchitecture(
 
   /** 候補層の 2 段目を持つなら true。 */
   public boolean reread() {
-    return stages != CandidateStages.ONE;
+    return stages.reread();
+  }
+
+  /**
+   * 候補層の 2 段目が引くコードの表の行数を返す。イベントも読む 2 段目は、遷移のコードの後ろにイベントのキーの行を持つ。
+   *
+   * @return 表の行数
+   */
+  public int rereadCodes() {
+    return stages.events() ? counts.rereadCodes() : counts.keyCodes();
   }
 
   /** 最後の正規化がゲインを持つ組。最後の層の FFN の組と同じ。 */
@@ -288,7 +295,10 @@ public record CollectionArchitecture(
    */
   public boolean holds(WeightField weight, int entry) {
     return switch (weight.index()) {
-      case SINGLE -> entry == 0 && (!weight.reread() || reread());
+      case SINGLE ->
+          entry == 0
+              && (!weight.reread()
+                  || (weight == WeightField.REREAD_EVENT_NORM ? stages.events() : reread()));
       case LAYER -> entry >= 0 && entry < depth();
       case FFN -> {
         if (entry == WeightField.CANDIDATE_FFN) {

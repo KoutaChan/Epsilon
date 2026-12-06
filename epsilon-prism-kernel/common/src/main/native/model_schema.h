@@ -118,7 +118,8 @@ enum class Stage : int32_t {
   CANDIDATE_FFN = 4,
   EVENT_REREAD = 5,
   DISCARD_VALUE = 6,
-  COMPOSE_VALUES = 7
+  COMPOSE_VALUES = 7,
+  FIXED_REREAD = 8
 };
 inline Stage readStage(InputReader& in) {
   switch (in.positive()) {
@@ -136,6 +137,8 @@ inline Stage readStage(InputReader& in) {
       return Stage::DISCARD_VALUE;
     case 7:
       return Stage::COMPOSE_VALUES;
+    case 8:
+      return Stage::FIXED_REREAD;
     default:
       throw std::invalid_argument("Unknown Stage ID");
   }

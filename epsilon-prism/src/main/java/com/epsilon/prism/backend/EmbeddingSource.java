@@ -1,7 +1,7 @@
 package com.epsilon.prism.backend;
 
-import com.epsilon.prism.input.FieldSpec;
 import com.epsilon.prism.input.InputBlob.Tensor;
+import com.epsilon.prism.input.InputFeature;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.TokenLayout;
 import com.epsilon.prism.kernel.EmbeddingTable;
@@ -13,7 +13,7 @@ import java.util.function.Function;
 /**
  * 埋め込みのカーネルに渡す、1 つの入力の形式・1 つのトークンの型の情報。フィールドの並び、入力の領域、ネットワークの
  * パラメーターの名前を持つ。並べ方はネットワークの埋め込み（TokenEmbedding と CandidateLayer の前半）と同じで、形式の宣言から作る。
- * 埋め込むフィールドを列の順に [埋め込み × d] で並べ、その後に 2 値のフィールドのフラグ（列の順）、数値、厳密な値を並べる。
+ * 埋め込むフィールドを列の順に [埋め込み × d] で並べ、その後に 2 値・段階のフィールドのフラグ（列の順）、数値、厳密な値を並べる。
  */
 final class EmbeddingSource {
 
@@ -111,8 +111,9 @@ final class EmbeddingSource {
   private final int[] embedded;
   private final int[] vocabularies;
   private final int[] namespaces;
-  private final boolean[] added;
+  private final int[] stages;
   private final int[] flags;
+  private final int[] units;
   private final int scalars;
   private final int exacts;
 
@@ -126,7 +127,7 @@ final class EmbeddingSource {
     int embeddedCount = 0;
     int flagCount = 0;
     for (int column = 0; column < layout.width(); column++) {
-      if (layout.coding(column) == FieldSpec.Coding.FLAG) {
+      if (layout.coding(column).dense()) {
         flagColumns[flagCount++] = column;
       } else {
         embeddedColumns[embeddedCount++] = column;
@@ -134,13 +135,18 @@ final class EmbeddingSource {
     }
     embedded = Arrays.copyOf(embeddedColumns, embeddedCount);
     flags = Arrays.copyOf(flagColumns, flagCount);
+    units = new int[flagCount];
+    for (int i = 0; i < flagCount; i++) {
+      units[i] = layout.unit(flags[i]);
+    }
     vocabularies = new int[embeddedCount];
     namespaces = new int[embeddedCount];
-    added = new boolean[embeddedCount];
+    stages = new int[embeddedCount];
     for (int i = 0; i < embeddedCount; i++) {
       vocabularies[i] = columnVocabularies[embedded[i]];
       namespaces[i] = columnNamespaces[embedded[i]];
-      added[i] = layout.field(embedded[i]).feature() != null;
+      InputFeature feature = layout.field(embedded[i]).feature();
+      stages[i] = feature == null ? 0 : 1 + feature.tableStage();
     }
     scalars = kind.scalar == null ? 0 : format.width(kind.scalar);
     exacts = kind.exact == null ? 0 : format.width(kind.exact);
@@ -223,14 +229,28 @@ final class EmbeddingSource {
     return embedded.length;
   }
 
-  /** 埋め込むフィールドが、入力の機能が足したフィールドなら true。 */
-  boolean added(int index) {
-    return added[index];
+  /**
+   * 埋め込むフィールドを組の表に入れる段を返す。
+   *
+   * @return 基本のフィールドは 0、入力の機能が足したフィールドは 1 + 機能の段（{@link InputFeature#tableStage}）
+   */
+  int stage(int index) {
+    return stages[index];
   }
 
-  /** 2 値のフィールドの列（列の順）。 */
+  /** 2 値・段階のフィールドの列（列の順）。 */
   int[] flags() {
     return flags.clone();
+  }
+
+  /**
+   * 表に折り込まない特徴の刻みを返す。ネットワークは、入力の領域にある値をこの数で割って読む。
+   *
+   * @param index 特徴の番号（{@link #dense} の順）
+   * @return 段階のフィールドなら刻み、ほかは 1
+   */
+  int unit(int index) {
+    return index < units.length ? units[index] : 1;
   }
 
   /** 表に折り込まない特徴の数（フラグ・数値・厳密な値）。 */

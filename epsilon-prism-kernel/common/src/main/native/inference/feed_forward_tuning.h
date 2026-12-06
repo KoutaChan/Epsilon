@@ -14,6 +14,10 @@ template <>
 struct MlpTileFor<kWidthProjected.width> {
   static constexpr MlpTuning tile = KernelTuning::kProjectedMlp;
 };
+template <>
+struct MlpTileFor<kWidthLarge.width> {
+  static constexpr MlpTuning tile = KernelTuning::kLargeMlp;
+};
 
 // イベントページの予算から射影表に配分する行数の上限。
 inline constexpr int kProjectionRowBudget = kProjectionRows;

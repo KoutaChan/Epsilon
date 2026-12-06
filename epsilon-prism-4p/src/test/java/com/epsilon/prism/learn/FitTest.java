@@ -892,7 +892,7 @@ public class FitTest {
   @DataProvider
   public Object[][] refitArms() {
     return new Object[][] {
-      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4},
+      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4}, {ShapeArm.V4_H384},
     };
   }
 

@@ -1,6 +1,8 @@
 package com.epsilon.prism.input;
 
 import com.epsilon.agent.observe.codec.SchemaDigest;
+import com.epsilon.mahjong.rules.Vocabulary;
+import com.epsilon.mahjong.score.MeldYaku;
 
 /** 基本の入力に加える列と、公開履歴の読み方。 */
 public enum InputFeature {
@@ -59,7 +61,43 @@ public enum InputFeature {
     void describe(SchemaDigest digest, InputFormat format) {
       digest.with(name(), "honors replace tile ids/" + fields(format.tile()));
     }
+  },
+  /** 牌のトークンに、各相手の手が変わってから通った牌の印を足す。 */
+  READING_FACTS {
+    @Override
+    void describe(SchemaDigest digest, InputFormat format) {
+      digest.with(name(), fields(format.tile()));
+    }
+  },
+  /** 席のトークンに、公開した面子から見てまだ作れる役の印を足す。 */
+  YAKU_FACTS {
+    @Override
+    void describe(SchemaDigest digest, InputFormat format) {
+      digest.with(name(), fields(format.seat()) + Vocabulary.of(MeldYaku.class, format.variant()));
+    }
+  },
+  /** 牌のトークンに、自分の手番でその牌を打った後の手の事実を足す。 */
+  DISCARD_FACTS {
+    @Override
+    void describe(SchemaDigest digest, InputFormat format) {
+      digest.with(name(), fields(format.tile()));
+    }
+
+    @Override
+    public int tableStage() {
+      return 1;
+    }
   };
+
+  /**
+   * この機能が足した埋め込みの列を、推論の重みの束の組の表に入れる段を返す。同じ段の機能の列は一緒に組に入れ、後の段の機能の列は、前の段までの
+   * 列を全て入れた後に入れる。そのため、後の段の機能を足しても、前の段までの列の組は変わらない。
+   *
+   * @return 段（0 以上）
+   */
+  public int tableStage() {
+    return 0;
+  }
 
   /** この機能が足したフィールドの名前・書き方・語彙・繰り返しを、宣言の順に並べる。 */
   <E extends Enum<E> & FieldSpec.BoundedField> String fields(TokenLayout<E> layout) {
@@ -67,8 +105,7 @@ public enum InputFeature {
     for (E field : layout.fields()) {
       if (field.feature() != this) continue;
       FieldSpec spec = layout.spec(field);
-      fields.append(field).append(':').append(spec.coding()).append(':');
-      fields.append(spec.vocabulary()).append('x').append(spec.repeats()).append(',');
+      fields.append(field).append(':').append(spec.describe()).append(',');
     }
     return fields.toString();
   }

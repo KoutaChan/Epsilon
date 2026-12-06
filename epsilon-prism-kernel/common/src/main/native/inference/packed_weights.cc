@@ -1,4 +1,5 @@
 #include "packed_weights.h"
+#include "collection_capabilities.h"
 #include "input_dimensions.h"
 #include "plan_checks.h"
 #include "relation_layout.h"
@@ -22,7 +23,8 @@ int ffnWidth(const Architecture& a, int entry) {
 bool entryHeld(const Architecture& a, Weight weight, int entry) {
   switch (weightIndex(weight)) {
     case WeightIndex::kSingle:
-      return entry == 0 && (!rereadWeight(weight) || a.reread());
+      return entry == 0 &&
+             (!rereadWeight(weight) || (weight == Weight::kRereadEventNorm ? a.eventReread() : a.reread()));
     case WeightIndex::kLayer:
       return entry >= 0 && entry < a.depth;
     case WeightIndex::kFfn:
@@ -222,6 +224,11 @@ PackedWeights::PackedWeights(const PlanShape& shape) {
   }
   add(Weight::kKeyValue, 0, 0, 2 * att, h);
   add(Weight::kCandidateOutput, 0, 0, h, att);
+  // 層 0 の射影を埋め込みに折り込む幅で、盤の入口の後に局・席・牌の Q・K・V を作り直す W_qkv。
+  const WidthCapability* capability = widthCapability(h);
+  if (shape.hasBoard() && capability != nullptr && capability->folded) {
+    add(Weight::kQkv, 0, 0, 3 * att, h);
+  }
   // 2 つ目からの局・席・牌の層が使うイベントのキーとバリュー（作るのは最後の全トークンの層の前段 FFN）: W_qkv の k・v の行 [A, 3A)。
   int firstKv = a.allTokenLayers() + (shape.options.has(PlanOptions::kCausal) ? 0 : 1);
   for (int l = firstKv; l < a.depth; ++l) {

@@ -139,7 +139,12 @@ public final class PrismNetwork extends AbstractBlock {
   @FunctionalInterface
   private interface SecondStage {
     NDArray read(
-        Context context, NetworkInputs inputs, BatchIndex index, NDArray start, Backbone backbone);
+        Context context,
+        NetworkInputs inputs,
+        BatchIndex index,
+        NDArray start,
+        NDArray states,
+        NDArray events);
   }
 
   private final TokenEmbedding embedding;
@@ -175,18 +180,10 @@ public final class PrismNetwork extends AbstractBlock {
     finalNorm = addChildBlock("finalNorm", new RmsNorm((PrismShape.TokenTrunk) shape));
     CandidateLayer.Features features = shape.candidateFeatures(format);
     candidate = addChildBlock("candidate", new CandidateLayer(shape, format, features));
-    CandidateReread reread =
-        shape.reread() ? addChildBlock("reread", new CandidateReread(shape, format)) : null;
-    secondStage =
-        switch (shape.candidateStages()) {
-          case ONE -> (context, inputs, index, start, backbone) -> start;
-          case REREAD ->
-              (context, inputs, index, start, backbone) ->
-                  reread.fromEncoded(
-                      context, inputs, index, start, backbone.states(), backbone.events());
-        };
-    keepEvents =
-        shape.candidateStages() == CandidateStages.REREAD || encoders.length - allTokenLayers > 1;
+    CandidateStages stages = shape.candidateStages();
+    CandidateReread eventReread =
+        stages.events() ? addChildBlock("reread", new CandidateReread(shape, format)) : null;
+    keepEvents = stages.events() || encoders.length - allTokenLayers > 1;
     discardValue = addChildBlock("discardValue", new DiscardValue(shape, format));
     gates = addChildBlock("gates", new ValueGraphHead(shape, format));
     reading =
@@ -204,6 +201,15 @@ public final class PrismNetwork extends AbstractBlock {
     } else {
       board = new BoardMix[0];
     }
+    // 局・席・牌だけを読む 2 段目は最後に作る。2 段目を持たない形と、ほかの重みの並びと初期値が同じになる。
+    CandidateReread reread =
+        stages == CandidateStages.FIXED_REREAD
+            ? addChildBlock("reread", new CandidateReread(shape, format))
+            : eventReread;
+    secondStage =
+        reread == null
+            ? (context, inputs, index, start, states, events) -> start
+            : reread::fromEncoded;
     declaration = ModelDeclaration.of(shape, format, inferenceParameters());
   }
 
@@ -296,7 +302,7 @@ public final class PrismNetwork extends AbstractBlock {
     }
     NDArray decision = states.get(new NDIndex(":, {}, :", TokenType.ROUND.first(format)));
     NDArray transitions = candidate.forward(context, inputs, index, states);
-    transitions = secondStage.read(context, inputs, index, transitions, backbone);
+    transitions = secondStage.read(context, inputs, index, transitions, states, backbone.events());
     NDArray values = discardValue.forward(context, transitions, inputs.get(Tensor.DISCARD_EXACT));
     NDArray representations = context.toFloat(transitions);
     NDArray scores =
@@ -321,7 +327,8 @@ public final class PrismNetwork extends AbstractBlock {
 
   /**
    * 盤を持つ形のバックボーン。埋め込みの後と各層の後に盤の段を通す。Attention の記録があれば、各層の入力（盤の段の出力）を葉にする。
-   * 盤の段は葉と葉の間の自動微分の木に入る。最後の層の後の盤の出力は、最後の正規化だけが読む。
+   * 盤の段は葉と葉の間の自動微分の木に入る。最後の層の後の盤の出力は、最後の正規化だけが読む。局・席・牌の層が 2 つ以上あれば、最初の
+   * 局・席・牌の層の入力のイベントを、後の局・席・牌の層の入力に付け直す（{@link #fixedLayers} と同じ）。
    */
   private Backbone boardBackbone(
       Context context, NetworkInputs inputs, BatchIndex index, NDArray tokens, NDArray codes) {
@@ -331,13 +338,21 @@ public final class PrismNetwork extends AbstractBlock {
     int entry = BoardLayout.STAGES.atEntry();
     NDArray states = context.cut(mixTiles(context, tokens, raw, sums, 0, entry));
     NDArray mask = index.tokenMask.array();
+    NDArray events = null;
     for (int layer = 0; layer < encoders.length; layer++) {
-      int queries = layer < allTokenLayers ? index.tokens : format.fixedTokens();
+      boolean fixed = layer >= allTokenLayers;
+      if (layer == allTokenLayers && keepEvents) {
+        events = events(states, index);
+      }
+      int queries = fixed ? format.fixedTokens() : index.tokens;
       states = encoders[layer].forward(context, states, mask, codes, queries);
       if (BoardLayout.STAGES.afterEachLayer()) {
         states = mixTiles(context, states, null, sums, entry + layer, 1);
       }
       if (layer + 1 < encoders.length) {
+        if (fixed && events != null) {
+          states = NDArrays.concat(new NDList(states, events), 1);
+        }
         states = context.cut(states);
       }
     }

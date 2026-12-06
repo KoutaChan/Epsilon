@@ -273,6 +273,16 @@ public final class RowInputWriter {
   }
 
   /**
+   * 牌のトークンのフィールドを書くライターを返す。
+   *
+   * @param token 牌のトークンの番号
+   * @return その牌のトークンに付けたライター
+   */
+  public TokenWriter<TileField> tile(int token) {
+    return tile.at(token);
+  }
+
+  /**
    * 遷移のフィールドを書くライターを返す。
    *
    * @param transition 行の中の遷移の番号
@@ -633,6 +643,17 @@ public final class RowInputWriter {
     }
 
     /**
+     * 繰り返しのある、2 値のフィールドを書く。
+     *
+     * @param field {@link Coding#FLAG} のフィールド
+     * @param index 繰り返しの番号
+     * @param value 値
+     */
+    public void flag(F field, int index, boolean value) {
+      draft[base + column(field, index, Coding.FLAG)] = value ? (byte) 1 : (byte) 0;
+    }
+
+    /**
      * 数え上げのフィールドを書く。上限で頭打ちにするフィールドは、呼び出し元が先に {@link Ids#saturated} を通す。
      *
      * @param field {@link Coding#COUNT} のフィールド
@@ -653,6 +674,29 @@ public final class RowInputWriter {
      */
     public void count(F field, int index, int value) {
       draft[base + column(field, index, Coding.COUNT)] = checkedCount(field, index, value);
+    }
+
+    /**
+     * 段階のフィールドを書く。
+     *
+     * @param field {@link Coding#LEVEL} のフィールド
+     * @param value 段階
+     * @throws IllegalStateException 段階がフィールドの語彙の外のとき
+     */
+    public void level(F field, int value) {
+      draft[base + column(field, Coding.LEVEL)] = checkedCount(field, 0, value);
+    }
+
+    /**
+     * 繰り返しのある、段階のフィールドを書く。
+     *
+     * @param field {@link Coding#LEVEL} のフィールド
+     * @param index 繰り返しの番号
+     * @param value 段階
+     * @throws IllegalStateException 段階がフィールドの語彙の外のとき
+     */
+    public void level(F field, int index, int value) {
+      draft[base + column(field, index, Coding.LEVEL)] = checkedCount(field, index, value);
     }
 
     /**
@@ -741,7 +785,7 @@ public final class RowInputWriter {
       return value;
     }
 
-    /** 数え上げの値がフィールドの語彙に収まるかを確かめる（{@link TokenLayout#requireValid} と同じ「値 &lt; 語彙」）。 */
+    /** 数え上げ・段階の値がフィールドの語彙に収まるかを確かめる（{@link TokenLayout#requireValid} と同じ「値 &lt; 語彙」）。 */
     private byte checkedCount(F field, int index, int value) {
       if (value < 0 || value > kinds[field.ordinal()]) {
         throw new IllegalStateException(

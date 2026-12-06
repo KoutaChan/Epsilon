@@ -29,12 +29,10 @@ public class ShapeArchitectureTest {
 
   @DataProvider
   public Object[][] parameterCounts() {
-    long post =
-        BoardLayout.STAGES.afterEachLayer() ? 2L * (256 + 64 * 256 + 64 * 576 + 256 * 64) : 0;
     return new Object[][] {
       {ShapeArm.V2, 1939604L, 1766610L},
       {ShapeArm.V3, 4885780L, 4712786L},
-      {ShapeArm.V4, 2028964L + post, 1955562L + post},
+      {ShapeArm.V4, 3957228L, 3883826L},
     };
   }
 
@@ -68,7 +66,9 @@ public class ShapeArchitectureTest {
   @Test
   public void armsKeepTheirLayerCounts() {
     Assert.assertThrows(IllegalArgumentException.class, () -> ShapeArm.V3.shape(2));
-    Assert.assertEquals(ShapeArm.V4.shape().layers(), ShapeArm.V2.shape().layers());
+    Assert.assertEquals(
+        ShapeArm.V4.shape().layers().stream().map(EncoderLayerShape::role).toList(),
+        ShapeArm.V2.shape().layers().stream().map(EncoderLayerShape::role).toList());
   }
 
   private static final TokenCounts FOUR_PLAYERS = new TokenCounts(4, 34, 109, 23, 110);
@@ -84,13 +84,33 @@ public class ShapeArchitectureTest {
   @DataProvider
   public Object[][] shapes() {
     EncoderLayerShape v3Fixed = fixed(new FeedForwardShape.Typed(1536, 768));
+    EncoderLayerShape all1536 =
+        new EncoderLayerShape(LayerRole.ALL_TOKENS, new FeedForwardShape.Shared(1536));
+    EncoderLayerShape fixed1536 = fixed(new FeedForwardShape.Shared(1536));
     return new Object[][] {
+      {ShapeArm.V4.shape(), List.of(all1536, fixed1536), 1536, CandidateStages.FIXED_REREAD, 256},
       {
-        ShapeArm.V4.shape(),
-        List.of(ALL_512, fixed(new FeedForwardShape.Shared(512))),
-        512,
-        CandidateStages.ONE,
+        ModelShapes.DEEP_BOARD,
+        List.of(all1536, fixed1536, fixed1536),
+        1536,
+        CandidateStages.FIXED_REREAD,
         256
+      },
+      {
+        ShapeArm.V4_H384.shape(),
+        List.of(all1536, fixed1536),
+        1536,
+        CandidateStages.FIXED_REREAD,
+        384
+      },
+      {
+        ShapeArm.V4_H512.shape(),
+        List.of(
+            new EncoderLayerShape(LayerRole.ALL_TOKENS, new FeedForwardShape.Shared(2048)),
+            fixed(new FeedForwardShape.Shared(2048))),
+        2048,
+        CandidateStages.FIXED_REREAD,
+        512
       },
       {
         PrismShape.standard(2),
@@ -151,7 +171,7 @@ public class ShapeArchitectureTest {
     Assert.assertEquals(architecture.stages(), stages);
     Assert.assertEquals(architecture.reread(), shape.reread());
     Assert.assertEquals(architecture.gate(), gate);
-    Assert.assertEquals(architecture.hidden(), CollectionArchitecture.HIDDEN);
+    Assert.assertEquals(architecture.hidden(), shape.hidden());
     Assert.assertEquals(architecture.epsilon(), (float) shape.epsilon());
     Assert.assertEquals((double) architecture.scale(), EagerStages.scale(), 0.0);
     Assert.assertEquals(architecture.tau(), EagerStages.tau());

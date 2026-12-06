@@ -28,6 +28,7 @@ public interface KernelProvider {
     CANDIDATE_ATTENTION,
     CANDIDATE_FFN,
     EVENT_REREAD,
+    FIXED_REREAD,
     DISCARD_VALUE,
     COMPOSE_VALUES,
     FULL_SUBMISSION,

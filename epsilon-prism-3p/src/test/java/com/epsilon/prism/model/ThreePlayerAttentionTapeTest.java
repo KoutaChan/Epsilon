@@ -92,9 +92,7 @@ public class ThreePlayerAttentionTapeTest {
 
   @DataProvider
   public Object[][] coreSizes() {
-    long post =
-        BoardLayout.STAGES.afterEachLayer() ? 2L * (256 + 64 * 256 + 64 * 576 + 256 * 64) : 0;
-    return new Object[][] {{ShapeArm.V4, 2020967L + post, 1947694L + post}};
+    return new Object[][] {{ShapeArm.V4, 3948127L, 3874854L}};
   }
 
   @Test(dataProvider = "coreSizes")

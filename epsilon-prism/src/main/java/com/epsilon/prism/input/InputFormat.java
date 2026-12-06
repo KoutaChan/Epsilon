@@ -120,7 +120,7 @@ public final class InputFormat {
     roles = Vocabulary.of(ActionRole.class, variant);
     winFields = Vocabulary.of(WinExact.class, variant);
     round = TokenLayout.of(RoundField.class, variant);
-    seat = TokenLayout.of(SeatField.class, variant);
+    seat = TokenLayout.of(SeatField.class, variant, features);
     tile = TokenLayout.of(TileField.class, variant, features);
     tileRelations =
         has(InputFeature.CROSS_SUIT_RANK_DELTA)
@@ -385,8 +385,7 @@ public final class InputFormat {
       if (constant instanceof VariantScoped scoped && !scoped.in(variant)) continue;
       if (((BoundedField) constant).feature() != null) continue;
       FieldSpec spec = ((BoundedField) constant).spec(variant);
-      fields.append(constant).append(':').append(spec.coding()).append(':');
-      fields.append(spec.vocabulary()).append('x').append(spec.repeats()).append(',');
+      fields.append(constant).append(':').append(spec.describe()).append(',');
       if (spec.values() != null) {
         valueTypes.putIfAbsent(spec.values().type(), spec.values());
       }

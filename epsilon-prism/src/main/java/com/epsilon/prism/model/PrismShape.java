@@ -10,6 +10,7 @@ import com.epsilon.prism.kernel.FeedForwardShape;
 import com.epsilon.prism.kernel.LayerRole;
 import com.epsilon.prism.kernel.TokenCounts;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
@@ -83,9 +84,7 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
      */
     public V2 {
       requireWidths(hidden, ffn, gate);
-      if (depth < MIN_DEPTH || depth > MAX_DEPTH) {
-        throw new IllegalArgumentException("depth must be 2 or 3: " + depth);
-      }
+      requireDepth(depth);
     }
 
     /**
@@ -171,7 +170,7 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
 
   boolean reread();
 
-  /** 候補の段数と、読み直しのキー・バリューを取り出す位置。 */
+  /** 候補の段数と、2 段目が読むトークン。 */
   default CandidateStages candidateStages() {
     return reread() ? CandidateStages.REREAD : CandidateStages.ONE;
   }
@@ -216,16 +215,52 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
     }
   }
 
-  /** 入口と幹の各層の後に牌の近傍和を取り、全トークンの双方向の Attention で公開履歴を読む。 */
-  record V4() implements TokenTrunk {
-    @Override
-    public int hidden() {
-      return 256;
+  /**
+   * 入口と幹の各層の後に牌の近傍和を取り、全トークンの双方向の Attention で公開履歴を読む。牌の入力に相手の読みの事実
+   * （{@link InputFeature#READING_FACTS}）と、自分の手番でその牌を打った後の手の事実（{@link InputFeature#DISCARD_FACTS}）を、
+   * 席の入力に公開した面子から見てまだ作れる役（{@link InputFeature#YAKU_FACTS}）を持つ。盤の段は {@link BoardLayout.Group} の全ての
+   * 近傍の組（同じ色の ±3 まで）の和を取り、候補層は遷移ごとに局・席・牌を読み直す 2 段目（{@link CandidateStages#FIXED_REREAD}）を持つ。
+   *
+   * @param hidden 隠れ状態の幅 H（64 の倍数）。ヘッドの隠れ層の幅 G も同じ
+   * @param depth バックボーンの層の数 L（{@link #MIN_DEPTH} から {@link #MAX_DEPTH}）。層 0 が全トークンを更新し、後の層は局・席・牌を更新する
+   * @param ffn 幹の層の FFN の幅（128 の倍数）
+   * @param candidate 候補層の FFN の幅（128 の倍数）
+   */
+  record V4(int hidden, int depth, int ffn, int candidate) implements TokenTrunk {
+
+    /** 隠れ状態の幅の既定値。 */
+    public static final int HIDDEN = 256;
+
+    /** 幹の層と候補層の FFN の幅の既定値。 */
+    public static final int FFN = 1536;
+
+    private static final Set<InputFeature> FEATURES =
+        Set.copyOf(
+            EnumSet.of(
+                InputFeature.CANDIDATE_SEGMENTS,
+                InputFeature.PUBLIC_ORDER_EVENTS,
+                InputFeature.TILE_RANK_SUIT,
+                InputFeature.CROSS_SUIT_RANK_DELTA,
+                InputFeature.ABORTIVE_DISCARDS,
+                InputFeature.BOARD_TILES,
+                InputFeature.READING_FACTS,
+                InputFeature.YAKU_FACTS,
+                InputFeature.DISCARD_FACTS));
+
+    /**
+     * 形を確かめる。
+     *
+     * @throws IllegalArgumentException 幅が倍数の決まりを外れるか、深さが範囲の外のとき
+     */
+    public V4 {
+      requireWidths(hidden, ffn, hidden);
+      requireFfn("candidate", candidate);
+      requireDepth(depth);
     }
 
-    @Override
-    public int ffn() {
-      return 512;
+    /** 幅・深さ・FFN の幅が既定（{@link #HIDDEN}・{@link #DEFAULT_DEPTH}・{@link #FFN}）の形を作る。 */
+    public V4() {
+      this(HIDDEN, DEFAULT_DEPTH, FFN, FFN);
     }
 
     @Override
@@ -233,25 +268,25 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
       return hidden();
     }
 
-    @Override
-    public int depth() {
-      return 2;
-    }
-
+    /**
+     * 候補層の 2 段目を持つ。
+     *
+     * @return true
+     */
     @Override
     public boolean reread() {
-      return false;
+      return true;
+    }
+
+    /** 2 段目は局・席・牌だけを読む。この幹は、最後の正規化の後にイベントの表現を持たない。 */
+    @Override
+    public CandidateStages candidateStages() {
+      return CandidateStages.FIXED_REREAD;
     }
 
     @Override
     public Set<InputFeature> inputFeatures() {
-      return Set.of(
-          InputFeature.CANDIDATE_SEGMENTS,
-          InputFeature.PUBLIC_ORDER_EVENTS,
-          InputFeature.TILE_RANK_SUIT,
-          InputFeature.CROSS_SUIT_RANK_DELTA,
-          InputFeature.ABORTIVE_DISCARDS,
-          InputFeature.BOARD_TILES);
+      return FEATURES;
     }
 
     @Override
@@ -268,6 +303,13 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
     if (gate <= 0 || gate % CollectionArchitecture.GATE_STEP != 0) {
       throw new IllegalArgumentException(
           "gate must be a positive multiple of " + CollectionArchitecture.GATE_STEP + ": " + gate);
+    }
+  }
+
+  private static void requireDepth(int depth) {
+    if (depth < MIN_DEPTH || depth > MAX_DEPTH) {
+      throw new IllegalArgumentException(
+          "depth must be " + MIN_DEPTH + " to " + MAX_DEPTH + ": " + depth);
     }
   }
 
@@ -340,13 +382,13 @@ public sealed interface PrismShape permits PrismShape.TokenTrunk {
   /**
    * 候補層の FFN の幅を返す。
    *
-   * @return {@link V2} なら F、{@link V3} なら候補層の幅
+   * @return {@link V2} なら F、{@link V3}・{@link V4} なら候補層の幅
    */
   default int candidateFfn() {
     return switch (this) {
       case V2 v2 -> v2.ffn();
       case V3 v3 -> v3.candidate();
-      case V4 v4 -> v4.ffn();
+      case V4 v4 -> v4.candidate();
     };
   }
 

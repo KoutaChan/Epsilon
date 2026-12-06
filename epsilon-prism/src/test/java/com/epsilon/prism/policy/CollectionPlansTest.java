@@ -82,7 +82,12 @@ public class CollectionPlansTest {
     var hip = new Fake(Backend.HIP, true, "");
     for (Backend backend : Backend.values()) {
       var expected = backend == Backend.HIP ? hip : cuda;
-      for (PrismShape shape : List.of(ShapeArm.V4.shape(), PrismShape.standard())) {
+      for (PrismShape shape :
+          List.of(
+              ShapeArm.V4.shape(),
+              new PrismShape.V4(PrismShape.V4.HIDDEN, 3, PrismShape.V4.FFN, PrismShape.V4.FFN),
+              new PrismShape.V4(384, 3, PrismShape.V4.FFN, PrismShape.V4.FFN),
+              PrismShape.standard())) {
         var plans =
             select(FOUR_PLAYER, shape, Precision.BFLOAT16, backend, List.of(cuda, hip))
                 .orElseThrow();
@@ -101,6 +106,16 @@ public class CollectionPlansTest {
         select(THREE_PLAYER, ShapeArm.V3.shape(), Precision.BFLOAT16, Backend.HIP, List.of(hip))
             .orElseThrow();
     assertSame(published.devices().get(GPUS.getFirst()).provider(), hip);
+  }
+
+  /** 幅 512 は、静的な共有メモリが 64 KB の HIP だけが専用カーネルで実行し、CUDA は eager で計算する。 */
+  @Test
+  public void largeWidthRunsOnHipKernelsOnly() {
+    var shape = ShapeArm.V4_H512.shape();
+    List<KernelProvider> providers =
+        List.of(new Fake(Backend.CUDA, true, ""), new Fake(Backend.HIP, true, ""));
+    assertTrue(select(FOUR_PLAYER, shape, Precision.BFLOAT16, Backend.HIP, providers).isPresent());
+    assertTrue(select(FOUR_PLAYER, shape, Precision.BFLOAT16, Backend.CUDA, providers).isEmpty());
   }
 
   @Test

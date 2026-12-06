@@ -291,31 +291,35 @@ std::vector<board::BoardWeights> Plan::inspectBoardWeights(const char* host, siz
   return stages;
 }
 
-void Plan::mixBoard(int stage, const BatchShape& batch) {
+void Plan::mixBoard(int stage, const BatchShape& batch, const float* nextGain) {
   const Architecture& a = shape_.architecture;
-  auto* tiles = regionSpan<uint16_t>(Region::kResidual, size_t(1 + a.seats) * batch.rows * a.hidden).data;
+  const size_t first = size_t(1 + a.seats) * batch.rows * a.hidden;
+  auto* tiles = regionSpan<uint16_t>(Region::kResidual, first).data;
+  auto* normalized = nextGain != nullptr ? regionSpan<uint16_t>(Region::kNormalized, first).data : nullptr;
   board::mix(shape_.board, boardWeights_.at(stage), stage < shape_.board.entries, boardNeighbors_,
              section<uint8_t>(batch, Section::kTileCategory).data, packed_.header.width(Section::kTileCategory),
-             batch.rows, a.seats, a.tiles, a.hidden, a.epsilon(), tiles, boardScratch_, stream_);
+             batch.rows, a.seats, a.tiles, a.hidden, a.epsilon(), tiles, boardScratch_, stream_, nextGain, normalized);
 }
 
 void Plan::prepareBoard(const BatchShape& batch) {
   const Architecture& a = shape_.architecture;
-  for (int i = 0; i < shape_.board.entries; ++i) mixBoard(i, batch);
+  const int last = shape_.board.entries - 1;
+  for (int i = 0; i < last; ++i) mixBoard(i, batch);
+  if (!kernels_.capability.folded) {
+    mixBoard(last, batch, weight<float>(Weight::kAttentionNorm, 0).data);
+    return;
+  }
+  mixBoard(last, batch);
   const int width = 3 * a.attention();
   board::normalizedProjection(
       regionSpan<uint16_t>(Region::kResidual, 0).data, weight<float>(Weight::kAttentionNorm, 0).data, a.epsilon(),
-      weight<uint16_t>(Weight::kQkv, 0).data, weight<float>(Weight::kQkvBias, 0).data, a.fixed() * batch.rows, a.hidden,
-      width, regionSpan<uint16_t>(Region::kQkv0, 0).data, boardScratch_, stream_);
+      weight<uint16_t>(Weight::kQkv, 0).data, mlpFragments(Weight::kQkv, 0), weight<float>(Weight::kQkvBias, 0),
+      a.fixed() * batch.rows, a.hidden, width, regionSpan<uint16_t>(Region::kQkv0, 0), boardScratch_, stream_);
 }
 
 void Plan::mixBoardAfterLayer(int layer, const BatchShape& batch, const MlpArgs& args) {
   if (shape_.board.boards <= shape_.board.entries) return;
-  const Architecture& a = shape_.architecture;
-  const size_t first = size_t(1 + a.seats) * batch.rows * a.hidden;
-  board::mixNormalized(shape_.board, boardWeights_.at(shape_.board.entries + layer), boardNeighbors_, batch.rows,
-                       a.tiles, a.hidden, a.epsilon(), args.x.data + first, args.nextNorm.data,
-                       args.normalized.data + first, boardScratch_, stream_);
+  mixBoard(shape_.board.entries + layer, batch, args.nextNorm.data);
 }
 
 void Plan::chooseHotOffsets(const void* input, const BatchShape& batch) {
@@ -575,7 +579,7 @@ void Plan::submitEmbed(const PlanStep&, const BatchShape& batch) {
       index = {reinterpret_cast<int*>(workspace_ + layout_.projectionIndexOffset), allTokens, projectionCache_};
       indexLayerInputs(args, packed_.header.embedding, index, stream_);
     }
-    kernels_.projectedEmbed(args, weight<float>(Weight::kAttentionNorm, 0), normalized, index, stream_);
+    kernels_.projectedEmbed(hidden, args, weight<float>(Weight::kAttentionNorm, 0), normalized, index, stream_);
   } else {
     kernels_.embed(hidden, args, blocks, embedShared_, stream_);
   }
@@ -670,17 +674,17 @@ void Plan::submitAttention(const PlanStep& step, const BatchShape& batch) {
   if (firstFixed && kernels_.pageAttention) {
     args.eventKeyValue = {reinterpret_cast<const uint16_t*>(pageFixedKeys_),
                           size_t(pageSlots_) * 2 * shape_.attention()};
-    kernels_.pageAttention(args, {pageMap_ + batch.rows, size_t(batch.events)}, a.headPairs(), groupRows_,
+    kernels_.pageAttention(hidden, args, {pageMap_ + batch.rows, size_t(batch.events)}, a.headPairs(), groupRows_,
                            splitShortPagedHeads_, stream_);
   } else if (step.causal) {
     if (paged_) args.eventKeyValue = {reinterpret_cast<const uint16_t*>(pageMap_), size_t(batch.rows) * 2};
     if (paged_ && kernels_.sharedProjection) {
       ProjectionIndex index{reinterpret_cast<int*>(workspace_ + layout_.projectionIndexOffset), allTokens,
                             projectionCache_};
-      kernels_.sharedProjection(args, index, regionSpan<uint16_t>(Region::kQkv0, 0), a.headPairs(), groupRows_,
+      kernels_.sharedProjection(hidden, args, index, regionSpan<uint16_t>(Region::kQkv0, 0), a.headPairs(), groupRows_,
                                 stream_);
     } else {
-      kernels_.causal(args, a.headPairs(), groupRows_, stream_);
+      kernels_.causal(hidden, args, a.headPairs(), groupRows_, stream_);
     }
   } else {
     kernels_.attention(hidden, folded, args, a.headPairs(), groupRows_, stream_);
@@ -775,9 +779,10 @@ void Plan::submitMlpLast(const PlanStep& step, const BatchShape& batch) {
     kernels_.mlp(hidden, mlp, stream_);
     mixBoard(shape_.board.entries + layer, batch);
     board::candidateMemory(mlp.x.data, weight<float>(Weight::kFinalNorm, ordinal(TokenGroup::kAll)).data, a.epsilon(),
-                           weight<uint16_t>(Weight::kKeyValue, 0).data, weight<float>(Weight::kKeyValueBias, 0).data,
-                           batch.rows, a.seats, a.tiles, hidden, regionSpan<uint16_t>(Region::kState, 0).data,
-                           regionSpan<uint16_t>(Region::kMemory, 0).data, boardScratch_, stream_);
+                           weight<uint16_t>(Weight::kKeyValue, 0).data, mlpFragments(Weight::kKeyValue, 0),
+                           weight<float>(Weight::kKeyValueBias, 0), tokens, hidden,
+                           regionSpan<uint16_t>(Region::kState, 0).data, regionSpan<uint16_t>(Region::kMemory, 0),
+                           boardScratch_, stream_);
     return;
   }
   MlpKvArgs args{};
@@ -882,12 +887,14 @@ void Plan::submitReread(const PlanStep&, const BatchShape& batch) {
   args.relationWidth = packed_.header.width(Section::kRelation);
   args.relationTile = packed_.header.value(Schema::kRelationTile);
   args.keyCodes = a.keyCodes;
+  args.codeWidth = packed_.header.width(Section::kTransitionCode);
   args.rowWidth = packed_.header.width(Section::kRowColumn);
   args.rowFirstTransition = packed_.header.value(Schema::kRowFirstTransition);
   args.rowFirstEvent = packed_.header.value(Schema::kRowFirstEvent);
   args.rowEvents = packed_.header.value(Schema::kRowEvents);
   args.discardExactWidth = packed_.header.width(Section::kDiscardExact);
   args.gate = a.gate;
+  args.events = a.eventReread();
   args.epsilon = a.epsilon();
   args.scale = a.scale();
   kernels_.reread(hidden, args, stream_);

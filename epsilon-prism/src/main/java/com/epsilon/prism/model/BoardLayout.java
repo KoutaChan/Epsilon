@@ -50,6 +50,7 @@ public final class BoardLayout {
 
   public static final Stages STAGES = new Stages(2, true);
 
+  /** 牌の近傍の組。ordinal は所属ビットの位置で、混ぜる重みが組を読む順でもある。 */
   public enum Group {
     SELF,
     LEFT_ONE,
@@ -59,14 +60,19 @@ public final class BoardLayout {
     OTHER_SUITS_SAME_RANK,
     WHOLE_SUIT,
     HONOR_FAMILY,
-    ALL;
+    ALL,
+    LEFT_THREE,
+    RIGHT_THREE;
 
     private int bit() {
       return 1 << ordinal();
     }
   }
 
-  /** 各組の所属ビットを、問い・キーの順に並べる。 */
+  /** 盤の段が和を取る近傍の組の数（{@link Group} の全て）。 */
+  public static final int GROUPS = Group.values().length;
+
+  /** 全ての組の所属ビットを、問い・キーの順に並べる。 */
   public static int[] memberships(TileTokens tokens) {
     int tiles = tokens.count();
     int[] result = new int[tiles * tiles];
@@ -83,10 +89,12 @@ public final class BoardLayout {
             bits |= Group.WHOLE_SUIT.bit();
             bits |=
                 switch (k - q) {
+                  case -3 -> Group.LEFT_THREE.bit();
                   case -2 -> Group.LEFT_TWO.bit();
                   case -1 -> Group.LEFT_ONE.bit();
                   case 1 -> Group.RIGHT_ONE.bit();
                   case 2 -> Group.RIGHT_TWO.bit();
+                  case 3 -> Group.RIGHT_THREE.bit();
                   default -> 0;
                 };
           } else {
@@ -118,7 +126,7 @@ public final class BoardLayout {
         case NORM -> new long[] {hidden};
         case DOWN ->
             new long[] {CHANNELS - (stage < STAGES.atEntry() ? rawChannels(variant) : 0), hidden};
-        case MIX -> new long[] {CHANNELS, Group.values().length * CHANNELS};
+        case MIX -> new long[] {CHANNELS, GROUPS * CHANNELS};
         case UP -> new long[] {hidden, CHANNELS};
       };
     }

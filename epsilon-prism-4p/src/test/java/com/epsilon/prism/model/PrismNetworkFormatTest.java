@@ -3,19 +3,29 @@ package com.epsilon.prism.model;
 import static com.epsilon.prism.input.InputSchema.FOUR_PLAYER;
 
 import ai.djl.Device;
+import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
+import ai.djl.ndarray.types.DataType;
+import ai.djl.ndarray.types.Shape;
 import ai.djl.training.ParameterStore;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
 import com.epsilon.prism.backend.HipFixtures;
+import com.epsilon.prism.input.InputFormat;
+import com.epsilon.prism.input.InputSchema.TileField;
+import com.epsilon.prism.kernel.EncoderLayerShape;
+import com.epsilon.prism.kernel.FeedForwardShape;
+import com.epsilon.prism.kernel.LayerRole;
 import com.epsilon.prism.run.Snapshot;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -71,6 +81,117 @@ public class PrismNetworkFormatTest {
       Assert.assertThrows(IOException.class, () -> PrismNetwork.readHeader(directory));
     } finally {
       Snapshot.deleteTree(root);
+    }
+  }
+
+  /**
+   * V4 は隠れ状態の幅・深さ・FFN の幅を全て書き、書いた値の形に読む。どれかが欠けた形は読まず、大きさの違う形は既定の形の重みを読まない。
+   */
+  @Test
+  public void v4WritesEverySize() throws IOException {
+    Path root = Files.createTempDirectory("prism-sizes");
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      PrismShape shape = new PrismShape.V4();
+      PrismShape candidate =
+          new PrismShape.V4(
+              PrismShape.V4.HIDDEN, PrismShape.DEFAULT_DEPTH, PrismShape.V4.FFN, 1024);
+      PrismShape deep = new PrismShape.V4(384, 3, 1536, 1536);
+      Assert.assertEquals(shape, new PrismShape.V4(256, 2, 1536, 1536));
+      Assert.assertEquals(shape, ShapeArm.V4.shape());
+      for (EncoderLayerShape layer : shape.layers()) {
+        Assert.assertEquals(layer.ffn(), new FeedForwardShape.Shared(1536));
+      }
+      Assert.assertEquals(shape.candidateFfn(), 1536);
+      Assert.assertEquals(candidate.ffn(), PrismShape.V4.FFN);
+      Assert.assertEquals(candidate.candidateFfn(), 1024);
+      Assert.assertEquals(deep.hidden(), 384);
+      Assert.assertEquals(deep.gate(), 384);
+      Assert.assertEquals(deep.heads(), 12);
+      Assert.assertEquals(deep.layers().size(), 3);
+      Assert.assertEquals(deep.layers().get(0).role(), LayerRole.ALL_TOKENS);
+      Assert.assertEquals(deep.layers().get(1).role(), LayerRole.FIXED_TOKENS);
+      Assert.assertEquals(deep.layers().get(2).role(), LayerRole.FIXED_TOKENS);
+      Assert.assertThrows(
+          IllegalArgumentException.class,
+          () -> new PrismShape.V4(256, 4, PrismShape.V4.FFN, PrismShape.V4.FFN));
+      Assert.assertThrows(
+          IllegalArgumentException.class,
+          () -> new PrismShape.V4(288, 2, PrismShape.V4.FFN, PrismShape.V4.FFN));
+
+      network(shape, manager).save(root.resolve("v4"));
+      network(candidate, manager).save(root.resolve("candidate"));
+      network(deep, manager).save(root.resolve("deep"));
+      Assert.assertEquals(
+          shapeJson(root.resolve("v4")).toString(),
+          "{\"hidden\":256,\"depth\":2,\"ffn\":1536,\"candidate\":1536}");
+      Assert.assertEquals(
+          shapeJson(root.resolve("candidate")).toString(),
+          "{\"hidden\":256,\"depth\":2,\"ffn\":1536,\"candidate\":1024}");
+      Assert.assertEquals(
+          shapeJson(root.resolve("deep")).toString(),
+          "{\"hidden\":384,\"depth\":3,\"ffn\":1536,\"candidate\":1536}");
+      Assert.assertEquals(PrismNetwork.load(root.resolve("v4"), manager).shape(), shape);
+      Assert.assertEquals(PrismNetwork.readShape(root.resolve("candidate")), candidate);
+      Assert.assertEquals(PrismNetwork.load(root.resolve("deep"), manager).shape(), deep);
+
+      Files.copy(
+          root.resolve("v4").resolve("weights.bin"),
+          root.resolve("candidate").resolve("weights.bin"),
+          StandardCopyOption.REPLACE_EXISTING);
+      Assert.assertThrows(
+          IOException.class, () -> PrismNetwork.load(root.resolve("candidate"), manager));
+
+      Path metadata = root.resolve("v4").resolve("model.json");
+      JsonObject header = JsonParser.parseString(Files.readString(metadata)).getAsJsonObject();
+      header.getAsJsonObject("shape").remove("candidate");
+      Files.writeString(metadata, header.toString());
+      Assert.assertThrows(IOException.class, () -> PrismNetwork.readShape(root.resolve("v4")));
+    } finally {
+      Snapshot.deleteTree(root);
+    }
+  }
+
+  /** 段階のフィールドは埋め込まず、値を刻みで割った数値として、2 値のフィールドと同じ所に並ぶ（FP32 と BF16）。 */
+  @Test
+  public void levelFieldsArePackedAsScaledNumbers() {
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      InputFormat format = new PrismShape.V4().inputFormat(FOUR_PLAYER);
+      FieldPack pack = TokenType.TILE.pack(format);
+      var layout = format.tile();
+      int width = layout.width();
+      int hit = layout.column(TileField.DISCARD_HIT_WITHIN, 1);
+      int live = layout.column(TileField.DISCARD_LIVE_WAITS);
+      int tenpai = layout.column(TileField.DISCARD_TENPAI);
+      byte[] category = new byte[3 * width];
+      category[width + hit] = (byte) 128;
+      category[width + live] = 52;
+      category[width + tenpai] = 1;
+      category[2 * width + hit] = 37;
+      category[2 * width + live] = 5;
+      int dimension = TokenType.TILE.dimension();
+      int embedded = pack.embeddedColumns().length * dimension;
+      int inputs = pack.inputWidth(dimension, 0);
+      float[] expected = new float[3 * inputs];
+      expected[inputs + embedded + Arrays.binarySearch(pack.flagColumns(), hit)] = 1f;
+      expected[inputs + embedded + Arrays.binarySearch(pack.flagColumns(), live)] = 52 / 16f;
+      expected[inputs + embedded + Arrays.binarySearch(pack.flagColumns(), tenpai)] = 1f;
+      expected[2 * inputs + embedded + Arrays.binarySearch(pack.flagColumns(), hit)] = 37 / 128f;
+      expected[2 * inputs + embedded + Arrays.binarySearch(pack.flagColumns(), live)] = 5 / 16f;
+      FieldPack.Columns columns =
+          new FieldPack.Columns(
+              manager.create(pack.embeddedColumns()),
+              manager.create(pack.namespaceOffsets(), new Shape(1, pack.namespaceOffsets().length)),
+              manager.create(pack.flagColumns()),
+              manager.create(pack.flagScales()));
+      NDArray values =
+          manager.create(ByteBuffer.wrap(category), new Shape(3, width), DataType.UINT8);
+      for (DataType type : new DataType[] {DataType.FLOAT32, DataType.BFLOAT16}) {
+        NDArray table = manager.zeros(new Shape(pack.tableRows(), dimension)).toType(type, false);
+        NDArray packed = pack.pack(values, columns, table);
+        Assert.assertEquals(packed.getDataType(), type);
+        Assert.assertEquals(
+            packed.toType(DataType.FLOAT32, false).toFloatArray(), expected, type.toString());
+      }
     }
   }
 
@@ -131,7 +252,11 @@ public class PrismNetworkFormatTest {
       {"requiredFacts", "null"},
       {"requiredFacts", "[12]"},
       {"requiredFacts", "[\"UNKNOWN\"]"},
-      {"requiredFacts", "[\"TEDASHI\",\"TEDASHI\"]"}
+      {"requiredFacts", "[\"TEDASHI\",\"TEDASHI\"]"},
+      {"ffn", "100"},
+      {"ffn", "true"},
+      {"candidate", "1536.5"},
+      {"candidate", "\"1536\""}
     };
   }
 

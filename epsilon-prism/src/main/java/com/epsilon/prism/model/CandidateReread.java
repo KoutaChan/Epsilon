@@ -12,9 +12,11 @@ import com.epsilon.agent.facts.MahjongTileRelation;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.InputSchema.RelationAttribute;
+import com.epsilon.prism.kernel.CandidateStages;
 
 /**
- * 候補層の 2 段目（Attention だけ）。遷移ごとに、局・席・牌とイベントを読む。候補どうしは参照しない。
+ * 候補層の 2 段目（Attention だけ）。遷移ごとに、局・席・牌とイベントを読む（{@link CandidateStages#REREAD}）か、局・席・牌だけを読む
+ * （{@link CandidateStages#FIXED_REREAD}）。候補どうしは参照しない。
  *
  * <pre>
  * q  = W_Q·N_q(z1) + b_Q                               z1 は候補層の 1 段目の出力
@@ -23,15 +25,16 @@ import com.epsilon.prism.input.InputSchema.RelationAttribute;
  * z  = z1 + W_O·o + b_O                                  W_O・b_O は 0 で初期化する（初期化したままなら 1 段の候補層と同じ関数）
  * </pre>
  *
- * <p>V3 の y_j は最終正規化後の局・席・牌と、正規化したイベント状態。
- * キーのコード c_tj は、どちらの幹でも局・席・牌のキーでは遷移のコード。イベントのキーでは「τ(t) とイベントの牌の関係」の行を使う。
+ * <p>y_j は最終正規化後の局・席・牌と、イベントも読む形では正規化したイベント状態。
+ * キーのコード c_tj は、局・席・牌のキーでは遷移のコード。イベントのキーでは「τ(t) とイベントの牌の関係」の行を使う。
  * この行は遷移のコードの後ろにあり、どちらかに牌がなければ 1 行、両方にあれば {@link MahjongTileRelation} の種類ごとに 1 行ある。
  * 待ちの関係を使う形では、イベントのロジットに待ちの区分とヘッドで引いたバイアスを足す。
  * τ(t) は捨てる牌（{@link CandidateLayer#discardTiles}）。E_k・E_v は FP32 で、0 で初期化する。
  *
  * <p>キーとバリューは行ごとに 1 回作り、その行の全ての遷移で共有する（mappedGroupedIndexedScaledDotProductAttention）。行ごとに
  * イベントの数が違うので、キーの 16 次元に、定数 1 のクエリと組む 17 番目の次元を足す。パディングのイベントのキーにだけ、この次元に
- * −1e9 を置いて Attention から外す。ロジットと値は FP32 で計算し、出力で 1 回丸める。
+ * −1e9 を置いて Attention から外す。局・席・牌だけを読む形はキーの数が行によらないので、この次元もイベントの正規化も持たず、コードの表は
+ * 遷移のコードの行だけになる。ロジットと値は FP32 で計算し、出力で 1 回丸める。
  */
 final class CandidateReread extends Module {
 
@@ -40,10 +43,13 @@ final class CandidateReread extends Module {
 
   private final InputFormat format;
 
+  /** イベントも読むなら true。 */
+  private final boolean readsEvents;
+
   /** イベントのキーで、牌の関係がないときの行。遷移のコードの直後に置く。 */
   private final int noRelation;
 
-  /** キーとバリューの差分を学習する表の行数。遷移のコードとイベントの牌の関係を含む。 */
+  /** キーとバリューの差分を学習する表の行数。遷移のコードと、イベントも読む形ではイベントの牌の関係を含む。 */
   private final int codeRows;
 
   private final int attention;
@@ -62,8 +68,9 @@ final class CandidateReread extends Module {
 
   CandidateReread(PrismShape shape, InputFormat format) {
     this.format = format;
+    readsEvents = shape.candidateStages().events();
     noRelation = format.keys().codes();
-    codeRows = noRelation + 1 + MahjongTileRelation.values().length;
+    codeRows = readsEvents ? noRelation + 1 + MahjongTileRelation.values().length : noRelation;
     int hidden = shape.hidden();
     attention = shape.attention();
     heads = shape.heads();
@@ -71,7 +78,7 @@ final class CandidateReread extends Module {
     queryNorm = gain("queryNorm", hidden);
     query = weight("query", new Shape(attention, hidden));
     queryBias = bias("queryBias", attention);
-    memoryNorm = gain("eventNorm", hidden);
+    memoryNorm = readsEvents ? gain("eventNorm", hidden) : null;
     keyValue = weight("keyValue", new Shape(2L * attention, hidden));
     keyValueBias = bias("keyValueBias", 2 * attention);
     codeKey = zeros("codeKey", new Shape(codeRows, attention));
@@ -80,12 +87,14 @@ final class CandidateReread extends Module {
     outputBias = bias("outputBias", hidden);
   }
 
-  /** 幹が出力した固定トークンと、層 0 で更新したイベントを射影する。 */
+  /** 幹が出力した固定トークンと、イベントも読む形では層 0 で更新したイベントを射影する。 */
   NDArray encodedMemory(Context context, NDArray states, NDArray events) {
     return context.scoped(
         scope -> {
           NDArray tokens =
-              events == null ? states : states.concat(scope.norm(events, memoryNorm, epsilon), 1);
+              !readsEvents || events == null
+                  ? states
+                  : states.concat(scope.norm(events, memoryNorm, epsilon), 1);
           return scope.toFloat(scope.linear(tokens, keyValue, keyValueBias));
         },
         states,
@@ -109,7 +118,10 @@ final class CandidateReread extends Module {
   NDArray forward(
       Context context, NetworkInputs inputs, BatchIndex index, NDArray start, NDArray memory) {
     return context.scoped(
-        scope -> reread(scope, inputs, index, start, memory),
+        scope ->
+            readsEvents
+                ? reread(scope, inputs, index, start, memory)
+                : rereadFixed(scope, inputs, index, start, memory),
         start,
         memory,
         inputs.get(Tensor.TRANSITION_CODE),
@@ -146,6 +158,36 @@ final class CandidateReread extends Module {
             table,
             codes(inputs, index),
             working.zeros(new Shape(transitions, 1, packedWidth()), DataType.FLOAT32),
+            working.zeros(new Shape(transitions, 1), DataType.INT32),
+            EncoderLayer.SCALE);
+    return start.add(
+        context.linear(
+            context.toCompute(attended.reshape(transitions, attention)), output, outputBias));
+  }
+
+  /** 局・席・牌だけを読む形の読み直し。キーの数が行によらないので、キーを外す次元を足さない。 */
+  private NDArray rereadFixed(
+      Context context, NetworkInputs inputs, BatchIndex index, NDArray start, NDArray memory) {
+    long transitions = inputs.transitions();
+    NDManager working = context.working();
+    NDArray queries =
+        context
+            .toFloat(context.linear(context.norm(start, queryNorm, epsilon), query, queryBias))
+            .reshape(transitions, heads, PrismShape.HEAD_WIDTH);
+    NDArray table = context.own(context.fp32(codeKey).concat(context.fp32(codeValue), 1));
+    NDArray codes =
+        inputs
+            .get(Tensor.TRANSITION_CODE)
+            .get(new NDIndex(":, :{}", format.fixedTokens()))
+            .toType(DataType.INT32, false);
+    NDArray attended =
+        NDArrays.mappedGroupedIndexedScaledDotProductAttention(
+            queries,
+            memory,
+            index.transitionRows.array(),
+            table,
+            codes,
+            working.zeros(new Shape(transitions, 1, 2L * attention), DataType.FLOAT32),
             working.zeros(new Shape(transitions, 1), DataType.INT32),
             EncoderLayer.SCALE);
     return start.add(

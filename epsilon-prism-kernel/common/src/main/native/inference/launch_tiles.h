@@ -10,6 +10,8 @@ struct MlpTuning {
 
 // ブロックに割り当てる行数と、読み込みを先行させる段数を定める。
 struct DefaultKernelTuning {
+  // 静的な共有メモリが 48 KB のバックエンドなら true。
+  static constexpr bool kNarrowSharedMemory = false;
   static constexpr bool kCanSplitShortPagedHeads = false;
   template <class Lane>
   static constexpr bool splitShortPagedHeads(const Lane&) {
@@ -17,6 +19,7 @@ struct DefaultKernelTuning {
   }
   static constexpr MlpTuning kFoldedMlp{48, 1};
   static constexpr MlpTuning kProjectedMlp{32, 2};
+  static constexpr MlpTuning kLargeMlp{32, 2};
   static constexpr int kPreferredCandidateRows = 48;
   static constexpr int kDictionaryRows = 32;
   static constexpr int kCandidateAhead = 3;

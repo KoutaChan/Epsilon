@@ -59,11 +59,11 @@ public final class BoardTrunkScores {
   }
 
   /** 固定局面のスコアが、バッチの行の数と行の位置に依らず、1 行だけのバッチとビット単位で同じことを確かめる。 */
-  public static void verifyBatching(Variant variant) {
+  public static void verifyBatching(Variant variant, PrismShape shape) {
     var positions = PublishedPositions.sample(variant);
     var capacity = GpuCase.capacity(Arrays.stream(BATCH_ROWS).max().getAsInt());
     try (NDManager cpu = NDManager.newBaseManager(Device.cpu())) {
-      var model = PerturbedNetwork.of(cpu, InputSchema.of(variant), new PrismShape.V4(), 76);
+      var model = PerturbedNetwork.of(cpu, InputSchema.of(variant), shape, 76);
       var format = model.format();
       try (NativeLane hip = NativeLane.open(model, Device.gpu(0), capacity, 1)) {
         float[][] alone = new float[positions.size()][];
@@ -78,7 +78,7 @@ public final class BoardTrunkScores {
             float[] row = Arrays.copyOfRange(scores, first, first + host.plan().actions(r));
             Assert.assertTrue(
                 HipParity.bitwiseEqual(row, alone[(rows + r) % alone.length]),
-                variant + " row " + r + " of " + rows);
+                variant + " " + shape + " row " + r + " of " + rows);
           }
         }
       }
@@ -91,13 +91,13 @@ public final class BoardTrunkScores {
    *
    * @param baseline この形と固定局面で測った、CPU の FP32 に対する相対 RMS
    */
-  public static void verify(Variant variant, double baseline) {
+  public static void verify(Variant variant, PrismShape shape, double baseline) {
     var positions = PublishedPositions.sample(variant);
     int timingRows = Integer.getInteger("prism.board.timingRows", 0);
     int rows = positions.size();
     var capacity = GpuCase.capacity(Math.max(rows, timingRows));
     try (NDManager cpu = NDManager.newBaseManager(Device.cpu())) {
-      var model = PerturbedNetwork.of(cpu, InputSchema.of(variant), new PrismShape.V4(), 76);
+      var model = PerturbedNetwork.of(cpu, InputSchema.of(variant), shape, 76);
       var format = model.format();
       var sample = inputs(format, positions, rows, GpuCase.capacity(rows));
       try (NativeLane hip = NativeLane.open(model, Device.gpu(0), capacity, 1)) {
@@ -118,7 +118,8 @@ public final class BoardTrunkScores {
             diff.relativeRms(),
             diff.maxAbs());
         if (timingRows > 0) measure(hip, inputs(format, positions, timingRows, capacity), variant);
-        Assert.assertTrue(diff.relativeRms() <= 1.5 * baseline, diff.line(variant.name()));
+        Assert.assertTrue(
+            diff.relativeRms() <= 1.5 * baseline, diff.line(variant.name() + " " + shape));
       }
     }
   }

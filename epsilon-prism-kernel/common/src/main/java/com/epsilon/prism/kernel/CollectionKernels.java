@@ -12,7 +12,13 @@ import java.util.Set;
 public final class CollectionKernels {
   private CollectionKernels() {}
 
-  /** 盤の段を実行できる形か（折り込む幅・全トークンの層が 1 つ・ΣC と区分の表を持つ候補層・因果マスク無し）。 */
+  /** 静的な共有メモリが 48 KB のバックエンドは、NarrowSharedMaxWidth を超える幅のカーネルを持たない。 */
+  private static boolean compiledWidth(int hidden, Backend backend) {
+    return backend != Backend.CUDA
+        || hidden <= CollectionCapabilities.limit("NarrowSharedMaxWidth");
+  }
+
+  /** 盤の段を実行できる形か（全トークンの層が 1 つ・ΣC と区分の表を持つ候補層・因果マスク無し）。 */
   private static boolean supportsBoard(ModelSchema.Model m) {
     var board = m.boards().getFirst();
     long allTokenLayers =
@@ -20,8 +26,7 @@ public final class CollectionKernels {
             .filter(layer -> layer.queries() == ModelSchema.Queries.ALL_TOKENS)
             .count();
     boolean typedLast = m.layers().getLast().ffn() == ModelSchema.FeedForward.BY_TOKEN;
-    return CollectionCapabilities.foldsLayerZero(m.hidden())
-        && !m.segments().isEmpty()
+    return !m.segments().isEmpty()
         && m.layers().getFirst().mask() == ModelSchema.Mask.ALL_KEYS
         && allTokenLayers == 1
         && (board.layerStages() == 0 || !typedLast)
@@ -33,11 +38,13 @@ public final class CollectionKernels {
   public static Capabilities capabilities(Request request, Backend backend) {
     var m = request.model();
     boolean segments = !m.segments().isEmpty();
-    boolean reread = m.stages().contains(ModelSchema.Stage.EVENT_REREAD);
+    CandidateStages stages = CandidateStages.of(m.stages());
+    boolean reread = stages.reread();
     if (request.backend() != backend
         || request.use() != Use.COLLECTION
         || request.precision() != ModelSchema.Element.BF16
-        || !CollectionCapabilities.supports(m.hidden(), segments, reread)
+        || !CollectionCapabilities.supports(m.hidden(), segments, stages)
+        || !compiledWidth(m.hidden(), backend)
         || m.headWidth() != CollectionArchitecture.HEAD_WIDTH
         || m.heads() * (long) m.headWidth() != m.hidden() / 2
         || m.layers().size() < CollectionArchitecture.MIN_DEPTH
@@ -46,7 +53,7 @@ public final class CollectionKernels {
           Set.of(), "The compiled collection kernels do not support this model, use or precision");
     boolean causal = m.layers().getFirst().mask() == ModelSchema.Mask.PUBLIC_PREFIX;
     boolean board = !m.boards().isEmpty();
-    if (!m.stages().equals(CollectionOrder.stages(segments, reread))
+    if (!m.stages().equals(CollectionOrder.stages(segments, stages))
         || !m.arithmetic()
             .equals(
                 CollectionOrder.arithmetic(
@@ -120,7 +127,7 @@ public final class CollectionKernels {
       ops.add(Operation.COUNT_TILES);
       ops.add(Operation.SEGMENT_BIAS);
     }
-    if (reread) ops.add(Operation.EVENT_REREAD);
+    if (reread) ops.add(Operation.valueOf(stages.stage().name()));
     if (!reread
         && m.layers().getFirst().mask() == ModelSchema.Mask.PUBLIC_PREFIX
         && m.layers().stream()

@@ -172,7 +172,7 @@ public final class WeightLayout {
    */
   public static boolean supports(PrismShape shape) {
     return CollectionCapabilities.supports(
-        shape.hidden(), shape.candidateSegments(), shape.reread());
+        shape.hidden(), shape.candidateSegments(), shape.candidateStages());
   }
 
   /**
@@ -208,7 +208,7 @@ public final class WeightLayout {
     if (!CollectionCapabilities.supports(
         architecture.hidden(),
         format.has(InputFeature.CANDIDATE_SEGMENTS),
-        architecture.reread())) {
+        architecture.stages())) {
       throw new IllegalArgumentException(
           "PRISM collection kernels do not support the input format and candidate stages for this"
               + " width");
@@ -449,8 +449,10 @@ public final class WeightLayout {
         place("reread", 0, "queryNorm", WeightField.REREAD_QUERY_NORM, 0, Conversion.FP32);
         place("reread", 0, "query", WeightField.REREAD_QUERY, 0, Conversion.BF16);
         place("reread", 0, "queryBias", WeightField.REREAD_QUERY_BIAS, 0, Conversion.ROUNDED);
-        String norm = "eventNorm";
-        place("reread", 0, norm, WeightField.REREAD_EVENT_NORM, 0, Conversion.FP32);
+        if (architecture.stages().events()) {
+          String norm = "eventNorm";
+          place("reread", 0, norm, WeightField.REREAD_EVENT_NORM, 0, Conversion.FP32);
+        }
         place("reread", 0, "keyValue", WeightField.REREAD_KEY_VALUE, 0, Conversion.BF16);
         place(
             "reread", 0, "keyValueBias", WeightField.REREAD_KEY_VALUE_BIAS, 0, Conversion.ROUNDED);
@@ -680,8 +682,8 @@ public final class WeightLayout {
      * 満たない最初の組に入れる。組の中は列の順に並べる。
      * 行数の上限には、組の数が {@link EmbeddingTable#MAX_TABLES} 以下になる最も小さい候補を使う。
      *
-     * <p>入力の機能が足した列（{@link EmbeddingSource#added}）は、基本の列を全て分けた後に同じ決まりで入れる。行数の上限は基本の列だけで
-     * 決めるので、基本の列の組は機能を足しても変わらない。
+     * <p>入力の機能が足した列は、基本の列を全て分けた後に、段（{@link EmbeddingSource#stage}）の小さいものから同じ決まりで入れる。行数の
+     * 上限は基本の列だけで決めるので、ある段の列の組は、それより後の段の機能を足しても変わらない。
      */
     private static List<int[]> groupColumns(EmbeddingSource source) {
       Integer[] order = new Integer[source.embeddedCount()];
@@ -691,13 +693,13 @@ public final class WeightLayout {
       Arrays.sort(
           order,
           (a, b) ->
-              source.added(a) != source.added(b)
-                  ? Boolean.compare(source.added(a), source.added(b))
+              source.stage(a) != source.stage(b)
+                  ? Integer.compare(source.stage(a), source.stage(b))
                   : source.vocabulary(a) != source.vocabulary(b)
                       ? Integer.compare(source.vocabulary(b), source.vocabulary(a))
                       : Integer.compare(a, b));
       int base = 0;
-      while (base < order.length && !source.added(order[base])) {
+      while (base < order.length && source.stage(order[base]) == 0) {
         base++;
       }
       for (int cap : TABLE_ROW_CAPS) {

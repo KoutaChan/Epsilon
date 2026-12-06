@@ -10,6 +10,7 @@ import com.epsilon.prism.input.CandidateCodes;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.kernel.CandidateKernels;
+import com.epsilon.prism.kernel.CandidateStages;
 import com.epsilon.prism.kernel.CollectionCapabilities;
 import com.epsilon.prism.kernel.CollectionPlanOptions.SegmentLayout;
 
@@ -38,7 +39,7 @@ final class CandidateSegments extends Module {
 
   public boolean fusedAttention(Context context) {
     var tape = context.tape();
-    return CollectionCapabilities.supports(width, true, false)
+    return CollectionCapabilities.supports(width, true, CandidateStages.ONE)
         && tape != null
         && tape.fusedCandidateAttention();
   }

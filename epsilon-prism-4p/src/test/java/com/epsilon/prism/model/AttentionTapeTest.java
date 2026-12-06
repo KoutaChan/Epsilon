@@ -15,10 +15,12 @@ import com.epsilon.prism.input.HostBatch;
 import com.epsilon.prism.model.Batches.Batch;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
@@ -40,6 +42,12 @@ public class AttentionTapeTest {
 
   /** 盤を持つ V4 で比べる対局の行の数。 */
   private static final int BOARD_ROWS = 12;
+
+  /** 盤を持つ V4 の対局の行を取る、最初の半荘の乱数の種。 */
+  private static final int BOARD_SEED = 800;
+
+  /** 盤を持つ V4 の BF16 の比べで、勾配をつなぐバッチの数。 */
+  private static final int BOARD_BATCHES = 8;
 
   /** 型ごとの FFN の小さな形（CPU で速く回す）。 */
   private static final PrismShape TYPED = new PrismShape.V3(64, 128, 64, 128, 256, 128, true);
@@ -66,13 +74,17 @@ public class AttentionTapeTest {
 
   /**
    * 盤を持つ V4 でも、つなぎ込みが勾配を落とさない（FP32 と BF16）。埋め込みの直後の盤の段と各層の後の盤の段は、葉と葉の間の自動微分の
-   * 木に入る。
+   * 木に入り、最後の正規化の葉は候補層と 2 段目の両方が読む。BF16 の丸めのずれはバッチの勾配の大きさに
+   * 依らないので、1 つのバッチでは、勾配が打ち消し合って小さくなったテンソルで差の比が大きく出る。そこで BF16 では、行の違う
+   * {@link #BOARD_BATCHES} 個のバッチの勾配をつないで比べる。
    */
-  @Test(timeOut = 600_000)
-  public void boardTapeKeepsTheGradients() {
-    for (Precision precision : Precision.values()) {
-      compare(new PrismShape.V4(), board(), precision);
-    }
+  @Test(timeOut = 600_000, dataProvider = "boardArms", dataProviderClass = ModelShapes.class)
+  public void boardTapeKeepsTheGradients(PrismShape shape) {
+    compare(shape, List.of(board(shape, BOARD_SEED)), Precision.FLOAT32);
+    compare(
+        shape,
+        IntStream.range(0, BOARD_BATCHES).mapToObj(i -> board(shape, BOARD_SEED + i)).toList(),
+        Precision.BFLOAT16);
   }
 
   /**
@@ -105,9 +117,9 @@ public class AttentionTapeTest {
   }
 
   /** 盤を持つ V4 の記録しない使い方: 推論の s が、djl-rocm の演算での推論と、和の順の違いを除いて同じ。 */
-  @Test(timeOut = 600_000)
-  public void forwardOnlyKeepsTheBoardInferenceScores() {
-    forwardOnlyKeepsTheInferenceScores(new PrismShape.V4());
+  @Test(timeOut = 600_000, dataProvider = "boardArms", dataProviderClass = ModelShapes.class)
+  public void forwardOnlyKeepsTheBoardInferenceScores(PrismShape shape) {
+    forwardOnlyKeepsTheInferenceScores(shape);
   }
 
   /** 記録する使い方は推論では拒み、1 つの記録は 1 回の順伝播だけを記録する。 */
@@ -214,7 +226,7 @@ public class AttentionTapeTest {
 
   /** 形に合う入力と教師。盤を持つ V4 は対局から取った行、ほかは合成した行。 */
   private static Sample sample(PrismShape shape) {
-    return shape instanceof PrismShape.V4 ? board() : synthetic();
+    return shape instanceof PrismShape.V4 ? board(shape, BOARD_SEED) : synthetic();
   }
 
   /** 合成した行（{@link #rows}）と、全ての手を測った乱数の教師。 */
@@ -223,10 +235,9 @@ public class AttentionTapeTest {
     return new Sample(batch::inputs, Batches.values(batch, 11), Batches.auxiliary(batch, 13));
   }
 
-  /** 盤を持つ V4 の入力の形式で符号化した対局の行と、全ての手を測った乱数の教師。読みのヘッドは持たない。 */
-  private static Sample board() {
-    HostBatch host =
-        HipFixtures.encode(HipFixtures.mixedRows(BOARD_ROWS, 800), new PrismShape.V4());
+  /** 形の入力の形式で符号化した対局の行（種 seed の半荘から）と、全ての手を測った乱数の教師。読みのヘッドは持たない。 */
+  private static Sample board(PrismShape shape, int seed) {
+    HostBatch host = HipFixtures.encode(HipFixtures.mixedRows(BOARD_ROWS, seed), shape);
     HipParity.Actions actions = HipParity.Actions.of(host);
     Random random = new Random(11);
     List<ValueLabel> labels = new ArrayList<>();
@@ -260,15 +271,14 @@ public class AttentionTapeTest {
   }
 
   private static void compare(PrismShape shape, Precision precision) {
-    compare(shape, synthetic(), precision);
+    compare(shape, List.of(synthetic()), precision);
   }
 
-  private static void compare(PrismShape shape, Sample batch, Precision precision) {
+  private static void compare(PrismShape shape, List<Sample> batches, Precision precision) {
     try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
       PrismNetwork network = network(manager, shape);
-      Outcome reference =
-          run(network, manager, batch, false, precision, Context.Intermediates.CLOSE);
-      Outcome tape = run(network, manager, batch, true, precision, Context.Intermediates.CLOSE);
+      Outcome reference = run(network, manager, batches, false, precision);
+      Outcome tape = run(network, manager, batches, true, precision);
       boolean exact = precision == Precision.FLOAT32;
       Assert.assertEquals(
           tape.loss(), reference.loss(), (exact ? 1e-5f : 1e-2f) * Math.abs(reference.loss()));
@@ -287,8 +297,7 @@ public class AttentionTapeTest {
       double djlRounding = 0;
       double tapeRounding = 0;
       if (!exact) {
-        Outcome fp32 =
-            run(network, manager, batch, false, Precision.FLOAT32, Context.Intermediates.CLOSE);
+        Outcome fp32 = run(network, manager, batches, false, Precision.FLOAT32);
         djlRounding = relative(fp32.scores(), reference.scores());
         tapeRounding = relative(fp32.scores(), tape.scores());
       }
@@ -331,6 +340,34 @@ public class AttentionTapeTest {
       }
     }
     return names;
+  }
+
+  /** バッチごとに順伝播と逆伝播を 1 回ずつ実行し、損失を足して、s と勾配をバッチの順につなぐ。 */
+  private static Outcome run(
+      PrismNetwork network,
+      NDManager manager,
+      List<Sample> batches,
+      boolean recorded,
+      Precision precision) {
+    float loss = 0;
+    float[] scores = new float[0];
+    Map<String, float[]> gradients = new LinkedHashMap<>();
+    for (Sample batch : batches) {
+      Outcome outcome =
+          run(network, manager, batch, recorded, precision, Context.Intermediates.CLOSE);
+      loss += outcome.loss();
+      scores = join(scores, outcome.scores());
+      outcome
+          .gradients()
+          .forEach((name, values) -> gradients.merge(name, values, AttentionTapeTest::join));
+    }
+    return new Outcome(loss, scores, gradients);
+  }
+
+  private static float[] join(float[] head, float[] tail) {
+    float[] joined = Arrays.copyOf(head, head.length + tail.length);
+    System.arraycopy(tail, 0, joined, head.length, tail.length);
+    return joined;
   }
 
   private static Outcome run(

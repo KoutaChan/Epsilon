@@ -204,7 +204,8 @@ public final class ModelSchema {
     CANDIDATE_FFN(4),
     EVENT_REREAD(5),
     DISCARD_VALUE(6),
-    COMPOSE_VALUES(7);
+    COMPOSE_VALUES(7),
+    FIXED_REREAD(8);
     private final int id;
 
     Stage(int id) {
@@ -224,6 +225,7 @@ public final class ModelSchema {
         case 5 -> EVENT_REREAD;
         case 6 -> DISCARD_VALUE;
         case 7 -> COMPOSE_VALUES;
+        case 8 -> FIXED_REREAD;
         default -> throw new IllegalArgumentException("Unknown Stage ID");
       };
     }

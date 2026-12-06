@@ -12,6 +12,8 @@ import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.RuleFlag;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.VariantScoped;
+import com.epsilon.mahjong.rules.Vocabulary;
+import com.epsilon.mahjong.score.MeldYaku;
 import com.epsilon.mahjong.score.RiichiState;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.prism.Limits;
@@ -42,6 +44,12 @@ public final class InputSchema {
 
   /** 生きた枚数のフィールドを割る数。 */
   private static final float LIVE_TILE_SCALE = 16f;
+
+  /** 牌のトークンに段階で書く生きた枚数の刻み（数値の列のスケールと同じ）。 */
+  private static final int LIVE_TILE_UNIT = 16;
+
+  /** 牌のトークンに段階で書く確率の刻みの数（確率 1 がこの段階になる）。 */
+  static final int PROBABILITY_LEVELS = 128;
 
   public static final InputFormat FOUR_PLAYER = new InputFormat(Variant.TENHOU_4P, Set.of());
   public static final InputFormat THREE_PLAYER = new InputFormat(Variant.TENHOU_3P, Set.of());
@@ -398,12 +406,27 @@ public final class InputSchema {
     /** この席が自分からの直撃のロンで、自分を抜くのに要る格。 */
     PASSED_BY_RON(v -> oneOf(PassGrade.class, v)),
     /** この席がツモで、自分を抜くのに要る格。 */
-    PASSED_BY_TSUMO(v -> oneOf(PassGrade.class, v));
+    PASSED_BY_TSUMO(v -> oneOf(PassGrade.class, v)),
+    /** 公開した面子から見て、まだ作れる役（{@link MeldYaku} の、そのルールの語彙の順）。 */
+    POSSIBLE_YAKU(
+        v -> FieldSpec.flag().times(Vocabulary.of(MeldYaku.class, v).size()),
+        InputFeature.YAKU_FACTS);
 
     private final Function<Variant, FieldSpec> spec;
+    private final InputFeature feature;
 
     SeatField(Function<Variant, FieldSpec> spec) {
+      this(spec, null);
+    }
+
+    SeatField(Function<Variant, FieldSpec> spec, InputFeature feature) {
       this.spec = spec;
+      this.feature = feature;
+    }
+
+    @Override
+    public InputFeature feature() {
+      return feature;
     }
 
     @Override
@@ -511,7 +534,46 @@ public final class InputSchema {
         v -> FieldSpec.count(v.has(RuleFlag.NUKI) ? 39 : 7).times(v.seats()),
         RowFacts::melds,
         InputFeature.BOARD_TILES),
-    GREEN(v -> FieldSpec.flag(), (r, c) -> c.flags(r, Tiles.GREEN), InputFeature.BOARD_TILES);
+    GREEN(v -> FieldSpec.flag(), (r, c) -> c.flags(r, Tiles.GREEN), InputFeature.BOARD_TILES),
+    /** 各相手の手が最後に変わってから、ほかの席が捨てた。 */
+    PASSED_SINCE_CHANGE(
+        v -> FieldSpec.flag().times(v.seats() - 1),
+        RowFacts::passedSinceChange,
+        InputFeature.READING_FACTS),
+    /**
+     * この牌を打った後の向聴。自分の手番で、打牌の候補がある牌の種類にだけ書く（ほかの牌は「無し」）。{@code DISCARD_} で始まる
+     * フィールドは、どれもその牌を立直せずに打つ遷移と同じ事実で、赤と赤でない牌の両方を打てる種類では赤でない方を書く。
+     */
+    DISCARD_SHANTEN(v -> FieldSpec.ids(Limits.MAX_SHANTEN + 1), InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の受け入れの種類の数。 */
+    DISCARD_UKEIRE_KINDS(
+        v -> FieldSpec.count(TileTokens.of(v).count()), InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の待ちの種類の数。 */
+    DISCARD_WAIT_KINDS(v -> FieldSpec.count(Limits.MAX_WAIT_KINDS), InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の振聴。 */
+    DISCARD_FURITEN(v -> oneOf(Furiten.class, v), InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の手のドラの数。 */
+    DISCARD_DORA(v -> FieldSpec.count(Limits.maxDora(v)), InputFeature.DISCARD_FACTS),
+    /** この牌を打つと聴牌になる。 */
+    DISCARD_TENPAI(v -> FieldSpec.flag(), InputFeature.DISCARD_FACTS),
+    /** この牌を打って立直を宣言できる。 */
+    DISCARD_RIICHI(v -> FieldSpec.flag(), InputFeature.DISCARD_FACTS),
+    /** この牌を打った後、1〜{@value ShapeAnalysis#DRAWS} ツモ以内に受け入れを引く確率。 */
+    DISCARD_HIT_WITHIN(
+        v -> FieldSpec.level(PROBABILITY_LEVELS, PROBABILITY_LEVELS).times(ShapeAnalysis.DRAWS),
+        InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の待ちの生きた枚数。 */
+    DISCARD_LIVE_WAITS(
+        v -> FieldSpec.level(Limits.MAX_WAIT_KINDS * Tiles.COPIES, LIVE_TILE_UNIT),
+        InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の、立直なしでロンに役がある待ちの生きた枚数。 */
+    DISCARD_LIVE_RON_YAKU_WAITS(
+        v -> FieldSpec.level(Limits.MAX_WAIT_KINDS * Tiles.COPIES, LIVE_TILE_UNIT),
+        InputFeature.DISCARD_FACTS),
+    /** この牌を打った後の、立直なしでツモに役がある待ちの生きた枚数。 */
+    DISCARD_LIVE_TSUMO_YAKU_WAITS(
+        v -> FieldSpec.level(Limits.MAX_WAIT_KINDS * Tiles.COPIES, LIVE_TILE_UNIT),
+        InputFeature.DISCARD_FACTS);
 
     private final InputColumn.Source source;
     private final InputFeature feature;
@@ -525,6 +587,11 @@ public final class InputSchema {
 
     TileField(Function<Variant, FieldSpec> spec, InputColumn.Source source) {
       this(spec, source, null);
+    }
+
+    /** 行の事実からは書かず、ライターが遷移と一緒に書くフィールド。 */
+    TileField(Function<Variant, FieldSpec> spec, InputFeature feature) {
+      this(spec, InputColumn.WITH_TRANSITIONS, feature);
     }
 
     TileField(Function<Variant, FieldSpec> spec, InputColumn.Source source, InputFeature feature) {

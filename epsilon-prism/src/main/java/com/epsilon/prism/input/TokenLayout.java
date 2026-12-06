@@ -31,6 +31,7 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
   private final int[] columnVocabulary;
   private final int[] columnOffset;
   private final FieldSpec.Coding[] columnCoding;
+  private final int[] columnUnit;
   private final int tableSize;
 
   private TokenLayout(Class<E> type, Variant variant, Set<InputFeature> features) {
@@ -61,6 +62,7 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
     columnVocabulary = new int[columns];
     columnOffset = new int[columns];
     columnCoding = new FieldSpec.Coding[columns];
+    columnUnit = new int[columns];
     int column = 0;
     int offset = 0;
     for (E field : present) {
@@ -70,6 +72,7 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
         columnVocabulary[column] = spec.vocabulary();
         columnOffset[column] = offset;
         columnCoding[column] = spec.coding();
+        columnUnit[column] = spec.unit();
         offset = Math.addExact(offset, spec.vocabulary());
       }
     }
@@ -191,6 +194,16 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
    */
   public FieldSpec.Coding coding(int column) {
     return columnCoding[column];
+  }
+
+  /**
+   * 列の値の刻みを返す（{@link FieldSpec#unit}）。数値として読む列は、値をこの数で割って読む。
+   *
+   * @param column 列
+   * @return 刻み
+   */
+  public int unit(int column) {
+    return columnUnit[column];
   }
 
   /**

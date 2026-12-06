@@ -76,9 +76,7 @@ HotCodeClassifier hotCodeClassifier(int tiles) {
 #define PRISM_RULES(seats, tiles) \
   case tiles:                     \
     return launchClassify<tiles>;
-#define PRISM_EAGER_WIDTH(name, width)
 #include "collection_widths.def"
-#undef PRISM_EAGER_WIDTH
 #undef PRISM_RULES
 #undef PRISM_WIDTH
     default:

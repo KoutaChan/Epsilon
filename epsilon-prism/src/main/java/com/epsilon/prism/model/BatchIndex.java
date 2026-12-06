@@ -508,12 +508,14 @@ final class BatchIndex {
 
     // フィールドの並べ方の列の添字（定数だが、転送を 1 回にまとめるためここで載せる）
     for (FieldPack pack : FieldPack.of(format).all()) {
+      float[] scales = pack.flagScales();
       columns.put(
           pack,
           new Staging.Section[] {
             staging.add(pack.embeddedColumns(), new Shape(pack.embeddedColumns().length)),
             staging.add(pack.namespaceOffsets(), new Shape(1, pack.namespaceOffsets().length)),
-            staging.add(pack.flagColumns(), new Shape(pack.flagColumns().length))
+            staging.add(pack.flagColumns(), new Shape(pack.flagColumns().length)),
+            scales == null ? null : staging.add(scales, new Shape(scales.length))
           });
     }
   }
@@ -539,7 +541,11 @@ final class BatchIndex {
    */
   FieldPack.Columns columns(FieldPack pack) {
     Staging.Section[] sections = Objects.requireNonNull(columns.get(pack), "unknown field pack");
-    return new FieldPack.Columns(sections[0].array(), sections[1].array(), sections[2].array());
+    return new FieldPack.Columns(
+        sections[0].array(),
+        sections[1].array(),
+        sections[2].array(),
+        sections[3] == null ? null : sections[3].array());
   }
 
   private static boolean[] toBooleans(List<Boolean> values) {

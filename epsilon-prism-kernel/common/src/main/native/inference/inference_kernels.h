@@ -280,13 +280,13 @@ struct CandidateArgs {
   float scale;
 };
 
-// イベント再読: 48 遷移。z1 を読み、局・席・牌とイベントを読み直した z を書き、B を書く。
+// 再読: 48 遷移。z1 を読み、局・席・牌と（events なら）イベントを読み直した z を書き、B を書く。
 struct RereadArgs {
   Span<uint16_t> transition;         // z1 を読み z を書く [遷移, H]
   Span<float> value;                 // B [遷移]
-  Span<const uint16_t> memory;       // REREAD_MEMORY（[R, F, 2A] の後に [イベント, 2A]）
+  Span<const uint16_t> memory;       // REREAD_MEMORY（[R, F, 2A]。events ならその後に [イベント, 2A]）
   Span<const uint8_t> category;      // 遷移のフィールド [遷移, 幅]
-  Span<const uint8_t> code;          // 遷移のキーのコード [遷移, F]
+  Span<const uint8_t> code;          // 遷移のコード [遷移, codeWidth]（先頭の F 個が局・席・牌のキーのコード）
   Span<const uint8_t> relation;      // 関係の属性 [トークン, 幅]（イベントの牌）
   Span<const float> discardExact;    // B に直接足す特徴 x^B [遷移, 幅]
   Span<const int32_t> rowColumn;     // 行のインデックス [行, 幅]
@@ -306,13 +306,15 @@ struct RereadArgs {
   int mainTile;
   int relationWidth;
   int relationTile;
-  int keyCodes;  // 遷移のコードの数（イベントのキーのコードはこの後ろに続く）
+  int keyCodes;   // 遷移のコードの数（イベントのキーのコードはこの後ろに続く）
+  int codeWidth;  // 遷移 1 つのコードの数
   int rowWidth;
   int rowFirstTransition;
   int rowFirstEvent;
   int rowEvents;
   int discardExactWidth;
   int gate;
+  bool events;  // イベントも読むなら true。false なら局・席・牌だけを読む
   float epsilon;
   float scale;
 };

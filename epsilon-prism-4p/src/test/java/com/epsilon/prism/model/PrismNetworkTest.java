@@ -153,12 +153,11 @@ public class PrismNetworkTest {
           target.set(shared.get(name).getArray().toFloatArray());
         }
       }
-      Batch batch = Batches.build(Batches.allKinds(5), 47);
+      HostBatch batch = HipFixtures.encode(HipFixtures.mixedRows(6, 47), oneStage);
       for (Precision precision : Precision.values()) {
-        Pass pass = Pass.inference(precision);
         Assert.assertEquals(
-            two.forward(two.manager, batch, pass).scores().toByteBuffer(),
-            one.forward(one.manager, batch, pass).scores().toByteBuffer());
+            two.scores(batch, precision).toByteBuffer(),
+            one.scores(batch, precision).toByteBuffer());
       }
     }
   }

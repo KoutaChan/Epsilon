@@ -187,6 +187,7 @@ int main() {
       verify(width, rule, false, false);
       verify(width, rule, true, false);
       verify(width, rule, true, false, true, 3);
-      if (width.reread) verify(width, rule, false, true);
+      if (width.reread && width.standard) verify(width, rule, false, true);
+      if (width.reread && width.core) verify(width, rule, false, true, true);
     }
 }

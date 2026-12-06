@@ -14,7 +14,7 @@ using namespace prism;
 
 namespace {
 
-PlanShape shapeFor(const WidthCapability& cap, RuleCapability rule, bool reread, int all, int depth) {
+PlanShape shapeFor(const WidthCapability& cap, RuleCapability rule, CandidateStages stages, int all, int depth) {
   PlanShape shape{};
   auto& a = shape.architecture;
   a.hidden = cap.width;
@@ -30,7 +30,7 @@ PlanShape shapeFor(const WidthCapability& cap, RuleCapability rule, bool reread,
   a.seats = rule.seats;
   a.tiles = rule.tiles;
   a.keyCodes = a.tileRelations = 1;
-  a.stages = static_cast<int>(reread ? CandidateStages::kReread : CandidateStages::kOne);
+  a.stages = static_cast<int>(stages);
   a.maxEvents = 33;
   shape.rows = 5;
   shape.events = 67;
@@ -38,7 +38,7 @@ PlanShape shapeFor(const WidthCapability& cap, RuleCapability rule, bool reread,
   shape.actions = 19;
   shape.inputBytes = 65536;
   shape.weightBytes = 1 << 24;
-  if (!cap.standard) {
+  if (!cap.standard || stages == CandidateStages::kFixedReread) {
     auto& o = shape.options;
     o.features = PlanOptions::kCount | PlanOptions::kSegments;
     o.countOffset = 1 << 16;
@@ -77,7 +77,9 @@ void inspect(PlanShape shape, const WidthCapability& cap) {
   check(Kernel::kValueGraph, 0);
   assert(size_t(next) == plan.steps.size());
   assert(layout.capacity[int(Region::kNormalized)] == shape.tokens() * a.hidden * sizeof(uint16_t));
-  assert(layout.capacity[int(Region::kRereadMemory)] == (a.reread() ? shape.tokens() * 2 * a.attention() * 2 : 0));
+  const size_t rereadKeys = a.eventReread() ? shape.tokens() : a.reread() ? shape.fixed() : 0;
+  assert(layout.capacity[int(Region::kRereadMemory)] == rereadKeys * 2 * a.attention() * 2);
+  assert(plan.steps[3].writes(Region::kRereadMemory) == (a.eventReread() && a.allTokenLayers() == 1));
   size_t distinctBytes = 0;
   std::array<int, kRegions> first, last;
   first.fill(next);
@@ -207,6 +209,32 @@ void checkDeclaredPlan() {
     }
 }
 
+// 盤の入口の段は、層 0 の射影を埋め込みに折り込む幅では固定トークンの層 0 の QKV を、折り込まない幅では牌の正規化の出力を書く。
+// 因果マスクとは組めない。
+void checkBoardEntry() {
+  for (const auto& cap : kWidthCapabilities) {
+    for (auto rule : kRuleCapabilities) {
+      for (int depth = 2; depth <= kMaxDepth; ++depth) {
+        auto shape = shapeFor(cap, rule, CandidateStages::kOne, 1, depth);
+        auto& o = shape.options;
+        o.features = PlanOptions::kCount | PlanOptions::kSegments;
+        o.countOffset = 1 << 16;
+        o.countWidth = kCountWidth;
+        o.segmentsOffset = 1 << 20;
+        o.segments = {rule.fixed() + rule.tiles, 1, 1, {{rule.fixed(), 0, 1}}};
+        shape.board = {2 + depth, 2, 64, 9, 0, 1, 2, 3, 4, 5, -1, board::kMeldChannel + rule.seats, 1 << board::kPon};
+        shape.memberships.assign(size_t(rule.tiles) * rule.tiles, 1);
+        const ExecutionPlan plan(shape, cap);
+        const auto& entry = plan.steps.at(1);
+        assert(entry.kernel == Kernel::kRelation && entry.reads(Region::kResidual) && entry.writes(Region::kResidual));
+        assert(entry.writes(Region::kQkv0) == cap.folded && entry.writes(Region::kNormalized) == !cap.folded);
+        shape.options.features |= PlanOptions::kCausal;
+        rejects([&] { ExecutionPlan causal(shape, cap); });
+      }
+    }
+  }
+}
+
 // 三麻の再読モデルの各段が実際に使う範囲を、計画の入出力マスクから独立に照合する。
 void checkRereadWorkspace() {
   using R = Region;
@@ -327,7 +355,7 @@ void checkPagedWorkspace() {
 }
 
 void checkWeightPack() {
-  auto shape = shapeFor(kWidthFolded, kRuleCapabilities.back(), false, 1, 2);
+  auto shape = shapeFor(kWidthFolded, kRuleCapabilities.back(), CandidateStages::kOne, 1, 2);
   const ExecutionPlan graph(shape, kWidthFolded);
   PackedWeights packed(shape);
   PackHeader header{};
@@ -369,21 +397,60 @@ void checkWeightPack() {
   assert(packed.version == -1 && !packed.bytes);
 }
 
+// ΣC と K を持つ候補層の後の 2 段目は局・席・牌だけを読む。イベントのキーとバリューは作らず、B は 2 段目が書く。2 段目を持つどの幅でも
+// 同じ段の並びになる。
+void checkFixedReread() {
+  using S = schema::Stage;
+  for (const auto& cap : kWidthCapabilities) {
+    if (!cap.reread || !cap.core) continue;
+    for (auto rule : kRuleCapabilities) {
+      auto model = test::collectionModel(cap, rule, false, true, true);
+      auto shape = test::compileModel(model);
+      assert(shape.architecture.reread() && !shape.architecture.eventReread());
+      ExecutionPlan plan(shape, cap);
+      WorkspaceLayout layout(shape, plan, cap.folded, !cap.folded);
+      assert(plan.steps.size() == 10);
+      assert(plan.steps[3].kernel == Kernel::kMlpAll && !plan.steps[3].writes(Region::kRereadMemory));
+      assert(plan.steps[6].kernel == Kernel::kRereadKeyValue);
+      assert(plan.steps[7].kernel == Kernel::kCandidate && !plan.steps[7].writes(Region::kValue));
+      assert(plan.steps[8].kernel == Kernel::kReread && plan.steps[8].writes(Region::kValue));
+      assert(layout.capacity[int(Region::kRereadMemory)] == shape.fixed() * 2 * shape.attention() * sizeof(uint16_t));
+      PackedWeights pack(shape);
+      assert(pack.index[weightFirstEntry(Weight::kRereadOutput)] >= 0);
+      assert(entryHeld(shape.architecture, Weight::kRereadKeyValue, 0) &&
+             !entryHeld(shape.architecture, Weight::kRereadEventNorm, 0));
+      // 2 段目が読むトークンは、候補層の形と組で決まる。
+      auto swapped = [&](schema::Model m, S from, S to) {
+        std::replace(m.stages.begin(), m.stages.end(), from, to);
+        rejects([&] {
+          auto shape = test::compileModel(m);
+          ExecutionPlan plan(shape, cap);
+        });
+      };
+      swapped(model, S::FIXED_REREAD, S::EVENT_REREAD);
+      if (cap.standard) swapped(test::collectionModel(cap, rule, false, true), S::EVENT_REREAD, S::FIXED_REREAD);
+    }
+  }
+}
+
 }  // namespace
 
 int main() {
   checkRelationCodes();
   checkWeightPack();
   checkDeclaredPlan();
+  checkBoardEntry();
   checkRereadWorkspace();
+  checkFixedReread();
   checkPagedWorkspace();
   for (const auto& cap : kWidthCapabilities) {
     for (auto rule : kRuleCapabilities) {
       for (int depth = 2; depth <= kMaxDepth; ++depth) {
         for (int all = 1; all < depth; ++all) {
-          auto shape = shapeFor(cap, rule, false, all, depth);
+          auto shape = shapeFor(cap, rule, CandidateStages::kOne, all, depth);
           inspect(shape, cap);
-          if (cap.reread) inspect(shapeFor(cap, rule, true, all, depth), cap);
+          if (cap.reread && cap.standard) inspect(shapeFor(cap, rule, CandidateStages::kReread, all, depth), cap);
+          if (cap.reread && cap.core) inspect(shapeFor(cap, rule, CandidateStages::kFixedReread, all, depth), cap);
           if (all == 1) {
             shape.options.features |= PlanOptions::kCausal;
             inspect(shape, cap);
@@ -392,13 +459,13 @@ int main() {
       }
     }
   }
-  auto s = shapeFor(kWidthFolded, kRuleCapabilities.front(), false, 1, 2);
+  auto s = shapeFor(kWidthFolded, kRuleCapabilities.front(), CandidateStages::kOne, 1, 2);
   s.rows = s.transitions = s.actions = INT_MAX;
   rejects([&] { checkedPlanShape(s); });
-  s = shapeFor(kWidthFolded, kRuleCapabilities.front(), false, 1, 2);
+  s = shapeFor(kWidthFolded, kRuleCapabilities.front(), CandidateStages::kOne, 1, 2);
   s.architecture.maxEvents = INT_MAX;
   rejects([&] { checkedPlanShape(s); });
-  s = shapeFor(kWidthProjected, kRuleCapabilities.front(), false, 1, 2);
+  s = shapeFor(kWidthProjected, kRuleCapabilities.front(), CandidateStages::kOne, 1, 2);
   s.options.segmentsOffset = s.options.countOffset;
   rejects([&] { ExecutionPlan plan(s, kWidthProjected); });
 }

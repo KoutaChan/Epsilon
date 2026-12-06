@@ -16,6 +16,7 @@ import com.epsilon.prism.kernel.TokenGroup;
 import com.epsilon.prism.kernel.WeightField;
 import com.epsilon.prism.learn.CohortStore;
 import com.epsilon.prism.model.EagerStages;
+import com.epsilon.prism.model.ModelShapes;
 import com.epsilon.prism.model.NetworkInputs;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
@@ -24,6 +25,7 @@ import com.epsilon.prism.run.Snapshot;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -193,11 +195,27 @@ public class HipForwardTest {
   public Object[][] v4KernelArms() {
     return new Object[][] {
       {"V4", new PrismShape.V4()},
+      {"V4-depth-3", ModelShapes.DEEP_BOARD},
+      {"V4-hidden-384", ModelShapes.WIDE_BOARD},
     };
   }
 
+  /**
+   * V4 の推論カーネルの s が、GPU の eager（BF16）の s と合う（幹の深さ 2 と 3、幅 256 と 384）。システムプロパティ
+   * prism.v4.checkpoints の下にアームの名前のチェックポイントがあれば、学習済みの重みでも比べる。
+   */
   @Test(groups = "gpu", dataProvider = "v4KernelArms")
-  public void v4KernelScoresMatchEager(String arm, PrismShape.V4 shape) throws IOException {
+  public void v4KernelScoresMatchEager(String arm, PrismShape shape) throws IOException {
+    checkV4KernelArm(arm, shape);
+  }
+
+  /** 幅 512 の推論カーネルは、静的な共有メモリが 64 KB のバックエンドだけが持つ。 */
+  @Test(groups = "rocm")
+  public void largeV4KernelScoresMatchEager() throws IOException {
+    checkV4KernelArm("V4-hidden-512", ModelShapes.LARGE_BOARD);
+  }
+
+  private static void checkV4KernelArm(String arm, PrismShape shape) throws IOException {
     List<long[]> rows = new ArrayList<>(HipFixtures.mixedRows(24, 800));
     rows.addAll(HipFixtures.longRows(2));
     try (NDManager manager = NDManager.newBaseManager(Device.cpu());
@@ -205,7 +223,7 @@ public class HipForwardTest {
       PrismNetwork random = HipFixtures.network(manager, shape, 76);
       checkV4KernelScores(arm + "/random", random, eager, rows);
       String checkpoints = System.getProperty("prism.v4.checkpoints");
-      if (checkpoints != null) {
+      if (checkpoints != null && Files.isDirectory(Path.of(checkpoints, arm))) {
         Path checkpoint = Path.of(checkpoints, arm);
         PrismNetwork trained = PrismNetwork.load(checkpoint, manager);
         Assert.assertEquals(trained.shape(), shape);

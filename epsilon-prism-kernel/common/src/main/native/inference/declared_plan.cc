@@ -55,7 +55,10 @@ PlanShape declaredPlan(const uint8_t* data, size_t length, int abi, PlanShape sh
   for (int i = 0; i < kSections; ++i)
     require(m.inputs[i].name == schema::sections[i].name, "Unsupported collection input section order");
   using S = schema::Stage;
-  bool reread = std::find(m.stages.begin(), m.stages.end(), S::EVENT_REREAD) != m.stages.end();
+  const auto declared = [&](S stage) { return std::find(m.stages.begin(), m.stages.end(), stage) != m.stages.end(); };
+  const CandidateStages candidate = declared(S::EVENT_REREAD)   ? CandidateStages::kReread
+                                    : declared(S::FIXED_REREAD) ? CandidateStages::kFixedReread
+                                                                : CandidateStages::kOne;
   bool segments = !m.segments.empty();
   bool causal = m.layers.front().mask == schema::Mask::PUBLIC_PREFIX;
   checkArithmetic(m, capability->folded, causal, segments, !m.boards.empty());
@@ -86,7 +89,7 @@ PlanShape declaredPlan(const uint8_t* data, size_t length, int abi, PlanShape sh
                   {typed ? 0 : layer.contextWidth, typed ? layer.contextWidth : 0, typed ? layer.tileWidth : 0}};
   }
   a.candidateFfn = m.candidateWidth;
-  a.stages = ordinal(reread ? CandidateStages::kReread : CandidateStages::kOne);
+  a.stages = ordinal(candidate);
   a.gate = m.gateWidth;
   a.gateKinds = static_cast<int>(
       std::count_if(m.roles.begin(), m.roles.end(), [](const auto& role) { return gated(role.composition); }));

@@ -9,7 +9,7 @@ import java.util.List;
 public final class CollectionOrder {
   private CollectionOrder() {}
 
-  public static List<Stage> stages(boolean segments, boolean reread) {
+  public static List<Stage> stages(boolean segments, CandidateStages candidate) {
     var stages = new ArrayList<Stage>();
     if (segments) {
       stages.add(Stage.COUNT_TILES);
@@ -17,7 +17,7 @@ public final class CollectionOrder {
     }
     stages.add(Stage.CANDIDATE_ATTENTION);
     stages.add(Stage.CANDIDATE_FFN);
-    if (reread) stages.add(Stage.EVENT_REREAD);
+    if (candidate.reread()) stages.add(candidate.stage());
     stages.add(Stage.DISCARD_VALUE);
     stages.add(Stage.COMPOSE_VALUES);
     return List.copyOf(stages);

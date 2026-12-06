@@ -42,12 +42,30 @@ public sealed interface NetworkSettings {
     }
   }
 
-  /** 双方向注意と盤の4段を持つ形。 */
+  /** 盤の 4 段と、全トークンの双方向の Attention を持つ形。 */
   @Case("V4")
   record V4() implements NetworkSettings {
     @Override
     public PrismShape shape() {
       return ShapeArm.V4.shape();
+    }
+  }
+
+  /** {@code V4} の、隠れ状態の幅を 384 にした形。 */
+  @Case("V4_H384")
+  record V4H384() implements NetworkSettings {
+    @Override
+    public PrismShape shape() {
+      return ShapeArm.V4_H384.shape();
+    }
+  }
+
+  /** {@code V4} の、隠れ状態の幅を 512、幹の層と候補層の FFN の幅を 2048 にした形。 */
+  @Case("V4_H512")
+  record V4H512() implements NetworkSettings {
+    @Override
+    public PrismShape shape() {
+      return ShapeArm.V4_H512.shape();
     }
   }
 }

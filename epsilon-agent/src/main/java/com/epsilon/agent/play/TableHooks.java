@@ -15,6 +15,11 @@ public interface TableHooks<Q extends Query> {
    */
   RunHooks<Q> main(Run<Q> run);
 
+  /** 同時に進める主経路の上限。分岐を作る収集では、卓の設定に応じて小さくできる。 */
+  default int mainGameLimit(TableSettings settings) {
+    return settings.activeGames();
+  }
+
   /** 系列の受け取り先の書き込みが遅れていて、新しい半荘を始めないなら true。走っている半荘があるときだけ効く。ドライバのスレッドで呼ぶ。 */
   default boolean backlogged() {
     return false;

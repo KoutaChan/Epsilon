@@ -459,8 +459,15 @@ public class GameLogObserverTest {
         0,
         0,
         0,
-        new CollectionMetrics.Breakdown(
-            Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()));
+        new CollectionMetrics.Breakdown(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()),
+        new CollectionMetrics.Allocated(
+            new long[1],
+            new long[1],
+            new long[1],
+            new long[1],
+            new long[1],
+            new long[1],
+            new long[1]));
   }
 
   /** 受けたものを記録に流しながら、収集が渡す次局の卓、局ごとの結果（半荘が終わった局も）、最終の点数を控えるオブザーバー。 */

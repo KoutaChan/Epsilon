@@ -1,10 +1,12 @@
 package com.epsilon.prism.collect;
 
 import com.epsilon.agent.observe.Observation;
+import com.epsilon.prism.core.Allocation;
 import com.epsilon.prism.core.CrnSeeds;
 import com.epsilon.prism.core.Greedy;
 import com.epsilon.prism.core.TwinDiscard;
 import com.epsilon.prism.core.Twins;
+import com.epsilon.prism.noise.AllocationSettings;
 import com.epsilon.prism.policy.GreedyAnswer;
 import com.epsilon.prism.policy.RegimeRepresentatives;
 import java.util.Arrays;
@@ -37,7 +39,7 @@ import java.util.Arrays;
  * 互いに結果の違う 3 つの候補になる。s の 1 番目は b の貪欲な手そのもので、方策の貪欲な手 {@link GreedyAnswer} と同じ比べ方で選ぶ。
  *
  * @param support C(o)（合法手の位置の昇順）。根の記録では、逸脱の分布 q の台になる
- * @param measured ラベル行で値を測る手 C ∪ {played}（昇順）
+ * @param measured ラベル行で値を測る手（昇順）。C ∪ {played} か、そのうち {@link #allocate} で測ると決めた手
  * @param explored ε_C の探索の 1 手を足したなら true
  */
 record CandidateSet(int[] support, int[] measured, boolean explored) {
@@ -132,6 +134,45 @@ record CandidateSet(int[] support, int[] measured, boolean explored) {
     support = Arrays.copyOf(support, size);
     Arrays.sort(support);
     return new CandidateSet(support, support.clone(), false);
+  }
+
+  /**
+   * 全ての合法手を候補にした集合（{@link #allActions}）の手を、必ず測る手・乱数が当たって測る手・測らない手に分ける
+   * （{@link Allocation#of}）。s の順位と乱数は、同値な打牌の組の代表（組の中で番号の最も小さい手）で引くので、打った手の番号に依らない。
+   *
+   * @param legal 合法手の行動の番号
+   * @param scores 合法手ごとの s
+   * @param prior 合法手ごとの p0
+   * @param played 打った手の位置
+   * @param rule 配り方
+   * @param key 経路の乱数のキー
+   * @param decisionId 判断 ID
+   */
+  Allocation allocate(
+      int[] legal,
+      float[] scores,
+      float[] prior,
+      int played,
+      AllocationSettings.Rule rule,
+      long key,
+      long decisionId) {
+    int[] representatives = new int[support.length];
+    for (int i = 0; i < support.length; i++) representatives[i] = Twins.lowest(legal, support[i]);
+    return Allocation.of(
+        support,
+        representatives,
+        scores,
+        prior,
+        played,
+        rule.top(),
+        rule.propensity(),
+        key,
+        decisionId);
+  }
+
+  /** C(o) はそのままで、値を測る手を {@code kept} に替えた集合を返す。 */
+  CandidateSet measuring(int[] kept) {
+    return new CandidateSet(support, kept, explored);
   }
 
   /** {@link #ranking(int[], float[], float[])} で、同点を番号だけで割るもの。 */

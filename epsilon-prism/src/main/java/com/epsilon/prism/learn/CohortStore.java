@@ -1,6 +1,7 @@
 package com.epsilon.prism.learn;
 
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.rows.CohortWriter;
 import com.epsilon.prism.rows.Row;
 import com.epsilon.prism.rows.RowCodec;
@@ -28,6 +29,9 @@ import java.util.function.Predicate;
  * （位置・長さ・用途・種類・クラス・測った手の数）だけで、行の本体は位置を指定して読む。行の番号は、コホートを読み込んだ順に続けて振る。
  * {@link #select} で、コホートの範囲とインデックスの条件（{@link Selection}）から行を選ぶ。
  *
+ * <p>インデックスは 1 行あたり 20 バイトの数の配列で持ち、{@link #index} がその場で {@link RowCodec.Index} にする。数十のコホート
+ * （1 億行）を 1 つのストアに載せても、ヒープの数 GB に収まる。
+ *
  * <p>行をどう直列化するかはマニフェストの値で決まる。だから帳簿の特徴量の数とルールは、全てのコホートで同じでなければならない。
  * ルールは、マニフェストにある記録 O のフィンガープリントで決まる。
  */
@@ -40,6 +44,9 @@ public final class CohortStore implements AutoCloseable {
   /** スレッドごとのコーデック（記録 O を読む作業領域を持つ）。帳簿の特徴量の数かルールが違えば作り直す。 */
   private static final ThreadLocal<RowCodec> CODECS = new ThreadLocal<>();
 
+  private static final Row.Purpose[] PURPOSES = Row.Purpose.values();
+  private static final Row.Source[] SOURCES = Row.Source.values();
+
   /** 読み込んだコホートと、その行の範囲 [first, end)。 */
   private record Cohort(int iteration, int first, int end) {}
 
@@ -50,7 +57,12 @@ public final class CohortStore implements AutoCloseable {
   private int size;
   private int[] file = new int[0];
   private long[] offset = new long[0];
-  private RowCodec.Index[] index = new RowCodec.Index[0];
+
+  /** 行のフレームの長さ。 */
+  private int[] length = new int[0];
+
+  /** 行の用途・種類・クラスの番号と測った手の数を、下位のバイトから 1 バイトずつ詰めたもの（{@link #kind}）。 */
+  private int[] kind = new int[0];
 
   /**
    * 確定済みのコホートの全ての行をインデックスに載せる。
@@ -137,12 +149,22 @@ public final class CohortStore implements AutoCloseable {
       int capacity = Math.max(1024, size * 2);
       file = Arrays.copyOf(file, capacity);
       offset = Arrays.copyOf(offset, capacity);
-      index = Arrays.copyOf(index, capacity);
+      length = Arrays.copyOf(length, capacity);
+      kind = Arrays.copyOf(kind, capacity);
     }
     file[size] = fileIndex;
     offset[size] = position;
-    index[size] = entry;
+    length[size] = entry.frameLength();
+    kind[size] = kind(entry);
     size++;
+  }
+
+  /** インデックスの用途・種類・クラスの番号と測った手の数を、下位のバイトから詰める。測った手の数は .idx の 1 バイトに収まる。 */
+  private static int kind(RowCodec.Index entry) {
+    return entry.purpose().ordinal()
+        | entry.source().ordinal() << 8
+        | entry.decisionClass().ordinal() << 16
+        | entry.measured() << 24;
   }
 
   /**
@@ -180,8 +202,30 @@ public final class CohortStore implements AutoCloseable {
     return variant;
   }
 
+  /**
+   * 行が入っているコホートの番号を返す。
+   *
+   * @param row 行の番号
+   * @return コホートの番号
+   * @throws IllegalArgumentException 読み込んだどのコホートの行でもないとき
+   */
+  public synchronized int cohort(int row) {
+    for (Cohort cohort : cohorts) {
+      if (row >= cohort.first() && row < cohort.end()) {
+        return cohort.iteration();
+      }
+    }
+    throw new IllegalArgumentException("No loaded cohort holds row " + row);
+  }
+
   public synchronized RowCodec.Index index(int row) {
-    return index[row];
+    int packed = kind[row];
+    return new RowCodec.Index(
+        length[row],
+        PURPOSES[packed & 0xff],
+        SOURCES[packed >>> 8 & 0xff],
+        DecisionClass.of(packed >>> 16 & 0xff),
+        packed >>> 24);
   }
 
   /**
@@ -194,7 +238,13 @@ public final class CohortStore implements AutoCloseable {
    * @return 行の番号
    */
   public synchronized int[] select(int from, int to, Predicate<RowCodec.Index> filter) {
-    int[] rows = new int[size];
+    int bound = 0;
+    for (Cohort cohort : cohorts) {
+      if (cohort.iteration() >= from && cohort.iteration() <= to) {
+        bound += cohort.end() - cohort.first();
+      }
+    }
+    int[] rows = new int[bound];
     int count = 0;
     for (int iteration = from; iteration <= to; iteration++) {
       for (Cohort cohort : cohorts) {
@@ -202,7 +252,7 @@ public final class CohortStore implements AutoCloseable {
           continue;
         }
         for (int row = cohort.first(); row < cohort.end(); row++) {
-          if (filter.test(index[row])) {
+          if (filter.test(index(row))) {
             rows[count++] = row;
           }
         }
@@ -232,7 +282,7 @@ public final class CohortStore implements AutoCloseable {
     synchronized (this) {
       channel = files.get(file[row]);
       position = offset[row];
-      bytes = index[row].frameLength();
+      bytes = length[row];
       features = ledgerFeatures;
       rowVariant = variant;
     }

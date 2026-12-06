@@ -115,7 +115,8 @@ public class CommandsTest {
         new Evaluate(null, R, "2..4", "x1n3", O, null));
     Assert.assertEquals(
         section(FitCohorts.class, "fit-cohorts", "run = \"/r\"\ncohorts = \"3..5\"\nout = \"/o\""),
-        new FitCohorts(R, "3..5", O, FitCohorts.Mode.RAW, null, null, null, null, null, 0));
+        new FitCohorts(
+            R, "3..5", O, FitCohorts.Mode.RAW, null, null, null, null, null, null, 0, List.of()));
     Assert.assertEquals(
         section(Records.class, "records", "model = \"prism:/m\"\nout = \"/o\""),
         new Records("prism:/m", O, EvaluationTable.HEURISTIC, null, 1024, 0, null));

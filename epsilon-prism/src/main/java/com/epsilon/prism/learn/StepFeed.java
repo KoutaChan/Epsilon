@@ -128,6 +128,9 @@ final class StepFeed implements AutoCloseable {
   private final LongAdder nanos = new LongAdder();
   private final LongAdder uneven = new LongAdder();
 
+  /** 残りの手を確率で測った行を、アンカーの無い教師で符号化した数。 */
+  private final LongAdder unanchored = new LongAdder();
+
   /**
    * バッチの数がデバイスの数の倍数でないステップでは、最後のバッチをデバイスの数までの部分に分ける。
    *
@@ -154,7 +157,7 @@ final class StepFeed implements AutoCloseable {
     coordinator = Executors.newSingleThreadExecutor(daemons("prism-feed-"));
     workers = Executors.newFixedThreadPool(threads, daemons("prism-lrn-"));
     observation = new Observation(variant);
-    encoders = ThreadLocal.withInitial(() -> new Encoder(plan, variant));
+    encoders = ThreadLocal.withInitial(() -> new Encoder(plan, variant, unanchored));
   }
 
   /**
@@ -189,6 +192,15 @@ final class StepFeed implements AutoCloseable {
    */
   double seconds() {
     return nanos.sum() / 1e9;
+  }
+
+  /**
+   * 残りの手を確率で測った行を、アンカーの無い教師で符号化した数を返す。その行の教師は、測った手だけに入る。
+   *
+   * @return 行の数（同じ行を 2 度符号化したら 2 と数える）
+   */
+  long unanchoredRows() {
+    return unanchored.sum();
   }
 
   /**

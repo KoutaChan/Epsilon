@@ -5,6 +5,7 @@ import com.epsilon.agent.play.Behaviour;
 import com.epsilon.agent.play.Run;
 import com.epsilon.agent.play.RunHooks;
 import com.epsilon.agent.play.TableHooks;
+import com.epsilon.agent.play.TableSettings;
 import com.epsilon.grp.Phi;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.auxiliary.HandEndFacts;
@@ -106,6 +107,13 @@ final class CollectContext implements TableHooks<PolicyRequest> {
   @Override
   public RunHooks<PolicyRequest> main(Run<PolicyRequest> run) {
     return new CollectionPath(this, run.game().wall());
+  }
+
+  @Override
+  public int mainGameLimit(TableSettings settings) {
+    return rows != null && settings.maxMainGames() > 0
+        ? settings.maxMainGames()
+        : TableHooks.super.mainGameLimit(settings);
   }
 
   /** 書き終えていない行が上限を超えたら新しい半荘を始めない。 */

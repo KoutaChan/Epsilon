@@ -21,6 +21,10 @@ import java.util.Objects;
  *       d が played と同じなら played の 1 手だけ（y_br = y_main）。傾向 p = β_c(o)·q(d|o) を持つ。
  * </ul>
  *
+ * <p>ラベル行には、候補の全ての手を測った行と、残りの手を確率で測った行がある。後の行は、必ず測る手を {@code support} に、残りの手を
+ * 手ごとに独立に測った確率を {@code propensity} に持つ。測った手のうち {@code support} に無い手が、その確率で測った手になる
+ * （{@link #thinned}）。
+ *
  * <p>値はどれも、判断する席から見た局末の Φ（固定の GRP。半荘の終わりでは厳密な効用）。測っていない手は NaN。入力は記録 O で持つ。ほかに、
  * 補助のヘッドの教師（測った手ごとの局末の記録 3 ワードと、Oracle の記録）と、運の精算の帳簿を持つ。帳簿の列の数はコホートで 1 つに
  * 決まり、マニフェストに書く。
@@ -36,10 +40,11 @@ import java.util.Objects;
  * @param played その経路で実際に打った手の位置
  * @param values 合法手ごとの値 Y（測っていない手は NaN。長さは合法手の数）
  * @param prior 合法手ごとのルールベースの事前分布 p0
- * @param support 候補集合 C(o)（合法手の位置ごとのビット）。ラベル行で測った手は support ∪ {played}。根の記録では q の台
+ * @param support 候補集合 C(o)（合法手の位置ごとのビット）。ラベル行で測った手は support ∪ {played}。根の記録では q の台。残りの手を
+ *     確率で測ったラベル行では、必ず測る手（打った手を含む）
  * @param deviation ROOT の行では逸脱 d の位置（ほかの行は −1）
  * @param deviationProbability ROOT の行では q(d|o)（ほかの行は NaN）
- * @param propensity ROOT の行では傾向 β_c(o)·q(d|o)（ほかの行は NaN）
+ * @param propensity ROOT の行では傾向 β_c(o)·q(d|o)。残りの手を確率で測ったラベル行では、その確率（ほかの行は NaN）
  * @param rootDecisionId ROLLIN の行では、その写しを作った主経路の判断 ID（ほかの行は −1）
  * @param ledger 合法手ごとの運の精算の帳簿。長さは合法手の数 × 列の数 F で、手 a の列 f は {@code ledger[a·F + f]}。測っていない手は NaN、
  *     測った手は有限の値
@@ -93,7 +98,8 @@ public record Row(
   /**
    * 行を作る。
    *
-   * @throws IllegalArgumentException 配列の長さか手の位置が合わないか、測っていない手に帳簿か局末の記録があるとき
+   * @throws IllegalArgumentException 配列の長さか手の位置が合わないか、測っていない手に帳簿か局末の記録があるとき。残りの手を確率で
+   *     測ったラベル行で、確率が (0, 1] に無いか、必ず測る手に打った手が無いか、必ず測る手に値が無いとき
    */
   public Row {
     Objects.requireNonNull(decisionClass, "decisionClass");
@@ -116,6 +122,17 @@ public record Row(
     }
     if (actions < Integer.SIZE && (support >>> actions) != 0) {
       throw new IllegalArgumentException("support names actions beyond " + actions);
+    }
+    if (source.label() && !Float.isNaN(propensity)) {
+      if (!(propensity > 0 && propensity <= 1) || (support >>> played & 1) == 0) {
+        throw new IllegalArgumentException(
+            "thinned label row with propensity " + propensity + " and played " + played);
+      }
+      for (int action = 0; action < actions; action++) {
+        if ((support >>> action & 1) != 0 && Float.isNaN(values[action])) {
+          throw new IllegalArgumentException("always measured action " + action + " has no value");
+        }
+      }
     }
     int features = ledger.length / actions;
     for (int action = 0; action < actions; action++) {
@@ -143,6 +160,16 @@ public record Row(
   /** 手 {@code action} を測ったか（値があるか）。 */
   public boolean measured(int action) {
     return !Float.isNaN(values[action]);
+  }
+
+  /** 残りの手を確率で測ったラベル行か。候補の全ての手を測ったラベル行と根の記録は false。 */
+  public boolean thinned() {
+    return source.label() && !Float.isNaN(propensity);
+  }
+
+  /** 残りの手を確率で測ったラベル行で、手 {@code action} が必ず測る手か。 */
+  public boolean always(int action) {
+    return (support >>> action & 1) != 0;
   }
 
   /** 測った手の数。 */

@@ -507,6 +507,14 @@ final class Learner implements AutoCloseable {
     if (first != null) throw first;
   }
 
+  /** 積んだ重みの更新が済むのを待つ。学習の途中でマスターのネットワークの重みを読む前に呼ぶ。 */
+  void awaitUpdates() {
+    if (pendingUpdates) {
+      parallel.awaitParameterUpdates();
+      pendingUpdates = false;
+    }
+  }
+
   /**
    * 書き出した AdamW の状態（モーメントと更新の回数）を読み戻し、終えたステップの数を設定する。次の更新の学習率は、その次のステップの
    * 値になる。

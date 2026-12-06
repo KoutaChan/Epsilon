@@ -14,16 +14,20 @@ import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.app.PrismApp;
+import com.epsilon.prism.collect.Sampling;
 import com.epsilon.prism.core.ClassTables;
 import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.core.TwinDiscard;
 import com.epsilon.prism.grp.PhiSettings;
+import com.epsilon.prism.learn.FitSettings;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
+import com.epsilon.prism.noise.AllocationSettings;
 import com.epsilon.prism.noise.LedgerCalibration;
 import com.epsilon.prism.noise.LedgerSettings;
 import com.epsilon.prism.noise.TempoLrMode;
 import com.epsilon.prism.noise.TempoSettings;
+import com.epsilon.prism.rows.Row;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -243,6 +247,71 @@ public class PrismSettingsTest {
     Assert.assertEquals(
         TestSettings.of("noise.rates.allActions=[CALL]").noise().rates().allActions(),
         Set.of(DecisionClass.CALL));
+  }
+
+  /**
+   * 分岐の配り方は既定で OFF で、表は空。表だけを書いても、モードが OFF なら収集はどのクラスにも配り方を掛けない。APPLY では、書いた
+   * クラスに上位の数と確率が入る。確率 1 の配り方は、全ての手を測るのと同じ。全ての合法手を測らないクラスの配り方、範囲の外の値、片方の
+   * キーだけの配り方は拒む。主経路のラベル行の重みは既定でどのクラスも 1 で、書いたクラスだけが
+   * 替わる。写しの中のラベル行と根の記録の重みは、いつも 1。
+   */
+  @Test
+  public void allocationIsOffByDefaultAndThinsOnlyClassesThatMeasureEveryAction() {
+    PrismSettings defaults = TestSettings.of();
+    Assert.assertEquals(defaults.noise().allocation().mode(), AllocationSettings.Mode.OFF);
+    Assert.assertTrue(defaults.noise().allocation().table().isEmpty());
+    String[] table = {
+      "noise.allocation.table.DISCARD_EARLY={top = 3, rest = 0.25}",
+      "noise.allocation.table.DISCARD_MID.top=2",
+      "noise.allocation.table.DISCARD_MID.rest=0.5",
+      "noise.allocation.table.DISCARD_LATE={top = 3, rest = 1.0}"
+    };
+    for (PrismSettings off : List.of(defaults, TestSettings.of(table))) {
+      Sampling sampling = Sampling.of(off);
+      for (DecisionClass c : DecisionClass.values()) Assert.assertNull(sampling.allocation(c));
+    }
+    PrismSettings settings =
+        TestSettings.of(TestSettings.concat(table, "noise.allocation.mode=APPLY"));
+    Assert.assertEquals(settings.noise().allocation().mode(), AllocationSettings.Mode.APPLY);
+    Assert.assertEquals(
+        settings.noise().allocation().table().get(DecisionClass.DISCARD_LATE),
+        new AllocationSettings.Rule(3, 1.0));
+    Sampling sampling = Sampling.of(settings);
+    Assert.assertEquals(
+        sampling.allocation(DecisionClass.DISCARD_EARLY), new AllocationSettings.Rule(3, 0.25));
+    Assert.assertEquals(
+        sampling.allocation(DecisionClass.DISCARD_MID), new AllocationSettings.Rule(2, 0.5));
+    Assert.assertNull(sampling.allocation(DecisionClass.DISCARD_LATE));
+    Assert.assertNull(sampling.allocation(DecisionClass.THREAT));
+    rejects(
+        "noise.allocation.table",
+        "rates.allActions",
+        "noise.allocation.table.THREAT={top = 3, rest = 0.25}");
+    rejects(
+        "noise.allocation.table",
+        "",
+        "noise.allocation.table.DISCARD_EARLY={top = 0, rest = 0.25}");
+    rejects(
+        "noise.allocation.table", "", "noise.allocation.table.DISCARD_EARLY={top = 3, rest = 0}");
+    rejects(
+        "noise.allocation.table", "", "noise.allocation.table.DISCARD_EARLY={top = 3, rest = 1.5}");
+    rejects("noise.allocation.table", "", "noise.allocation.table.DISCARD_EARLY.top=3");
+    rejects("noise.allocation", "", "noise.allocation.mode=ALWAYS");
+
+    for (DecisionClass c : DecisionClass.values())
+      for (Row.Source source : Row.Source.values())
+        Assert.assertEquals(defaults.fit().fit(10, 1).rowWeight(source, c), 1f);
+    FitSettings weighted =
+        TestSettings.of("fit.mainRowWeight.DISCARD_EARLY=0.5", "fit.mainRowWeight.DISCARD_MID=0.25")
+            .fit()
+            .fit(10, 1);
+    Assert.assertEquals(weighted.rowWeight(Row.Source.MAIN, DecisionClass.DISCARD_EARLY), 0.5f);
+    Assert.assertEquals(weighted.rowWeight(Row.Source.MAIN, DecisionClass.DISCARD_MID), 0.25f);
+    Assert.assertEquals(weighted.rowWeight(Row.Source.MAIN, DecisionClass.DISCARD_LATE), 1f);
+    Assert.assertEquals(weighted.rowWeight(Row.Source.MAIN, DecisionClass.THREAT), 1f);
+    Assert.assertEquals(weighted.rowWeight(Row.Source.ROLLIN, DecisionClass.DISCARD_EARLY), 1f);
+    Assert.assertEquals(weighted.rowWeight(Row.Source.ROOT, DecisionClass.DISCARD_EARLY), 1f);
+    rejects("fit.mainRowWeight", "", "fit.mainRowWeight.DISCARD_EARLY=0");
   }
 
   /** PRISM の王者の決闘は良いだけで昇格させ、確かめの卓を打たないので、確かめの卓を書いた設定は拒む。 */

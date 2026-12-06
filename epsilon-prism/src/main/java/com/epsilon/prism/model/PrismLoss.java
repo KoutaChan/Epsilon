@@ -137,6 +137,46 @@ public record PrismLoss(
   }
 
   /**
+   * 重み 1 のラベル行の差分整合損失（{@link #value(float[], float[], double)}）の、s への勾配を書く。e = s − Y として、測った手 a の
+   * 勾配は (π_C(a)/λ)·(e_a − ē_π) + (ε/(λ·|C|))·(e_a − ē_C)。教師が NaN の手は 0 にし、測った手が 2 つ未満なら全て 0 にする。
+   *
+   * @param scores 合法手ごとの s
+   * @param targets 合法手ごとの教師（測っていない手は NaN）
+   * @param lambda 温度 λ
+   * @param gradient 勾配を書く先（長さは手の数）
+   */
+  public static void gradient(float[] scores, double[] targets, double lambda, double[] gradient) {
+    double peak = Double.NEGATIVE_INFINITY;
+    double meanError = 0;
+    int count = 0;
+    for (int a = 0; a < targets.length; a++) {
+      gradient[a] = 0;
+      if (Double.isNaN(targets[a])) continue;
+      peak = Math.max(peak, scores[a]);
+      meanError += scores[a] - targets[a];
+      count++;
+    }
+    if (count < 2) return;
+    meanError /= count;
+    double mass = 0, weighted = 0;
+    for (int a = 0; a < targets.length; a++) {
+      if (Double.isNaN(targets[a])) continue;
+      double weight = Math.exp((scores[a] - peak) / lambda);
+      mass += weight;
+      weighted += weight * (scores[a] - targets[a]);
+    }
+    double policyError = weighted / mass;
+    for (int a = 0; a < targets.length; a++) {
+      if (Double.isNaN(targets[a])) continue;
+      double error = scores[a] - targets[a];
+      double pi = Math.exp((scores[a] - peak) / lambda) / mass;
+      gradient[a] =
+          pi / lambda * (error - policyError)
+              + WEIGHT_FLOOR / (lambda * count) * (error - meanError);
+    }
+  }
+
+  /**
    * 差分整合の行の損失の和 Σ w·ℓ_PRISM を返す。ネットワークの出力が既にあるときに使う。この和は s の行ごとの定数に依らない。
    *
    * @param scope 作った配列を持たせるマネージャー

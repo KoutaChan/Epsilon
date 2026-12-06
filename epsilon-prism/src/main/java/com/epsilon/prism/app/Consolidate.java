@@ -545,7 +545,7 @@ public record Consolidate(
   }
 
   /** 反復ごとに 1 行の報告のファイルから、反復が範囲に入る行を読む（同じ反復の行が複数あれば後の行）。ファイルが無ければ空。 */
-  private static Map<Integer, JsonObject> lines(Path file, int first, int last) throws IOException {
+  static Map<Integer, JsonObject> lines(Path file, int first, int last) throws IOException {
     Map<Integer, JsonObject> found = new HashMap<>();
     if (!Files.exists(file)) {
       return found;

@@ -14,6 +14,7 @@ import com.epsilon.prism.learn.Selection;
 import com.epsilon.prism.model.AuxiliaryLoss;
 import com.epsilon.prism.model.PairLoss;
 import com.epsilon.prism.model.PrismLoss;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 
@@ -34,6 +35,7 @@ import java.util.Objects;
  * @param rowAnchorDiscards 行の平均のアンカーで平均を取る打牌の集合
  * @param temperature 判断のクラスごとの差分整合の温度
  * @param classWeight 判断のクラスの重み
+ * @param mainRowWeight 主経路のラベル行の、判断のクラスごとの損失の重み
  * @param auxOracle 読みのヘッドの重み
  * @param auxResult 候補の結果のヘッドの重み
  * @param keepCohorts 行を残すコホートの数（古いものから消す）
@@ -61,6 +63,8 @@ public record FittingSettings(
     @Key(doc = "判断のクラスごとの差分整合の温度", presence = Presence.REQUIRED)
         Map<DecisionClass, @Range(min = 0, minInclusive = false) Double> temperature,
     @Key(doc = "判断のクラスの重み（温度の逆数または一様）", value = "INVERSE_LAMBDA") PairLoss.ClassWeight classWeight,
+    @Key(doc = "主経路のラベル行の、判断のクラスごとの損失の重み（書かないクラスは 1）", change = Change.FIT)
+        Map<DecisionClass, @Range(min = 0, minInclusive = false) Double> mainRowWeight,
     @Key(doc = "読みのヘッドの重み", value = "0.01") @Range(min = 0) double auxOracle,
     @Key(doc = "候補の結果のヘッドの重み", value = "0.01") @Range(min = 0) double auxResult,
     @Key(doc = "行を残すコホートの数（古いものから消す）", value = "16") @Range(min = 1) int keepCohorts,
@@ -87,6 +91,7 @@ public record FittingSettings(
               + " are kept");
     }
     temperature = ClassTables.copy(temperature);
+    mainRowWeight = ClassTables.copy(mainRowWeight);
     if (lrFloor > lrPeak) {
       throw new InvalidSetting("lrFloor", "lrFloor " + lrFloor + " exceeds lrPeak " + lrPeak);
     }
@@ -152,7 +157,19 @@ public record FittingSettings(
         adamEpsilon,
         rowAnchor,
         rowAnchorDiscards,
-        agariOrder);
+        agariOrder,
+        mainRowWeights());
+  }
+
+  /** クラスの番号の順に並べた、主経路のラベル行の損失の重み。どのクラスも書いていなければ null。 */
+  private float[] mainRowWeights() {
+    if (mainRowWeight.isEmpty()) {
+      return null;
+    }
+    float[] weights = new float[DecisionClass.COUNT];
+    Arrays.fill(weights, 1f);
+    mainRowWeight.forEach((c, weight) -> weights[c.ordinal()] = weight.floatValue());
+    return weights;
   }
 
   /** 補助のヘッドの重み。 */

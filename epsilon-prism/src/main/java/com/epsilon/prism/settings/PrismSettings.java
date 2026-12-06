@@ -100,9 +100,11 @@ public record PrismSettings(
     PrismVariant module = moduleOf(variant);
     requireClasses("labels.rollin", labels.rollin().keySet(), variant);
     requireClasses("fit.temperature", fit.temperature().keySet(), variant);
+    requireSubset("fit.mainRowWeight", fit.mainRowWeight().keySet(), variant);
     requireClasses("noise.rates.table", noise.rates().table().keySet(), variant);
     requireSubset("noise.rates.allActions", noise.rates().allActions(), variant);
     requireSubset("noise.rates.open", noise.rates().open().keySet(), variant);
+    requireSubset("noise.allocation.table", noise.allocation().table().keySet(), variant);
     requireSubset("labels.copies", labels.copies().keySet(), variant);
     for (Map.Entry<DecisionClass, CopySettings> copy : labels.copies().entrySet()) {
       requireSubset(

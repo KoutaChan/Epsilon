@@ -32,6 +32,7 @@ import com.epsilon.prism.learn.FitResult;
 import com.epsilon.prism.learn.Selection;
 import com.epsilon.prism.learn.Teacher;
 import com.epsilon.prism.luck.LedgerCalibrator;
+import com.epsilon.prism.luck.LedgerCorrection;
 import com.epsilon.prism.luck.LedgerMeaning;
 import com.epsilon.prism.luck.LedgerOutcome;
 import com.epsilon.prism.luck.LedgerRecording;
@@ -50,6 +51,7 @@ import com.epsilon.prism.settings.PrismSettings;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -67,8 +69,12 @@ import org.slf4j.LoggerFactory;
  * コホートの番号 + 1 にする。学習の値は run の最新の設定の行から読む。{@code --set} で変えられるのは、学習から効くキー（FIT）だけ。run は
  * 読むだけで書かない。
  *
- * <p>教師は 2 つある。{@link Teacher#RAW RAW} は、範囲の全てのコホートから TRAIN のラベル行と根の記録（{@link Selection#LABELS_AND_ROOTS}）を
- * 選び、生の Y でアンカーなしに {@code fit.epochs} エポック学ぶ。{@link Mode#LINEAGE LINEAGE} は、系譜の更新をコホートごとに順にたどる。
+ * <p>教師は 3 つある。{@link Teacher#RAW RAW} は、範囲の全てのコホートから TRAIN のラベル行と根の記録（{@link Selection#LABELS_AND_ROOTS}）を
+ * 選び、生の Y でアンカーなしに {@code fit.epochs} エポック学ぶ。{@link Mode#DISTILL DISTILL} は、固定のネットワーク
+ * （{@code --teacher-network} のバージョンの m0）の s を、範囲の全ての行の全ての手に教える（{@link Teacher#distill}）。教師の s は学習の
+ * 前に全ての行の分を 1 度だけ求める。測った手には、そのコホートを学んだ反復が教師に掛けた帳簿の補正と K′ でラベルを混ぜる。補正と K′ は、
+ * まとめ直しと同じく run の報告から作り直し（{@link Consolidate#correction}）、行はその反復の設定の {@code fit.rows} で選ぶ。全ての
+ * コホートの行を混ぜて {@code fit.epochs} エポック学ぶ。{@link Mode#LINEAGE LINEAGE} は、系譜の更新をコホートごとに順にたどる。
  * まず生徒の行（{@code fit.rows}）で運の精算を当てはめる（noise.ledger）。当てはめは学習の段と同じ {@link LuckSettlement#learn} で行い、
  * 報告の全部をコホートごとに out/{@value #LEDGER}/&lt;t&gt;.json に書く。帳簿の補正率を求める設定では、補正率も系譜と同じにコホートの順に
  * 渡す。最初のコホートには、run の系譜がその前のコホートで当てはめた補正率（{@link #calibrator}）を渡し、無ければ補正率を 1 にして理由を
@@ -78,16 +84,22 @@ import org.slf4j.LoggerFactory;
  * <p>始めのネットワークは、{@code --start} があれば、そのバージョンの重みにする（バージョンの形は学ぶ形と同じであること）。無ければゼロから
  * 学ぶ。{@code --shape} で深さを選べるアームを指定する場合は、{@code --depth} で深さも指定する。形を省くと run の network の形を使う。
  *
+ * <p>{@code --checkpoints} の点ごとに、学習の途中のネットワークも out/{@value #CHECKPOINTS}/&lt;点&gt; にバージョンの形で書く。点は、
+ * RAW と DISTILL では学んだエポック数（{@code fit.epochs} 以下）、LINEAGE では学んだコホートの数。最後まで学んだ点も書く（中身は
+ * out/snapshot と同じ）。
+ *
  * @param run 行を読む run のディレクトリ
  * @param cohorts 学ぶコホートの範囲（a..b）
  * @param out 書き出すディレクトリ
  * @param teacher 教師の作り方
+ * @param teacherNetwork DISTILL が教える固定のネットワークのバージョンのディレクトリ（DISTILL だけが使い、DISTILL では必須）
  * @param shape 形のアーム（無ければ run の network の形）
  * @param depth バックボーンの層の数。深さを選べるアームでは必須。深さが固定のアームでは省略するか、その深さを指定する
  * @param start 始めのネットワークのバージョンのディレクトリ（無ければゼロから学ぶ）
  * @param maxRows 学ぶ行の数の上限（試しに学ぶときに使い、選んだ行の先頭から取る。無ければ全ての行）
  * @param appliedR2 前のコホートで教師に掛けた補正の R²。LINEAGE の最初のコホートの K′ を決めるのに使う（無ければ持ち越さない）
  * @param replicate アームの複製の番号（ネットワークの初期値と、行の並べ替えの乱数の種を変える）
+ * @param checkpoints 途中のネットワークを書く点（昇順に並べ直す）
  */
 @Named(value = "fit-cohorts", doc = "Refit a network on saved cohorts")
 public record FitCohorts(
@@ -97,10 +109,17 @@ public record FitCohorts(
     @Key(doc = "Output directory", presence = Presence.REQUIRED) Path out,
     @Key(
             doc =
-                "How to build the teacher (RAW: learn the raw Y for fit.epochs epochs; LINEAGE:"
-                    + " replay the lineage updates cohort by cohort)",
+                "How to build the teacher (RAW: learn the raw Y for fit.epochs epochs; DISTILL:"
+                    + " learn a fixed network's scores on every legal action for fit.epochs"
+                    + " epochs; LINEAGE: replay the lineage updates cohort by cohort)",
             value = "RAW")
         Mode teacher,
+    @Key(
+            doc =
+                "Version directory of the fixed network that DISTILL learns from (its m0 scores"
+                    + " every legal action; required by DISTILL only)",
+            presence = Presence.ABSENT)
+        Path teacherNetwork,
     @Key(doc = "Shape arm (default: the run's network shape)", presence = Presence.ABSENT)
         ShapeArm shape,
     @Key(
@@ -130,19 +149,30 @@ public record FitCohorts(
             doc = "Replica number of the arm (changes the network init and the row shuffle seed)",
             value = "0")
         @Range(min = 0)
-        int replicate)
+        int replicate,
+    @Key(
+            doc =
+                "Point at which to also write the network part way (epochs for RAW and DISTILL,"
+                    + " learned cohorts for LINEAGE; repeat for more points)",
+            value = "[]")
+        List<Double> checkpoints)
     implements PrismCommand {
 
   /** 教師の作り方。 */
   public enum Mode {
     /** 範囲の全ての行を、生の Y でアンカーなしに {@code fit.epochs} エポック学ぶ。 */
     RAW,
+    /** 固定のネットワークの s を、範囲の全ての行の全ての手に {@code fit.epochs} エポック教える。 */
+    DISTILL,
     /** 系譜の更新（運の精算、TEMPO のアンカー、K′、学習率の倍率）をコホートごとに順にたどる。 */
     LINEAGE
   }
 
   /** バージョンを書くディレクトリの名前。 */
   public static final String SNAPSHOT = "snapshot";
+
+  /** 途中のネットワークを、点の値の名前（0.25・1・4 など）のディレクトリにバージョンの形で書くディレクトリの名前。 */
+  public static final String CHECKPOINTS = "checkpoints";
 
   /** LINEAGE のアンカー（コホートを学ぶ前のネットワーク）を置くディレクトリの名前。終わったら消す。 */
   static final String ANCHOR = "anchor";
@@ -170,8 +200,26 @@ public record FitCohorts(
         throw new InvalidSetting("depth", e.getMessage());
       }
     }
-    if (teacher == Mode.RAW && appliedR2 != null) {
+    if (teacher != Mode.LINEAGE && appliedR2 != null) {
       throw new InvalidSetting("appliedR2", "--applied-r2 applies to the LINEAGE teacher only");
+    }
+    if ((teacher == Mode.DISTILL) != (teacherNetwork != null)) {
+      throw new InvalidSetting(
+          "teacherNetwork", "--teacher-network is required by the DISTILL teacher and only by it");
+    }
+    checkpoints = checkpoints.stream().sorted().toList();
+    int cohortCount = Span.of("cohorts", cohorts).size();
+    for (int point = 0; point < checkpoints.size(); point++) {
+      double value = checkpoints.get(point);
+      if (!(value > 0) || point > 0 && value == checkpoints.get(point - 1)) {
+        throw new InvalidSetting(
+            "checkpoints", "points must be positive and distinct: " + checkpoints);
+      }
+      if (teacher == Mode.LINEAGE && (value != Math.rint(value) || value > cohortCount)) {
+        throw new InvalidSetting(
+            "checkpoints",
+            "LINEAGE points count learned cohorts from 1 to " + cohortCount + ": " + value);
+      }
     }
   }
 
@@ -186,6 +234,13 @@ public record FitCohorts(
     PrismSettings settings = settings(run, context.layers()).value();
     settings.runtime().apply();
     settings.diagnostics().apply();
+    if (teacher != Mode.LINEAGE
+        && !checkpoints.isEmpty()
+        && checkpoints.getLast() > settings.fit().epochs()) {
+      throw new InvalidSetting(
+          "checkpoints",
+          "point " + checkpoints.getLast() + " is past fit.epochs " + settings.fit().epochs());
+    }
     PrismShape network = network(settings);
     NetworkDevices devices = settings.learner().networkDevices();
     try (CohortStore store = new CohortStore()) {
@@ -217,21 +272,14 @@ public record FitCohorts(
           }
         }
         Fitted result =
-            teacher == Mode.RAW
-                ? raw(settings, store, span, model, network, devices)
-                : lineage(settings, store, span, model, devices);
+            switch (teacher) {
+              case RAW -> raw(settings, store, span, model, network, devices);
+              case DISTILL -> distill(settings, store, span, model, devices);
+              case LINEAGE -> lineage(settings, store, span, model, devices);
+            };
         Path snapshot = out.resolve(SNAPSHOT);
-        Snapshot.write(
-            snapshot,
-            fitted,
-            PolicyParams.of(span.last() + 1, settings.fit().agariOrder()),
-            new Snapshot.FitRecord(
-                run.toString(),
-                span.first(),
-                span.last(),
-                replicate,
-                result.plan(),
-                result.result()));
+        write(
+            snapshot, fitted, span.first(), span.last(), settings, result.plan(), result.result());
         LOG.info(
             "fit-cohorts {} teacher={} steps={} loss {} -> {} clipped={} {}s -> {}",
             span,
@@ -263,8 +311,7 @@ public record FitCohorts(
     if (rows.length == 0) {
       throw new IllegalStateException("No training rows in cohorts " + span + " of " + run);
     }
-    int steps =
-        (int) Math.max(1, (long) Math.ceil(fitting.epochs() * rows.length / fitting.batch()));
+    int steps = epochSteps(fitting.epochs(), rows.length, fitting.batch());
     FitPlan plan =
         new FitPlan(
             fitting.fit(steps, 1),
@@ -288,8 +335,134 @@ public record FitCohorts(
             plan,
             Teacher.RAW.withAgariOrder(fitting.agariOrder()),
             devices,
-            settings.learner().decodeThreads());
+            settings.learner().decodeThreads(),
+            epochCheckpoints((PrismNetwork) model.getBlock(), span, settings, plan, rows.length));
     return new Fitted(plan, result);
+  }
+
+  /**
+   * 固定のネットワークの s を、範囲の全ての行の全ての手に {@code fit.epochs} エポック教える。コホートごとの帳簿の補正と K′ は、
+   * そのコホートを学んだ反復が教師に掛けたものを run の報告から作り直し、行はその反復の設定の {@code fit.rows} で選ぶ。教師の s は、
+   * 選んだ全ての行について学習の前に 1 度だけ求める。
+   *
+   * @throws IOException 報告か行か教師のネットワークを読めないとき、またはコホートを学んだ反復の教師を作り直せないとき
+   */
+  private Fitted distill(
+      PrismSettings settings, CohortStore store, Span span, Model model, NetworkDevices devices)
+      throws IOException {
+    FittingSettings fitting = settings.fit();
+    int threads = settings.learner().decodeThreads();
+    RunDirectory directory = new RunDirectory(run);
+    var iterations =
+        Consolidate.lines(directory.report(RunDirectory.ITERATIONS), span.first(), span.last());
+    var ledgers =
+        Consolidate.lines(directory.report(LearnReport.LEDGER_LINES), span.first(), span.last());
+    List<SettingsRow> settingsRows = new SettingsRows(directory).read();
+    Teacher.Cohort[] taught = new Teacher.Cohort[span.size()];
+    int[][] selected = new int[span.size()][];
+    for (int t = span.first(); t <= span.last(); t++) {
+      Consolidate.Pass pass = Consolidate.Pass.of(t, iterations.get(t), settingsRows);
+      LedgerCorrection correction = Consolidate.correction(pass, ledgers.get(t), settings);
+      taught[t - span.first()] = new Teacher.Cohort(correction, 1 - pass.gain());
+      selected[t - span.first()] = store.select(t, t, pass.learned().fit().rows());
+      LOG.info(
+          String.format(
+              Locale.ROOT,
+              "fit-cohorts t=%d distill rows=%d gain=%.6f correction=%s",
+              t,
+              selected[t - span.first()].length,
+              pass.gain(),
+              correction == null ? "RAW" : correction.getClass().getSimpleName()));
+    }
+    int[] all = new int[Arrays.stream(selected).mapToInt(part -> part.length).sum()];
+    int at = 0;
+    for (int[] part : selected) {
+      System.arraycopy(part, 0, all, at, part.length);
+      at += part.length;
+    }
+    int[] rows = limit(all);
+    if (rows.length == 0) {
+      throw new IllegalStateException("No training rows in cohorts " + span + " of " + run);
+    }
+    AnchorScores scores =
+        AnchorScores.compute(
+            store,
+            rows,
+            Snapshot.model(teacherNetwork),
+            span.last() + 1,
+            settings.inference().kernels(),
+            devices,
+            threads);
+    int steps = epochSteps(fitting.epochs(), rows.length, fitting.batch());
+    PrismNetwork network = (PrismNetwork) model.getBlock();
+    FitPlan plan =
+        new FitPlan(
+            fitting.fit(steps, 1),
+            network.shape(),
+            fitting.auxiliary(),
+            FitPlan.TOKEN_BUDGET,
+            seed(settings, span.last()));
+    LOG.info(
+        "fit-cohorts {} distill rows={} steps={} teacher={} shape={} devices={}",
+        span,
+        rows.length,
+        steps,
+        teacherNetwork,
+        network.shape(),
+        devices.devices());
+    FitResult result =
+        Fit.run(
+            store,
+            rows,
+            model,
+            plan,
+            Teacher.distill(
+                scores, id -> taught[store.cohort(id) - span.first()], fitting.agariOrder()),
+            devices,
+            threads,
+            epochCheckpoints(network, span, settings, plan, rows.length));
+    return new Fitted(plan, result);
+  }
+
+  /** 行を {@code epochs} エポック学ぶステップ数（1 以上）。 */
+  private static int epochSteps(double epochs, int rows, int batch) {
+    return (int) Math.max(1, (long) Math.ceil(epochs * rows / batch));
+  }
+
+  /** 途中のネットワークを書く点（エポック数）を、ステップ数にする。ステップ数は全体のステップ数と同じ式で決める。 */
+  private Fit.Checkpoints epochCheckpoints(
+      PrismNetwork network, Span span, PrismSettings settings, FitPlan plan, int rows) {
+    int[] steps =
+        checkpoints.stream()
+            .mapToInt(epochs -> epochSteps(epochs, rows, settings.fit().batch()))
+            .toArray();
+    return new Fit.Checkpoints(
+        steps,
+        (point, result) ->
+            write(checkpoint(point), network, span.first(), span.last(), settings, plan, result));
+  }
+
+  /** 点 {@code point}（{@link #checkpoints} の添字）のネットワークを書くディレクトリ。 */
+  private Path checkpoint(int point) {
+    return out.resolve(CHECKPOINTS)
+        .resolve(BigDecimal.valueOf(checkpoints.get(point)).stripTrailingZeros().toPlainString());
+  }
+
+  /** 学んだネットワークをバージョンの形で書く。バージョン番号は学んだ最後のコホートの番号 + 1。 */
+  private void write(
+      Path directory,
+      PrismNetwork network,
+      int first,
+      int last,
+      PrismSettings settings,
+      FitPlan plan,
+      FitResult result)
+      throws IOException {
+    Snapshot.write(
+        directory,
+        network,
+        PolicyParams.of(last + 1, settings.fit().agariOrder()),
+        new Snapshot.FitRecord(run.toString(), first, last, replicate, plan, result));
   }
 
   /** 系譜の更新をコホートごとに順にたどる。アンカーは各コホートを学ぶ前のネットワークで、out/{@value #ANCHOR} に置き、終わったら消す。 */
@@ -398,6 +571,10 @@ public record FitCohorts(
                 result.seconds()));
         r2 = ledger.appliedR2();
         last = new Fitted(plan, result);
+        int point = checkpoints.indexOf((double) (t - span.first() + 1));
+        if (point >= 0) {
+          write(checkpoint(point), network, span.first(), t, settings, plan, result);
+        }
       }
     } finally {
       if (Files.exists(anchorDirectory)) {

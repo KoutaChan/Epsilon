@@ -5,6 +5,7 @@ import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.model.LearningRateSchedule;
 import com.epsilon.prism.model.PairLoss;
 import com.epsilon.prism.model.PrismLoss;
+import com.epsilon.prism.rows.Row;
 
 /**
  * 1 回の学習（{@link Fit}）の設定。学習率は最初の 5% のステップで 0 からピークまで線形に上げ、その後 cosine で下限まで
@@ -22,6 +23,7 @@ import com.epsilon.prism.model.PrismLoss;
  * @param rowAnchor 行の平均のアンカーの重みの決め方
  * @param rowAnchorDiscards 行の平均のアンカーで平均を取る打牌の集合
  * @param agariOrder 証明できる和了の順序を教師・学習・推論に反映するか
+ * @param mainRowWeights 主経路のラベル行の、判断のクラスごとの損失の重み（クラスの番号の順。null なら全てのクラスで 1）
  */
 public record FitSettings(
     int steps,
@@ -35,15 +37,57 @@ public record FitSettings(
     AdamEpsilon adamEpsilon,
     PrismLoss.RowAnchor rowAnchor,
     PrismLoss.RowAnchorDiscards rowAnchorDiscards,
-    AgariOrder.Mode agariOrder) {
+    AgariOrder.Mode agariOrder,
+    float[] mainRowWeights) {
 
-  /** 指定のない判断クラスの重み・ε の扱い・アンカー・和了順序には既定値を使う。 */
+  /**
+   * 指定のない判断クラスの重み・ε の扱い・アンカー・和了順序には既定値を使う。
+   *
+   * @throws IllegalArgumentException 行の重みの数が判断のクラスの数と違うとき
+   */
   public FitSettings {
     if (adamEpsilon == null) adamEpsilon = AdamEpsilon.FIXED;
     if (rowAnchor == null) rowAnchor = PrismLoss.RowAnchor.GAIN;
     if (rowAnchorDiscards == null) rowAnchorDiscards = PrismLoss.RowAnchorDiscards.MEASURED;
     if (classWeight == null) classWeight = PairLoss.ClassWeight.INVERSE_LAMBDA;
     if (agariOrder == null) agariOrder = AgariOrder.Mode.LEGACY;
+    if (mainRowWeights != null) {
+      if (mainRowWeights.length != DecisionClass.COUNT) {
+        throw new IllegalArgumentException(
+            mainRowWeights.length + " row weights for " + DecisionClass.COUNT + " classes");
+      }
+      mainRowWeights = mainRowWeights.clone();
+    }
+  }
+
+  /** 主経路のラベル行の重みが、全てのクラスで 1 の設定。 */
+  public FitSettings(
+      int steps,
+      int batchSize,
+      double lrPeak,
+      double lrFloor,
+      float gradientClip,
+      double lambdaDiscard,
+      double lambdaCommit,
+      PairLoss.ClassWeight classWeight,
+      AdamEpsilon adamEpsilon,
+      PrismLoss.RowAnchor rowAnchor,
+      PrismLoss.RowAnchorDiscards rowAnchorDiscards,
+      AgariOrder.Mode agariOrder) {
+    this(
+        steps,
+        batchSize,
+        lrPeak,
+        lrFloor,
+        gradientClip,
+        lambdaDiscard,
+        lambdaCommit,
+        classWeight,
+        adamEpsilon,
+        rowAnchor,
+        rowAnchorDiscards,
+        agariOrder,
+        null);
   }
 
   /** 和了順序の制約を掛けない設定。 */
@@ -105,5 +149,15 @@ public record FitSettings(
   /** 判断のクラス c の温度を返す。 */
   public float lambda(DecisionClass c) {
     return (float) (c.commitment() ? lambdaCommit : lambdaDiscard);
+  }
+
+  /**
+   * 行の損失の重みを返す。主経路のラベル行は判断のクラスごとの重み、写しの中のラベル行と根の記録は 1。
+   *
+   * @param source 行の種類
+   * @param c 行の判断のクラス
+   */
+  public float rowWeight(Row.Source source, DecisionClass c) {
+    return mainRowWeights == null || source != Row.Source.MAIN ? 1f : mainRowWeights[c.ordinal()];
   }
 }

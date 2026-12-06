@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -119,13 +120,89 @@ public final class Fit {
       Teacher teacher,
       NetworkDevices devices,
       int threads) {
+    return run(store, rows, model, plan, teacher, devices, threads, Checkpoints.NONE);
+  }
+
+  /**
+   * ネットワークを学習し、途中の点でネットワークを書き出す。学習は書き出しで止まらず、書き出さないときと同じ並べ替え・学習率・
+   * 最適化の状態のまま続く。重みはモデルのネットワークに残る（最後の重みを保存するのは呼び出し元）。
+   *
+   * @param checkpoints 途中でネットワークを書き出す点
+   * @return 記録
+   * @throws IllegalArgumentException 書き出す点が計画のステップ数を越えるとき
+   * @see #run(CohortStore, int[], Model, FitPlan, Teacher, NetworkDevices, int)
+   */
+  public static FitResult run(
+      CohortStore store,
+      int[] rows,
+      Model model,
+      FitPlan plan,
+      Teacher teacher,
+      NetworkDevices devices,
+      int threads,
+      Checkpoints checkpoints) {
     long started = System.nanoTime();
+    checkpoints.requireWithin(plan.learner().steps());
     if (rows.length == 0 || plan.learner().steps() <= 0) {
       return FitResult.empty(rows.length);
     }
     try (NetworkRuntime runtime = NetworkRuntime.forLearning()) {
       return new Session(store, rows, model, plan, teacher.gain(), devices, threads, runtime)
-          .run(teacher, started);
+          .run(teacher, started, plan.learner().steps(), null, checkpoints);
+    }
+  }
+
+  /**
+   * 学習の途中でネットワークを書き出す点。
+   *
+   * @param steps 点ごとの、書き出すステップ数（1 以上で、減らない順）。同じステップの点はまとめて書き出す
+   * @param writer 書き出し方
+   */
+  public record Checkpoints(int[] steps, Writer writer) {
+
+    /** 途中で書き出さない。 */
+    public static final Checkpoints NONE = new Checkpoints(new int[0], (point, result) -> {});
+
+    /** 書き出し方。 */
+    @FunctionalInterface
+    public interface Writer {
+      /**
+       * 点のネットワークを書き出す。呼ばれるときには、点のステップまでの更新がマスターのネットワークの重みに入っている。
+       *
+       * @param point 点の番号（{@link #steps} の添字）
+       * @param result 点のステップまでの記録（ステップ数は点のステップ数）
+       * @throws IOException 書けないとき
+       */
+      void write(int point, FitResult result) throws IOException;
+    }
+
+    /**
+     * 点を確かめる。
+     *
+     * @throws IllegalArgumentException ステップ数が 1 より小さいか、減る順のとき
+     */
+    public Checkpoints {
+      steps = steps.clone();
+      for (int point = 0; point < steps.length; point++) {
+        if (steps[point] < 1 || point > 0 && steps[point] < steps[point - 1]) {
+          throw new IllegalArgumentException(
+              "checkpoint steps must be positive and not decreasing: " + Arrays.toString(steps));
+        }
+      }
+      Objects.requireNonNull(writer, "writer");
+    }
+
+    @Override
+    public int[] steps() {
+      return steps.clone();
+    }
+
+    /** 点が計画のステップ数の内にあるかを確かめる。 */
+    void requireWithin(int planned) {
+      if (steps.length > 0 && steps[steps.length - 1] > planned) {
+        throw new IllegalArgumentException(
+            "checkpoint step " + steps[steps.length - 1] + " is past the " + planned + " steps");
+      }
     }
   }
 
@@ -278,7 +355,8 @@ public final class Fit {
           teacher,
           started,
           Math.ceilDiv(orderedRows.length, plan.learner().batchSize()),
-          nextState);
+          nextState,
+          Checkpoints.NONE);
     }
   }
 
@@ -347,10 +425,11 @@ public final class Fit {
 
     /** 計画のステップ数だけ学習して閉じる。秒数は {@code started} から、学習器を閉じる（更新の完了を待つ）まで。 */
     FitResult run(Teacher teacher, long started) {
-      return run(teacher, started, plan.learner().steps(), null);
+      return run(teacher, started, plan.learner().steps(), null, Checkpoints.NONE);
     }
 
-    FitResult run(Teacher teacher, long started, int steps, Path nextState) {
+    FitResult run(
+        Teacher teacher, long started, int steps, Path nextState, Checkpoints checkpoints) {
       if (closed) {
         throw new IllegalStateException("the fit already ran");
       }
@@ -366,12 +445,15 @@ public final class Fit {
                 + plan.learner().agariOrder());
       }
       int batchSize = plan.learner().batchSize();
+      long unanchored = feed.unanchoredRows();
       double sum = 0;
       double first = Double.NaN;
       double last = Double.NaN;
       int measured = 0;
       double[] stages;
       int clipped;
+      int[] checkpointSteps = checkpoints.steps();
+      int point = 0;
       try {
         ArrayDeque<CompletableFuture<StepFeed.Step>> pending = new ArrayDeque<>(PREFETCH);
         int from = 0;
@@ -411,12 +493,34 @@ public final class Fit {
                 loss,
                 String.format("%.1f", (System.nanoTime() - started) / 1e9));
           }
+          for (; point < checkpointSteps.length && checkpointSteps[point] == step + 1; point++) {
+            learner.awaitUpdates();
+            FitResult sofar =
+                new FitResult(
+                    order.length,
+                    step + 1,
+                    learner.clippedSteps(),
+                    measured > 0 ? sum / measured : Double.NaN,
+                    first,
+                    last,
+                    (System.nanoTime() - started) / 1e9,
+                    stageSeconds());
+            try {
+              checkpoints.writer().write(point, sofar);
+            } catch (IOException e) {
+              throw new UncheckedIOException(e);
+            }
+          }
         }
-        double[] learned = learner.stageSeconds();
-        stages = new double[FitResult.Stage.COUNT];
-        stages[FitResult.Stage.PACK.ordinal()] = feed.seconds();
-        System.arraycopy(learned, 0, stages, FitResult.Stage.TRANSFER.ordinal(), learned.length);
+        stages = stageSeconds();
         clipped = learner.clippedSteps();
+        unanchored = feed.unanchoredRows() - unanchored;
+        if (unanchored > 0) {
+          LOG.warn(
+              "fit taught {} thinned rows on their measured actions only: reweighting the"
+                  + " unmeasured actions needs the anchor scores, and this teacher has none",
+              unanchored);
+        }
         if (lanes > 1) {
           LOG.info(
               "fit {} of {} steps packed into a piece count that is not a multiple of {} lanes;"
@@ -447,6 +551,15 @@ public final class Fit {
           last,
           (System.nanoTime() - started) / 1e9,
           stages);
+    }
+
+    /** 段（{@link FitResult.Stage}）ごとの、ここまでの秒数。 */
+    private double[] stageSeconds() {
+      double[] learned = learner.stageSeconds();
+      double[] stages = new double[FitResult.Stage.COUNT];
+      stages[FitResult.Stage.PACK.ordinal()] = feed.seconds();
+      System.arraycopy(learned, 0, stages, FitResult.Stage.TRANSFER.ordinal(), learned.length);
+      return stages;
     }
 
     /** 学習器を閉じ（更新の完了を待つ）、先読みを止める。2 度目からは何もしない。 */

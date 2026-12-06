@@ -4,6 +4,7 @@ import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.core.ClassTables;
 import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.core.Openness;
+import com.epsilon.prism.noise.AllocationSettings;
 import com.epsilon.prism.noise.NoiseSettings;
 import com.epsilon.prism.noise.RateSettings;
 import com.epsilon.prism.settings.LabelSettings;
@@ -20,6 +21,7 @@ import java.util.Objects;
  * @param maxCandidates 候補集合 C(o) の大きさの上限（同値な手をまとめた後）
  * @param epsilonC 候補集合に一様に引いた 1 手を足す確率 ε_C
  * @param rollIn 根の判断のクラスごとの中立ロールイン（クラスの番号の順）
+ * @param allocation クラスごとの分岐の配り方（クラスの番号の順。全ての手を測るクラスは null。残りの手を測る確率が 1 の配り方は null にする）
  */
 public record Sampling(
     double holdoutFraction,
@@ -27,17 +29,42 @@ public record Sampling(
     boolean[] measureAll,
     int maxCandidates,
     double epsilonC,
-    RollInRule[] rollIn) {
+    RollInRule[] rollIn,
+    AllocationSettings.Rule[] allocation) {
   /** 行も写しも作らない（評価）。 */
   public static final Sampling OFF = off();
+
+  /** 全ての合法手を測るクラスで、全ての手を測る率。 */
+  public Sampling(
+      double holdoutFraction,
+      double[][] labelRates,
+      boolean[] measureAll,
+      int maxCandidates,
+      double epsilonC,
+      RollInRule[] rollIn) {
+    this(
+        holdoutFraction,
+        labelRates,
+        measureAll,
+        maxCandidates,
+        epsilonC,
+        rollIn,
+        new AllocationSettings.Rule[DecisionClass.COUNT]);
+  }
 
   public Sampling {
     if (!(holdoutFraction >= 0 && holdoutFraction < 1))
       throw new IllegalArgumentException("holdoutFraction " + holdoutFraction);
     if (labelRates.length != Openness.COUNT
         || measureAll.length != DecisionClass.COUNT
-        || rollIn.length != DecisionClass.COUNT)
+        || rollIn.length != DecisionClass.COUNT
+        || allocation.length != DecisionClass.COUNT)
       throw new IllegalArgumentException("The class tables need one entry per class");
+    for (int c = 0; c < DecisionClass.COUNT; c++)
+      if (allocation[c] != null && !measureAll[c])
+        throw new IllegalArgumentException(
+            "The allocation thins classes that measure every legal action, not "
+                + DecisionClass.of(c));
     double[][] rates = new double[Openness.COUNT][];
     for (int hand = 0; hand < Openness.COUNT; hand++) {
       if (labelRates[hand].length != DecisionClass.COUNT)
@@ -52,6 +79,9 @@ public record Sampling(
     labelRates = rates;
     measureAll = measureAll.clone();
     rollIn = rollIn.clone();
+    allocation = allocation.clone();
+    for (int c = 0; c < DecisionClass.COUNT; c++)
+      if (allocation[c] != null && !allocation[c].thins()) allocation[c] = null;
   }
 
   /** 率が全て 0 で、候補集合の上限が 2、中立ロールインが全て {@link RollInRule#OFF} の率。 */
@@ -69,8 +99,9 @@ public record Sampling(
 
   /**
    * 設定から収集の率を作る。主経路のラベル行の率は noise.rates から取り、倍率を掛け、副露している席には open の率を使う。全ての合法手を
-   * 測るクラスは noise.rates の allActions から、中立ロールインは labels から取る。根の判断のクラスごとの写しの設定は、書いたキーだけが
-   * セクションの値を上書きする。そのルール（四人打ち・三人打ち）に無いクラスでは、ラベル行も写しも作らない。
+   * 測るクラスは noise.rates の allActions から、分岐の配り方は noise.allocation から、中立ロールインは labels から取る。根の判断の
+   * クラスごとの写しの設定は、書いたキーだけがセクションの値を上書きする。そのルール（四人打ち・三人打ち）に無いクラスでは、ラベル行も
+   * 写しも作らない。
    */
   public static Sampling of(PrismSettings settings) {
     Variant variant = settings.run().variant();
@@ -81,10 +112,12 @@ public record Sampling(
     boolean[] measureAll = new boolean[DecisionClass.COUNT];
     RollInRule[] rollIn = new RollInRule[DecisionClass.COUNT];
     Arrays.fill(rollIn, RollInRule.OFF);
+    AllocationSettings.Rule[] allocation = new AllocationSettings.Rule[DecisionClass.COUNT];
     for (DecisionClass c : ClassTables.classes(variant)) {
       for (Openness hand : Openness.values())
         labelRates[hand.ordinal()][c.ordinal()] = rates.rate(c, hand);
       measureAll[c.ordinal()] = rates.allActions().contains(c);
+      allocation[c.ordinal()] = noise.allocation().rule(c);
       double[] later = new double[DecisionClass.COUNT];
       for (DecisionClass next : DecisionClass.values())
         later[next.ordinal()] = labels.copyLabelRate(c, next);
@@ -102,12 +135,22 @@ public record Sampling(
         measureAll,
         labels.maxCandidates(),
         labels.uniformCandidate(),
-        rollIn);
+        rollIn,
+        allocation);
   }
 
   /** クラス {@code c} の判断で全ての合法手を測るか。 */
   public boolean measuresAll(DecisionClass c) {
     return measureAll[c.ordinal()];
+  }
+
+  /**
+   * クラス {@code c} のラベル行の分岐の配り方を返す。
+   *
+   * @return 残りの手を確率で測るクラスなら、その配り方。全ての手を測るクラスなら null
+   */
+  public AllocationSettings.Rule allocation(DecisionClass c) {
+    return allocation[c.ordinal()];
   }
 
   /**

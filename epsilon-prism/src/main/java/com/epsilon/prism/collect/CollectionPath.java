@@ -12,6 +12,7 @@ import com.epsilon.mahjong.engine.RuleWorkspace;
 import com.epsilon.mahjong.engine.SeatView;
 import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.prism.auxiliary.HandEndFacts;
+import com.epsilon.prism.core.Allocation;
 import com.epsilon.prism.core.CrnSeeds;
 import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.core.DeviationTarget;
@@ -25,11 +26,13 @@ import com.epsilon.prism.luck.LedgerColumn;
 import com.epsilon.prism.luck.LedgerTracker;
 import com.epsilon.prism.luck.UraExpectation;
 import com.epsilon.prism.luck.UraValues;
+import com.epsilon.prism.noise.AllocationSettings;
 import com.epsilon.prism.policy.PolicyRequest;
 import com.epsilon.prism.rows.Row;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * 収集する経路 1 本の、PRISM 側の処理と状態。経路は半荘の主経路（{@link Role#MAIN}）か、主経路の判断から分かれた写しか分岐（{@link Role}）。
@@ -45,7 +48,8 @@ import java.util.List;
  *       打牌の組ごとに 1 つの手で選ぶ（{@link CandidateSet}・{@link RollIn}）。分岐と写しで打つ手と行に書く手は、組の中で切る方の手に替える。
  *       <ul>
  *         <li>ラベル行なら {@link PendingLabel}（source は MAIN）を作り、打った手の受け取り先をこの局の targets に足す。C ∪ {played} の
- *             ほかの手ごとに分岐（{@link Role#FORK}）を作る。
+ *             ほかの手ごとに分岐（{@link Role#FORK}）を作る。分岐の配り方（{@link Sampling#allocation}）があるクラスでは、値を測る手を
+ *             必ず測る手と乱数が当たった手だけにし、ほかの手の分岐は作らない（{@link #allocation}）。
  *         <li>ロールインは、b が貪欲の手（σ の argmax。同値な手も含む）を打った判断だけで行う。根の判断のクラスで決まる
  *             {@link RollInRule} の台と ε_q で d ~ q を引き（{@link RollIn#draw}）、{@link RootRecord} を作って打った手の受け取り先を targets
  *             に足す。d ≠ played なら写し（{@link Role#COPY}）を作り、写しの targets に d の受け取り先を入れる。同じ判断のラベル行が d を
@@ -163,6 +167,7 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
    * @param decisionId 経路を分けた親の判断 ID（写しでは根の判断 ID）
    * @param decisionClass 経路を分けた親の判断のクラス（写しでは根の判断のクラス）
    * @param slots この経路の局末の値の受け取り先
+   * @param allocated 分岐の中の判断の数を重ねて足す先（分岐の配り方を掛けたラベル行の分岐でなければ null）
    */
   private CollectionPath(
       CollectionPath parent,
@@ -171,14 +176,15 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
       int seat,
       long decisionId,
       DecisionClass decisionClass,
-      List<Slot> slots) {
+      List<Slot> slots,
+      LongAdder allocated) {
     if (role == Role.MAIN) throw new IllegalArgumentException("Spawned paths are copies or forks");
     context = parent.context;
     this.role = role;
     boolean copy = role == Role.COPY;
     rootClass = copy ? decisionClass : null;
     copyRule = copy ? context.sampling.rollIn(decisionClass) : null;
-    decisionCounts = new DecisionCounts(role, rootClass);
+    decisionCounts = new DecisionCounts(role, rootClass, allocated);
     history = parent.history == null ? null : parent.history.copy();
     purpose = parent.purpose;
     metrics = parent.metrics;
@@ -327,8 +333,13 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
   /**
    * 行を作る判断を 1 つ記録する。局面はエンジンを進める前のもの。候補集合を 1 度だけ作り（played = chosen[slot]、ε_C の乱数はこの進行の
    * 乱数のキーから引く）、予定のラベル行とロールインを {@link CollectionPath} の説明どおりに作る。件数（labelRows・copyLabelRows・roots・
-   * floorRoots・copies・sameDeviations・forks・measured・explored・playedOutside）もここで数える。根の記録の候補集合のフィールドには q の台を
-   * 書く。打った手のほかから d を引く決まりでは、打った手を除いた集合になる。かかった時間は {@link CollectStage#CANDIDATES} に足す。
+   * floorRoots・copies・sameDeviations・forks・measured・explored・playedOutside と、分岐の配り方の件数）もここで数える。根の記録の候補集合の
+   * フィールドには q の台を書く。打った手のほかから d を引く決まりでは、打った手を除いた集合になる。かかった時間は
+   * {@link CollectStage#CANDIDATES} に足す。
+   *
+   * <p>分岐の配り方を掛けるラベル行では、候補を必ず測る手・乱数が当たった手・外れた手に分ける。残りの手を測らない収集では、外れた手を
+   * 測る手から外し、行の候補集合のフィールドに必ず測る手を、傾向のフィールドに残りの手を測る確率を書く。写しが値を兼ねるのは測ると決めた
+   * 手だけで、根の記録の q の台は変えない。全ての手を測る収集では、外れた手の分岐も作り、省ける分岐として数える。
    */
   private void record(
       Run<PolicyRequest> run, Decisions decisions, int[] chosen, int slot, RuleWorkspace ws) {
@@ -360,6 +371,13 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
                 context.sampling.epsilonC(),
                 context.exploreCoin(coinKey, id),
                 context.exploreDraw(coinKey, id));
+    AllocationSettings.Rule allocationRule = plan.label() ? allocation(plan, run, request) : null;
+    Allocation allocation =
+        allocationRule == null
+            ? null
+            : candidates.allocate(
+                legal, request.scores, request.prior, played, allocationRule, coinKey, id);
+    if (allocation != null) candidates = candidates.measuring(allocation.measured());
     // ロールインは b が貪欲の手を打った判断だけで行う。一様分布から出た手を打った判断では根を作らない（クラスの Javadoc）
     boolean rollIn = plan.rollIn() && Twins.same(legal, played, greedy(request.sigma));
     if (plan.rollIn() && !rollIn) metrics.floorRoots.increment();
@@ -408,10 +426,12 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
                   recorded,
                   main ? Row.Source.MAIN : Row.Source.ROLLIN,
                   played,
-                  support,
+                  allocation != null
+                      ? CandidateSet.bytes(twins.play(legal, allocation.always()))
+                      : support,
                   -1,
                   Float.NaN,
-                  Float.NaN,
+                  allocation != null ? allocationRule.propensity() : Float.NaN,
                   main ? -1 : rootDecisionId),
               measured.length);
       // 打った手には、この経路（主経路か写し）の局末の値がそのまま付く。主経路が探索するとき（Behaviour#explore）は、その後を b で打たないので、
@@ -425,10 +445,18 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
             .increment();
       metrics.measured.add(measured.length);
       if (!candidates.playedInside(played)) metrics.playedOutside.increment();
+      if (allocation != null) {
+        metrics.allocatedRows[classIndex].increment();
+        metrics.allocatedAlways[classIndex].add(allocation.always().length);
+        metrics.allocatedSampled[classIndex].add(allocation.sampled().length);
+        metrics.allocatedSkipped[classIndex].add(allocation.skipped().length);
+      }
     }
 
     // ラベル行の手のうち、値を写しで測る手。同じ判断のラベル行が d を測るなら、d の分岐は作らない
     int coveredByCopy = -1;
+    // 写しを作った逸脱の手。全ての手を測るラベル行なら、この手の分岐は作らない
+    int copied = -1;
     if (deviation != null) {
       int d = twins.play(legal, deviation.action());
       var rootRecord =
@@ -463,26 +491,48 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
           slots.add(slot(label, d));
           coveredByCopy = d;
         }
-        spawn(run, decisions, slot, d, Role.COPY, slots);
+        spawn(run, decisions, slot, d, Role.COPY, slots, null);
         metrics.copies[classIndex].increment();
+        copied = d;
       }
     }
 
     if (label != null) {
       for (int a : measured) {
         if (a == played || a == coveredByCopy) continue;
-        spawn(run, decisions, slot, a, Role.FORK, List.of(slot(label, a)));
+        LongAdder allocated =
+            allocation == null ? null : metrics.allocatedForkDecisions[classIndex];
+        spawn(run, decisions, slot, a, Role.FORK, List.of(slot(label, a)), allocated);
         metrics.forks.increment();
+        if (allocation != null) metrics.allocatedForks[classIndex].increment();
       }
+      // 測らなかった手は、全ての手を測る収集なら分岐を作った手。写しが兼ねた手だけは、どちらの収集でも分岐を作らない
+      if (allocation != null)
+        for (int a : twins.play(legal, allocation.skipped()))
+          if (a != copied) metrics.sparedForks[classIndex].increment();
     }
     if (!playedSlots.isEmpty()) {
-      spawn(run, decisions, slot, played, Role.FORK, playedSlots);
+      spawn(run, decisions, slot, played, Role.FORK, playedSlots, null);
       metrics.forks.increment();
     }
   }
 
   /**
-   * 行の下書きを作る。ラベル行では逸脱を −1、q と傾向スコアを NaN にする。根の記録では d、q(d|o)、β_c(o)·q(d|o) を入れる。
+   * この判断のラベル行に掛ける分岐の配り方を返す。掛けるのは、配り方のあるクラスの、学習に使う半荘の判断で、和了が合法でないもの。
+   * ホールドアウトの半荘の行と、和了が合法な判断の行は、全ての手を測る。
+   *
+   * @return 配り方。掛けなければ null
+   */
+  private AllocationSettings.Rule allocation(
+      LabelPlan plan, Run<PolicyRequest> run, PolicyRequest request) {
+    AllocationSettings.Rule rule = context.sampling.allocation(plan.decisionClass());
+    if (rule == null || purpose != Row.Purpose.TRAIN || run.read(request).wins() > 0) return null;
+    return rule;
+  }
+
+  /**
+   * 行の下書きを作る。ラベル行では逸脱を −1、q を NaN にし、傾向スコアは残りの手を確率で測った行ならその確率、ほかは NaN にする。
+   * 根の記録では d、q(d|o)、β_c(o)·q(d|o) を入れる。
    *
    * @param recorded この判断の行の記録
    * @param root ROLLIN は写しの根の判断 ID、ほかは −1
@@ -549,6 +599,7 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
    * @param role {@link Role#COPY} か {@link Role#FORK}。写しでは、その判断の席が逸脱した席に、その判断の ID とクラスが根の判断 ID と
    *     クラスになる
    * @param slots 作った経路の局末の値の受け取り先
+   * @param allocated 分岐の中の判断の数を重ねて足す先（分岐の配り方を掛けたラベル行の分岐でなければ null）
    */
   private void spawn(
       Run<PolicyRequest> run,
@@ -556,7 +607,8 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
       int slot,
       int action,
       Role role,
-      List<Slot> slots) {
+      List<Slot> slots,
+      LongAdder allocated) {
     int[] choices = new int[decisions.size()];
     for (int other = 0; other < choices.length; other++)
       choices[other] = other == slot ? action : run.behaviourChoice(other);
@@ -569,7 +621,8 @@ final class CollectionPath implements RunHooks<PolicyRequest> {
             decisions.seat(slot),
             decisions.id(slot),
             run.query(slot).decisionClass(),
-            slots));
+            slots,
+            allocated));
   }
 
   /**

@@ -12,10 +12,10 @@ import com.epsilon.prism.rows.Row;
  * @param played その経路で打った手の位置
  * @param actions 合法手の数
  * @param prior 合法手ごとの p0（{@link PolicyRequest#prior}）
- * @param support 候補集合 C(o)（{@link CandidateSet#bytes}。同値な打牌は切る方の手）
+ * @param support 候補集合 C(o)（{@link CandidateSet#bytes}。同値な打牌は切る方の手）。残りの手を確率で測ったラベル行では、必ず測る手
  * @param deviation ROOT の逸脱 d の位置（ほかは -1）
  * @param deviationProbability ROOT の q(d|o)（ほかは NaN）
- * @param propensity ROOT の傾向スコア β_c(o)·q(d|o)（ほかは NaN）
+ * @param propensity ROOT の傾向スコア β_c(o)·q(d|o)。残りの手を確率で測ったラベル行では、その確率（ほかは NaN）
  * @param rootDecisionId ROLLIN は写しの根の判断 ID、ほかは -1
  * @param record 判断の記録 O と Oracle（{@link RowRecorder.Decision}）
  */

@@ -1,13 +1,17 @@
 import { useMemo, type MouseEventHandler } from "react";
 import { ArrowLeft, MoreHorizontal, Share2 } from "lucide-react";
-import { playerName } from "../../language/format";
 import { LanguageSelect } from "../../language/LanguageSelect";
 import { useLanguage } from "../../language/LanguageProvider";
 import { summarizePlayerDecisions } from "./model/decisionStats.ts";
+import { usePlayerNames } from "./playerNames.tsx";
+import { TableStyleSelect } from "./TableStyleSelect";
 import type { TableElements } from "./tableElements.ts";
 import type { Playback } from "./usePlayback.ts";
 
-/** 再生の画面の設定メニュー。見ている席の解析の指標、全員の手牌の表示、再生の位置、言語、モデル、共有のボタン、戻るボタンを並べる。 */
+/**
+ * 再生の画面の設定メニュー。見ている席の解析の指標、全員の手牌の表示、対局者の名前を隠す設定、再生の位置、言語、
+ * モデル、共有のボタン、戻るボタンを並べる。
+ */
 export function OptionsMenu({
   elements,
   playback,
@@ -28,6 +32,7 @@ export function OptionsMenu({
   onShare: (() => void) | null;
 }) {
   const { t, locale } = useLanguage();
+  const names = usePlayerNames();
   const { model, snapshot, seat, stepIndex, last, reveal, dispatch } = playback;
   const statistics = useMemo(() => summarizePlayerDecisions(model), [model]);
   const formats = useMemo(
@@ -45,7 +50,7 @@ export function OptionsMenu({
     [locale],
   );
   const playerStats = statistics[seat]!;
-  const name = playerName(snapshot.players[seat]!.name, seat, t);
+  const name = names.name(snapshot.players[seat]!.name, seat);
   const formatDecisionRate = (count: number) =>
     playerStats.reviewed === 0
       ? t("replay.noValue")
@@ -109,15 +114,24 @@ export function OptionsMenu({
             )}
           </dl>
         </section>
-        <label className="em-reveal-option">
+        <label className="em-option-toggle">
           <span>{t("replay.reveal")}</span>
           <input
-            className="em-reveal-hands"
+            className="em-option-check"
             type="checkbox"
             checked={reveal}
             onChange={(event) =>
               dispatch({ type: "reveal", reveal: event.target.checked })
             }
+          />
+        </label>
+        <label className="em-option-toggle">
+          <span>{t("replay.hideNames")}</span>
+          <input
+            className="em-option-check"
+            type="checkbox"
+            checked={names.hidden}
+            onChange={(event) => names.setHidden(event.target.checked)}
           />
         </label>
         <span className="em-position">
@@ -141,7 +155,10 @@ export function OptionsMenu({
             dispatch({ type: "seek", index: Number(event.target.value) })
           }
         />
-        <LanguageSelect />
+        <div className="em-option-selects">
+          <LanguageSelect />
+          <TableStyleSelect />
+        </div>
         <p>
           {t("replay.modelName", {
             name: model.model.displayName,

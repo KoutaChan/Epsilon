@@ -173,8 +173,8 @@ test("initial tile positions along every seat stay centered across record widths
 test("viewed melds share the hand camera and scale with only added kans extending inward", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (const melds of MELD_ROWS) {
         buildFrame(
           fixture,

@@ -1,22 +1,23 @@
 import { Tile, tileName } from "../../components/Tile";
 import type { Translate } from "../../language/catalog";
-import { playerName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import {
   describeReplayEvent,
   type RecentReplayEvent,
   type ReplayEventDetails,
 } from "./model/recentEvents.ts";
+import { usePlayerNames, type PlayerNames } from "./playerNames.tsx";
 
 /** 画面の読み上げに使う 1 行を返す（動いた席の名前と行動、牌）。 */
 export function replayEventText(
   details: ReplayEventDetails,
   t: Translate,
+  names: PlayerNames,
 ): string {
   const action = t(details.action);
   const label = details.player
     ? t("event.description", {
-        name: playerName(details.player.name, details.player.seat, t),
+        name: names.name(details.player.name, details.player.seat),
         action,
       })
     : action;
@@ -37,6 +38,7 @@ export function RecentEventList({
   perspective: string;
 }) {
   const { t } = useLanguage();
+  const names = usePlayerNames();
   return (
     <>
       <div className="em-review-heading">
@@ -47,7 +49,7 @@ export function RecentEventList({
         {events.map(({ event, previous, kind }) => {
           const details = describeReplayEvent(event, previous, reveal, seat);
           const name = details.player
-            ? playerName(details.player.name, details.player.seat, t)
+            ? names.name(details.player.name, details.player.seat)
             : null;
           return (
             <li

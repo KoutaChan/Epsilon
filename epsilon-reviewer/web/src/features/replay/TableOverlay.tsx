@@ -1,14 +1,10 @@
 import { BACK } from "../../components/tileAssets.ts";
 import { Tile, tileName } from "../../components/Tile";
-import {
-  playerName,
-  roundName,
-  seatName,
-  windName,
-} from "../../language/format";
+import { roundName, seatName, windName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import { CandidateList } from "./CandidateList";
 import { displaySeats, SEAT_SLOTS, seatAt, seatOffset } from "./model/seats.ts";
+import { usePlayerNames } from "./playerNames.tsx";
 import type { Layout, TableTargets } from "./renderer/types.ts";
 import { ScenarioControls } from "./ScenarioPanel";
 import { ScenarioPick, ScenarioTargets } from "./ScenarioTargets";
@@ -23,14 +19,18 @@ export function TableOverlay({
   scenario,
   targets,
   layout,
+  candidateColumn,
 }: {
   elements: TableElements;
   playback: Playback;
   scenario: Scenario;
   targets: TableTargets | null;
   layout: Layout;
+  /** PC の画面で、AI の候補欄を卓の左に重ねるか。 */
+  candidateColumn: boolean;
 }) {
   const { t, locale } = useLanguage();
+  const names = usePlayerNames();
   const { round, seat, reveal, stage } = playback;
   // もしもの局面を出している間は、卓の上の文字もその局面に合わせる。
   const snapshot = scenario.display;
@@ -135,7 +135,7 @@ export function TableOverlay({
               />
             );
           const player = snapshot.players[seatAt(seat, offset, round.seats)]!,
-            name = playerName(player.name, player.seat, t),
+            name = names.name(player.name, player.seat),
             wind = windName(
               seatOffset(round.dealer, player.seat, round.seats),
               t,
@@ -154,19 +154,16 @@ export function TableOverlay({
                 score: player.score.toLocaleString(locale),
               })}
             >
-              <span className="em-player-wind">
-                {player.riichi
-                  ? t("replay.windRiichi", {
-                      wind,
-                      riichi: t("mahjong.riichi"),
-                    })
-                  : wind}
-              </span>
+              <span className="em-player-wind">{wind}</span>
               <span className="em-player-name">{name}</span>
+              {/* 立直は名札の上に「リーチ」と書き、名札の幅を変えない。名札は局面ごとに置き直さないため。 */}
+              {player.riichi && (
+                <span className="em-player-riichi">{t("mahjong.riichi")}</span>
+              )}
             </div>
           );
         })}
-        {layout !== "portrait" && (
+        {(layout === "landscape" || candidateColumn) && (
           <section
             className="em-action-candidates"
             ref={elements.candidates}
@@ -198,7 +195,7 @@ export function TableOverlay({
         )}
         <div className="em-sr-only">
           {snapshot.players.map((player) => {
-            const name = playerName(player.name, player.seat, t),
+            const name = names.name(player.name, player.seat),
               visible = reveal || player.seat === seat;
             return (
               <section

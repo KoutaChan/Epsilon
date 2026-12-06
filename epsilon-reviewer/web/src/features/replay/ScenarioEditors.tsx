@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import { Tile, tileName } from "../../components/Tile";
-import { playerName, seatName } from "../../language/format";
+import { seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
+import { usePlayerNames } from "./playerNames.tsx";
 import {
   SCORE_STEP,
   STICK_LIMIT,
@@ -137,15 +138,15 @@ export function RiverEditor({
   playback,
 }: EditorProps<Extract<ScenarioTarget, { kind: "river" }>>) {
   const { t } = useLanguage();
+  const names = usePlayerNames();
   const tile =
     scenario.edited.snapshot.players[target.seat]!.river[target.index]!;
   const original = scenario.original.players[target.seat]!.river[target.index]!;
   const style = (tsumogiri: boolean) =>
     t(tsumogiri ? "scenario.tsumogiri" : "scenario.tedashi");
-  const name = playerName(
+  const name = names.name(
     scenario.original.players[target.seat]!.name,
     target.seat,
-    t,
   );
   const turn = t("scenario.turn", { name, turn: target.index + 1 });
   // 自分の打牌が手出しかツモ切りかは、その牌が配牌とツモのどちらで来たかで決まる。だから、ここでは変えさせない。
@@ -263,16 +264,16 @@ export function ScoreEditor({
   playback,
 }: EditorProps<Extract<ScenarioTarget, { kind: "score" }>>) {
   const { t, locale } = useLanguage();
+  const names = usePlayerNames();
   const value = scenario.edited.snapshot.players[target.seat]!.score;
   const original = scenario.original.players[target.seat]!.score;
   const amount = (points: number) => Math.abs(points).toLocaleString(locale);
   return (
     <EditorFrame
       title={t("scenario.score", {
-        name: playerName(
+        name: names.name(
           scenario.original.players[target.seat]!.name,
           target.seat,
-          t,
         ),
         seat: seatName(target.seat, playback.round, t),
       })}

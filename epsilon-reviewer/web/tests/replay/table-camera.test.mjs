@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { measurePlayerRowWidth } from "../../src/features/replay/renderer/tileLayout.ts";
-import { screenBounds } from "../../src/features/replay/renderer/projection.ts";
+import {
+  projectPoint,
+  screenBounds,
+} from "../../src/features/replay/renderer/projection.ts";
+import {
+  DESKTOP_CANDIDATE_REFERENCE_HEIGHT,
+  DESKTOP_CANDIDATES_RIGHT,
+  DESKTOP_REFERENCE_WIDTH,
+  FELT_WIDTH,
+} from "../../src/features/replay/renderer/tableMetrics.ts";
 import { positionDrawArrival } from "../../src/features/replay/renderer/tiles.ts";
 import { meld } from "./fixtures.mjs";
 import {
@@ -26,8 +35,8 @@ function screenRectanglesOverlap(a, b) {
 test("fixed cameras and felt contain complete rows including hidden hands and added kans", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       const { feltSurface } = fixture.table;
       const felt = {
         minX: -14.025 * feltSurface.scale.x,
@@ -93,8 +102,8 @@ test("foreground hands and melds avoid rivers, other players and controls throug
     Array.from({ length: 4 }, () => makeMeld("DAIMINKAN", 3)),
   ];
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      const controls = fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      const controls = fixture.fit(width, height, mode, sidebar);
       for (let viewSeat = 0; viewSeat < 4; viewSeat++)
         for (let drawnSeat = 0; drawnSeat < 4; drawnSeat++)
           for (const reveal of [true, false]) {
@@ -172,8 +181,8 @@ test("foreground hands and melds avoid rivers, other players and controls throug
 test("changing meld counts, viewpoint and reveal settings keeps both camera projections fixed", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       const cameras = () =>
         [fixture.table.camera, fixture.table.handCamera].flatMap((camera) => [
           ...camera.matrixWorld.elements,
@@ -196,7 +205,7 @@ test("changing meld counts, viewpoint and reveal settings keeps both camera proj
               reveal,
               false,
             );
-            fixture.fit(width, height, mode);
+            fixture.fit(width, height, mode, sidebar);
             assert.deepEqual(
               cameras(),
               original,
@@ -209,18 +218,26 @@ test("changing meld counts, viewpoint and reveal settings keeps both camera proj
   }
 });
 
-test("a repeated fit with the same viewport, layout and controls reuses the cameras", () => {
+test("a repeated fit with the same viewport, layout, controls and table style reuses the cameras", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    const first = fixture.composition.fit(1366, 768, "desktop", 59);
+    const first = fixture.composition.fit(1366, 768, "desktop", 59, false);
     const projection = fixture.table.camera.projectionMatrix.elements.slice();
     fixture.table.camera.projectionMatrix.elements[8] = 99;
-    assert.equal(fixture.composition.fit(1366, 768, "desktop", 59), first);
+    assert.equal(
+      fixture.composition.fit(1366, 768, "desktop", 59, false),
+      first,
+    );
     assert.equal(fixture.table.camera.projectionMatrix.elements[8], 99);
-    const refitted = fixture.composition.fit(1366, 768, "desktop", 60);
+    const refitted = fixture.composition.fit(1366, 768, "desktop", 60, false);
     assert.notEqual(refitted, first);
     assert.notEqual(fixture.table.camera.projectionMatrix.elements[8], 99);
-    fixture.composition.fit(1366, 768, "desktop", 59);
+    assert.notEqual(
+      fixture.composition.fit(1366, 768, "desktop", 60, true),
+      refitted,
+      "switching the table style refits the cameras",
+    );
+    fixture.composition.fit(1366, 768, "desktop", 59, false);
     assert.deepEqual(
       fixture.table.camera.projectionMatrix.elements,
       projection,
@@ -245,8 +262,8 @@ test("a record-wide measured row contains every draw and later call without movi
     const rowWidth = Math.max(...stages.map(measurePlayerRowWidth)) + 0.4;
     const fixture = makeTileProjectionFixture(rowWidth);
     try {
-      for (const [width, height, mode] of SCREEN_SIZES) {
-        const controls = fixture.fit(width, height, mode);
+      for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+        const controls = fixture.fit(width, height, mode, sidebar);
         const cameras = () =>
           [fixture.table.camera, fixture.table.handCamera].flatMap((camera) => [
             ...camera.matrixWorld.elements,
@@ -275,7 +292,7 @@ test("a record-wide measured row contains every draw and later call without movi
               0,
               reveal,
             );
-            fixture.fit(width, height, mode);
+            fixture.fit(width, height, mode, sidebar);
             assert.deepEqual(
               cameras(),
               original,
@@ -327,5 +344,75 @@ test("a record-wide measured row contains every draw and later call without movi
     } finally {
       fixture.dispose();
     }
+  }
+});
+
+test("the desktop table fills the screen and, in the Modern style, every tile stays clear of the candidate column", () => {
+  const fixture = makeTileProjectionFixture();
+  try {
+    for (const [width, height, mode, sidebar] of [
+      [1920, 1080],
+      [1366, 768],
+      [2560, 1080],
+      [1280, 1024],
+    ].flatMap((size) => [
+      [...size, "desktop", false],
+      [...size, "desktop", true],
+    ])) {
+      fixture.fit(width, height, mode, sidebar);
+      const { feltSurface, camera } = fixture.table;
+      const half = (FELT_WIDTH / 2) * feltSurface.scale.x,
+        nearEdge = feltSurface.position.y - 20.025 * feltSurface.scale.y,
+        farEdge = feltSurface.position.y + 20.025 * feltSurface.scale.y;
+      // 画面の下の左右の角に映る卓の上の点が、卓面の中にある。
+      for (const x of [-1, 1]) {
+        const ray = new THREE.Vector3(x, -1, 0.5)
+          .unproject(camera)
+          .sub(camera.position);
+        const t = -camera.position.z / ray.z;
+        const px = camera.position.x + ray.x * t,
+          py = camera.position.y + ray.y * t;
+        assert.ok(
+          Math.abs(px) <= half + EPSILON && py >= nearEdge && py <= farEdge,
+          `${width}x${height}: a bottom corner of the screen shows no felt`,
+        );
+      }
+      // 手前の枠は画面の下に隠れる。
+      assert.ok(
+        projectPoint(new THREE.Vector3(0, nearEdge, 0), camera, width, height)
+          .y > height,
+        `${width}x${height}: the near edge of the felt is on screen`,
+      );
+      if (sidebar) continue;
+      const candidatesRight =
+        DESKTOP_CANDIDATES_RIGHT *
+        Math.min(
+          width / DESKTOP_REFERENCE_WIDTH,
+          height / DESKTOP_CANDIDATE_REFERENCE_HEIGHT,
+        );
+      for (const melds of [
+        [],
+        Array.from({ length: 4 }, () => makeMeld("DAIMINKAN", 3)),
+      ]) {
+        buildFrame(
+          fixture,
+          mode,
+          Array.from({ length: 4 }, () => melds),
+          0,
+          0,
+          true,
+          false,
+        );
+        for (const group of fixture.table.pieces.children.filter(
+          (g) => g.isGroup,
+        ))
+          assert.ok(
+            screenBounds([group], camera, width, height).x >= candidatesRight,
+            `${width}x${height}: a table tile enters the AI candidate column`,
+          );
+      }
+    }
+  } finally {
+    fixture.dispose();
   }
 });

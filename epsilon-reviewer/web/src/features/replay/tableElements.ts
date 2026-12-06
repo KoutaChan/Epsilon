@@ -63,9 +63,9 @@ export function tableHost(elements: TableElements): TableHost {
       north: mounted(labels.north),
       west: mounted(labels.west),
     },
-    playback: mounted(elements.playback),
     dora: mounted(elements.dora),
     controls: elements.controls,
+    playback: () => elements.playback.current,
     panel: () => elements.panel.current,
     candidates: () => elements.candidates.current,
   };

@@ -24,6 +24,11 @@ export interface TableFrame {
   readonly reveal: boolean;
   readonly animateDraw: boolean;
   readonly layout: Layout;
+  /**
+   * PC の画面で、AI の候補と再生の操作を卓の右の欄に置くか（Sidebar の見せ方）。置かないとき（Modern）は、候補欄を卓の
+   * 左に重ねて候補欄に牌が入らないよう卓を収め、操作バーを手前の手牌の下に置く。
+   */
+  readonly sidebar: boolean;
   /** PC の画面での操作部品の縮尺（画面の幅 / 1440）。 */
   readonly uiScale: number;
   readonly labels: TableLabels;
@@ -62,8 +67,11 @@ export interface TableHost {
   /** .em-device。カメラを合わせた後の各部の位置を、ここの CSS 変数に書く。 */
   readonly device: HTMLElement;
   readonly playerLabels: Readonly<Record<SeatSlot, HTMLElement>>;
-  /** .em-playback。この高さに合わせてカメラを置き、この位置を基準に名札を置く。 */
-  readonly playback: HTMLElement;
+  /**
+   * .em-playback。この高さに合わせてカメラを置き、この位置を基準に名札を置く。卓の表示を切り替えると置き場所が変わって
+   * 作り直されるので、使うたびに今の要素を読む。
+   */
+  playback(): HTMLElement | null;
   /** .em-dora-hud。名札はこれを避け、位置の基準にもする。 */
   readonly dora: HTMLElement;
   /** 名札が避ける再生の操作部品（進む・戻るなどのボタンと、メニューのラベル）。 */

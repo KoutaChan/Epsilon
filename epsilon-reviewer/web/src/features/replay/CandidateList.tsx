@@ -10,19 +10,21 @@ import { compareCandidates, isCall } from "./scenario/scenario.ts";
 
 /**
  * 候補の一覧。元の局面の候補（comparison）を渡すと、もしもの候補と比べて順位の動きを出す。onCall を渡すと、チー・ポンの行を押して鳴いた後の打牌へ進める。
- * 選んだチー・ポン（afterCall）は見出しに出し、鳴く前の候補へ戻れるようにする。
+ * 選んだチー・ポン（afterCall）は見出しに出し、鳴く前の候補へ戻れるようにする。all では上位 3 件に絞らず全部の候補を出す。
  */
 export function CandidateList({
   candidates,
   comparison = null,
-  portrait = false,
+  detail = false,
+  all = false,
   onCall = null,
   afterCall = null,
   onLeave,
 }: {
   candidates: readonly Candidate[];
   comparison?: readonly Candidate[] | null;
-  portrait?: boolean;
+  detail?: boolean;
+  all?: boolean;
   onCall?: ((candidate: Candidate) => void) | null;
   afterCall?: Candidate | null;
   onLeave?: () => void;
@@ -30,7 +32,7 @@ export function CandidateList({
   const { t } = useLanguage();
   const valued = hasValueLoss(candidates);
   const compared = comparison && compareCandidates(comparison, candidates);
-  const { top, outside } = listedCandidates(candidates, compared !== null);
+  const { top, outside } = listedCandidates(candidates, compared !== null, all);
   const rows = outside ? [...top, outside] : top;
   const actionName = (candidate: Candidate) =>
     t(actionMessage(candidate.type, candidate.tsumogiri));
@@ -56,10 +58,12 @@ export function CandidateList({
             {t("common.back")}
           </button>
         ) : (
-          <small>{t("candidate.top", { count: top.length })}</small>
+          <small>
+            {t(all ? "candidate.all" : "candidate.top", { count: top.length })}
+          </small>
         )}
       </div>
-      <ol className={portrait ? "em-review-list" : "em-action-list"}>
+      <ol className={detail ? "em-review-list" : "em-action-list"}>
         {rows.map((candidate) => {
           const rank = candidates.indexOf(candidate) + 1;
           const action = actionName(candidate);
@@ -93,7 +97,7 @@ export function CandidateList({
             <span className="em-choice-tail">{t("candidate.chosen")}</span>
           );
           // 横の一覧では、牌のある候補の「実際の選択」を牌と損失の下の段へ分けて置き、候補欄の幅を抑える。牌の無い見送りや和了では、牌の位置に置く。
-          const below = !portrait && candidate.tiles.length > 0;
+          const below = !detail && candidate.tiles.length > 0;
           // 損失は局面ごとの最善手との差で、局面が違うとそのまま比べられない。元の局面の値は添えるだけにして、順位の動きで比べる。
           const entry = compared && (compared.get(candidate) ?? null);
           const move = !entry
@@ -145,7 +149,7 @@ export function CandidateList({
           return (
             <li
               key={candidate.actionId}
-              className={`${portrait ? "em-review-row em-review-action" : "em-action-row"}${rank === 1 ? " is-top" : ""}${candidate === outside ? " is-outside" : ""}${call ? " is-callable" : ""}`}
+              className={`${detail ? "em-review-row em-review-action" : "em-action-row"}${rank === 1 ? " is-top" : ""}${candidate === outside ? " is-outside" : ""}${call ? " is-callable" : ""}`}
               aria-label={
                 next ? t("candidate.withNext", { label, next }) : label
               }
@@ -161,7 +165,7 @@ export function CandidateList({
                 },
               })}
             >
-              {portrait && <span className="em-review-rank">{rank}</span>}
+              {detail && <span className="em-review-rank">{rank}</span>}
               <div className="em-review-copy">
                 <div className="em-choice-line">
                   <span className="em-choice-name">
@@ -173,7 +177,7 @@ export function CandidateList({
                       />
                     )}
                   </span>
-                  {!portrait && (
+                  {!detail && (
                     <span className={`em-choice-rate${gradeClass}`}>
                       {figure}
                     </span>
@@ -190,7 +194,7 @@ export function CandidateList({
                 {below && chosen}
                 {comparisonLine}
               </div>
-              {portrait && (
+              {detail && (
                 <span className={`em-review-value${gradeClass}`}>{figure}</span>
               )}
             </li>

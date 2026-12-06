@@ -102,6 +102,11 @@ test("the list shows the top three and the actual choice below them, except whil
   // 実際の選択が上位にあれば、末尾には足さない。
   const inside = readCandidates({ ...set, chosen: 1 }, undefined);
   assert.equal(listedCandidates(inside, false).outside, null);
+  // 全部を出すときは、順位のまま全部の候補を返し、末尾に足す行は無い。
+  assert.deepEqual(listedCandidates(candidates, false, true), {
+    top: candidates,
+    outside: null,
+  });
 });
 
 test("each decision builds its candidates once", () => {

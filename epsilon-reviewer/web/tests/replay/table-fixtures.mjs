@@ -11,9 +11,12 @@ export const SEATS = ["south", "east", "north", "west"];
 
 export const EPSILON = 1e-9;
 
+// 4 つ目は PC の画面の見せ方が Sidebar か（AI の候補と操作バーが卓の右の欄にある）。
 export const SCREEN_SIZES = [
-  [1920, 1080, "desktop"],
-  [1366, 768, "desktop"],
+  [1920, 1080, "desktop", false],
+  [1366, 768, "desktop", false],
+  [1920, 1080, "desktop", true],
+  [1366, 768, "desktop", true],
   [844, 390, "landscape"],
   [667, 375, "landscape"],
   [390, 844, "portrait"],
@@ -151,16 +154,21 @@ function makeComposition(rowWidth = PLAYER_ROW_WIDTH) {
   return {
     table,
     composition,
-    /** カメラを合わせて、操作バーの画面上の矩形を返す。 */
-    fit(width, height, mode) {
+    /**
+     * カメラを合わせて、操作バーの画面上の矩形を返す。sidebar は、PC の画面で AI の候補と操作バーを卓の右の欄に置く
+     * Sidebar の見せ方か。そのときの操作バーは卓の外にあるので、卓の右の外の大きさ 0 の矩形を返す。
+     */
+    fit(width, height, mode, sidebar = false) {
       if (mode === "desktop") {
         const w = Math.round((DESKTOP_BAR.units * width) / 1440),
           h = Math.round((DESKTOP_BAR.height * width) / 1440);
-        const anchors = composition.fit(width, height, mode, h);
-        return { x: (width - w) / 2, y: anchors.playbackTop, w, h };
+        const anchors = composition.fit(width, height, mode, h, sidebar);
+        return sidebar
+          ? { x: width, y: 0, w: 0, h: 0 }
+          : { x: (width - w) / 2, y: anchors.playbackTop, w, h };
       }
       const bar = PHONE_BARS[mode];
-      const anchors = composition.fit(width, height, mode, bar.height);
+      const anchors = composition.fit(width, height, mode, bar.height, false);
       return {
         x: width - bar.width - bar.right,
         y: bar.top ?? anchors.playbackTop,

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, RotateCcw, Share2 } from "lucide-react";
-import { playerName, roundName, seatName } from "../../language/format";
+import { roundName, seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import {
   collectWinningHands,
@@ -8,6 +8,7 @@ import {
   roundScoreChanges,
 } from "./model/outcomeSummary.ts";
 import type { ReplayRound } from "./model/types.ts";
+import { usePlayerNames } from "./playerNames.tsx";
 import type { Playback } from "./usePlayback.ts";
 import { WinningDetails } from "./WinningDetails";
 import { WinningHandRow } from "./WinningHand";
@@ -26,6 +27,7 @@ export function OutcomeScreen({
   onShare: (() => void) | null;
 }) {
   const { t, locale } = useLanguage();
+  const names = usePlayerNames();
   const {
     model,
     stage,
@@ -50,8 +52,7 @@ export function OutcomeScreen({
         points: number(Math.abs(value)),
       },
     );
-  const name = (seat: number) =>
-    playerName(snapshot.players[seat]!.name, seat, t);
+  const name = (seat: number) => names.name(snapshot.players[seat]!.name, seat);
   const roundLabel = (entry: ReplayRound) =>
     entry.honba
       ? t("outcome.roundHonba", {
@@ -107,7 +108,7 @@ export function OutcomeScreen({
                       {rank}
                     </span>
                     <span className="em-final-name">
-                      {playerName(player.name, player.seat, t)}
+                      {names.name(player.name, player.seat)}
                       {player.seat === playback.seat && (
                         <small>{t("outcome.perspective")}</small>
                       )}

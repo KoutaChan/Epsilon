@@ -69,8 +69,8 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
   const fixture = makeTileProjectionFixture();
   const raycaster = new THREE.Raycaster();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (const calledIndex of [0, 1, 2]) {
         const pon = makeMeld("PON", calledIndex);
         const kan = makeMeld("KAKAN", calledIndex);
@@ -218,8 +218,8 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
 test("foreground meld faces stay readable beside standing hand tiles including rotated calls and added kans", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (const meld of [
         makeMeld("PON", 0),
         makeMeld("KAKAN", 1),
@@ -287,8 +287,8 @@ test("standing foreground faces retain readable portrait proportions from every 
   const rowWidth = Math.max(...meldsBySeat.map(measurePlayerRowWidth)) + 0.4;
   const fixture = makeTileProjectionFixture(rowWidth);
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (let viewSeat = 0; viewSeat < 4; viewSeat++)
         for (const reveal of [true, false]) {
           buildFrame(
@@ -406,10 +406,10 @@ function topmostShape(shapes, x, y) {
 test("hand targets pick the same tile as a ray from the hand camera", () => {
   const raycaster = new THREE.Raycaster(),
     ndc = new THREE.Vector2();
-  for (const [width, height, mode] of SCREEN_SIZES) {
+  for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
     const fixture = makeTileProjectionFixture();
     try {
-      fixture.fit(width, height, mode);
+      fixture.fit(width, height, mode, sidebar);
       const built = buildFrame(
         fixture,
         mode,

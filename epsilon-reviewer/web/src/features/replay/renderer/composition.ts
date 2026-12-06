@@ -2,7 +2,10 @@ import {
   TILE_BASE_Z,
   TILE_DEPTH,
   LANDSCAPE_RIVER_SCALE,
+  DESKTOP_CANDIDATE_REFERENCE_HEIGHT,
+  DESKTOP_CANDIDATES_RIGHT,
   DESKTOP_REFERENCE_WIDTH,
+  FELT_WIDTH,
 } from "./tableMetrics.ts";
 import * as THREE from "three";
 import {
@@ -32,12 +35,19 @@ export interface Composition {
   readonly cameraEnvelope: Readonly<Record<SeatSlot, THREE.Mesh>>;
   readonly handEnvelope: THREE.Mesh;
   readonly rowWidth: number;
-  /** 卓と手牌のカメラを画面に収め、各部の位置を返す。画面の大きさ・配置・操作バーの高さが前と同じなら、何もせず前の位置を返す。 */
+  /**
+   * 卓と手牌のカメラを画面に収め、各部の位置を返す。画面の大きさ・配置・操作バーの高さ・見せ方が前と同じなら、
+   * 何もせず前の位置を返す。
+   *
+   * @param sidebar PC の画面で、AI の候補と操作バーを卓の右の欄に置くか。置かないときは候補欄を卓の左に重ね、
+   *     操作バーを手前の手牌の下に置く
+   */
   fit(
     width: number,
     height: number,
     mode: Layout,
     playbackHeight: number,
+    sidebar: boolean,
   ): Anchors;
 }
 
@@ -54,7 +64,8 @@ export function createComposition(
     centerGroup,
   } = tableScene;
   const { keep } = tableScene.resources;
-  const riverEdge = new THREE.Vector3();
+  const riverEdge = new THREE.Vector3(),
+    corner = new THREE.Vector3();
   let width = 0,
     height = 0;
   let fitted: {
@@ -62,6 +73,7 @@ export function createComposition(
     height: number;
     mode: Layout;
     playbackHeight: number;
+    sidebar: boolean;
     anchors: Anchors;
   } | null = null;
   // 各席の河・手牌・加槓牌・ツモ牌を収める箱。
@@ -94,20 +106,27 @@ export function createComposition(
     h: number,
     mode: Layout,
     playbackHeight: number,
+    sidebar: boolean,
   ): Anchors {
     width = w;
     height = h;
+    const desktop = mode === "desktop",
+      // 候補欄を卓の左に重ね、操作バーを手前の手牌の下に置くか（Modern の見せ方）。
+      onTable = desktop && !sidebar;
     landscapeFrame.visible = mode !== "portrait";
     // 手牌と副露を一列に並べても卓の縁にかからないよう、牌の列の幅に合わせて卓面を広げる。
     const dimensions = tableDimensions(mode, rowWidth);
+    const scaleTable = (expansion: number) => {
+      landscapeFrame.scale.set(expansion, expansion, 1);
+      feltSurface.position.y = -6 * expansion;
+      feltSurface.scale.set(
+        mode === "portrait" ? 4 : expansion,
+        mode === "portrait" ? 6 : expansion,
+        1,
+      );
+    };
     const tableExpansion = dimensions.opponentRadius / SURFACE_REFERENCE_RADIUS;
-    landscapeFrame.scale.set(tableExpansion, tableExpansion, 1);
-    feltSurface.position.y = -6 * tableExpansion;
-    feltSurface.scale.set(
-      mode === "portrait" ? 4 : tableExpansion,
-      mode === "portrait" ? 6 : tableExpansion,
-      1,
-    );
+    scaleTable(tableExpansion);
     fabricTex.repeat.set(
       mode === "portrait" ? 12 : 3,
       mode === "portrait" ? 18 : 3,
@@ -141,26 +160,36 @@ export function createComposition(
       180;
     const handElevation = (40 * Math.PI) / 180,
       handTarget = new THREE.Vector3(0.22, 0, 0.72);
-    camera.fov = mode === "landscape" ? 28 : 55;
+    camera.fov = mode === "landscape" ? 28 : mode === "desktop" ? 50 : 55;
     camera.aspect = handCamera.aspect = width / height;
     let distance = 18,
       handDistance = 14,
       tableShift = 0,
       b!: Bounds,
       hb!: Bounds;
-    const topSafe =
-      mode === "portrait"
-        ? 98
-        : mode === "landscape"
-          ? 28
-          : Math.max(28, (26 * width) / DESKTOP_REFERENCE_WIDTH + 8);
+    // デスクトップの画面では、対面の名札を手牌の横に置き、手牌を画面の上の端まで寄せる。
+    const topSafe = mode === "portrait" ? 98 : mode === "landscape" ? 28 : 16;
     const bottomSafe =
-      mode === "portrait" ? 300 : mode === "landscape" ? 26 : 40;
+      mode === "portrait" ? 300 : mode === "landscape" ? 26 : 16;
+    // 卓と手前の手牌の間。横長の画面は操作バーを含む。
     const between =
       mode === "portrait"
         ? 21 + Math.max(8, Math.min(14, width * 0.025))
-        : playbackHeight + (mode === "landscape" ? 12 : 16);
-    const availableHandWidth = width - (mode === "desktop" ? width * 0.1 : 24),
+        : mode === "landscape"
+          ? playbackHeight + 12
+          : 12;
+    // 手前の手牌と、その下の操作バーの間。
+    const barGap = onTable ? 10 : 0;
+    // 候補欄を卓の左に重ねるときに、左右それぞれに空ける幅。上家の牌を候補欄に入れず、右も同じだけ空けて卓を真ん中に置く。
+    const sideReserve = onTable
+      ? DESKTOP_CANDIDATES_RIGHT *
+          Math.min(
+            width / DESKTOP_REFERENCE_WIDTH,
+            height / DESKTOP_CANDIDATE_REFERENCE_HEIGHT,
+          ) +
+        16
+      : 0;
+    const availableHandWidth = width - (desktop ? width * 0.1 : 24),
       nearRiverY = -dimensions.riverRadius - 2 * dimensions.pitchY,
       riverFaceZ =
         TILE_BASE_Z +
@@ -217,9 +246,13 @@ export function createComposition(
         tableShift = Math.min(6, centeredLeft - 156);
       }
       const total =
-        ((b.maxY - b.minY + hb.maxY - hb.minY) * height) / 2 + between;
+        ((b.maxY - b.minY) * height) / 2 +
+        between +
+        ((hb.maxY - hb.minY) * height) / 2 +
+        (onTable ? barGap + playbackHeight : 0);
       if (
-        b.maxX - b.minX <= 1.91 &&
+        ((b.maxX - b.minX) * width) / 2 <=
+          Math.min(width * 0.955, width - 2 * sideReserve) &&
         total <= height - topSafe - bottomSafe &&
         (mode !== "landscape" ||
           ((1 + (b.maxX - b.minX) / 2) * width) / 2 - tableShift <= width - 8)
@@ -229,16 +262,39 @@ export function createComposition(
     }
     const tableHeight = ((b.maxY - b.minY) * height) / 2,
       handHeight = ((hb.maxY - hb.minY) * height) / 2,
-      total = tableHeight + between + handHeight;
-    const tableTop =
-      mode === "landscape"
-        ? topSafe
-        : topSafe + Math.max(0, (height - topSafe - bottomSafe - total) / 2);
+      total =
+        tableHeight +
+        between +
+        handHeight +
+        (onTable ? barGap + playbackHeight : 0);
+    const spare = Math.max(0, height - topSafe - bottomSafe - total);
+    // デスクトップの画面では操作バーを画面の下の端に置き、余った高さは卓の上と、卓と手前の手牌の間に分ける。
+    const tableTop = mode === "landscape" ? topSafe : topSafe + spare / 2;
     positionProjection(camera, b, tableTop, tableShift);
-    positionProjection(handCamera, hb, tableTop + tableHeight + between);
+    if (desktop) {
+      // デスクトップの画面では卓に近づけて映すので、画面の下の左右の角まで卓面が届くよう卓を広げる。卓の奥と左右の
+      // 枠は画面の端に見え、手前の枠は画面の下に隠れる。
+      let reach = 0;
+      for (const x of [-1, 1]) {
+        const ray = corner
+          .set(x, -1, 0.5)
+          .unproject(camera)
+          .sub(camera.position);
+        reach = Math.max(
+          reach,
+          Math.abs(camera.position.x - (ray.x * camera.position.z) / ray.z),
+        );
+      }
+      scaleTable(Math.max(tableExpansion, reach / (FELT_WIDTH / 2)));
+    }
+    const handTop =
+      tableTop + tableHeight + between + (desktop ? spare / 2 : 0);
+    positionProjection(handCamera, hb, handTop);
     return {
-      handTop: tableTop + tableHeight + between,
-      playbackTop: tableTop + tableHeight + (mode === "desktop" ? 8 : 4),
+      handTop,
+      playbackTop: desktop
+        ? handTop + handHeight + barGap
+        : tableTop + tableHeight + 4,
       reviewTop: tableTop + total + 44,
       hudTop: mode === "portrait" ? Math.max(16, tableTop - 88) : 16,
     };
@@ -247,19 +303,21 @@ export function createComposition(
     cameraEnvelope,
     handEnvelope,
     rowWidth,
-    fit(w, h, mode, playbackHeight) {
+    fit(w, h, mode, playbackHeight, sidebar) {
       if (
         fitted?.width !== w ||
         fitted.height !== h ||
         fitted.mode !== mode ||
-        fitted.playbackHeight !== playbackHeight
+        fitted.playbackHeight !== playbackHeight ||
+        fitted.sidebar !== sidebar
       )
         fitted = {
           width: w,
           height: h,
           mode,
           playbackHeight,
-          anchors: fitComposition(w, h, mode, playbackHeight),
+          sidebar,
+          anchors: fitComposition(w, h, mode, playbackHeight, sidebar),
         };
       return fitted.anchors;
     },

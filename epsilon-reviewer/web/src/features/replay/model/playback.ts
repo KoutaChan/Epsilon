@@ -18,6 +18,7 @@ export type PlaybackAction =
   | { type: "round"; index: number }
   | { type: "seat"; seat: number }
   | { type: "seek"; index: number }
+  | { type: "jump"; roundIndex: number; stepIndex: number }
   | { type: "reveal"; reveal: boolean }
   | { type: "play"; timelines: Timelines }
   | { type: "pause" };
@@ -87,6 +88,14 @@ export function playbackReducer(
       return {
         ...state,
         stepIndex: action.index,
+        playing: false,
+        animateDraw: false,
+      };
+    case "jump":
+      return {
+        ...state,
+        roundIndex: action.roundIndex,
+        stepIndex: action.stepIndex,
         playing: false,
         animateDraw: false,
       };

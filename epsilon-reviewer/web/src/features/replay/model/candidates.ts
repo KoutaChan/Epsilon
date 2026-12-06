@@ -43,11 +43,15 @@ const LISTED = 3;
 /**
  * 候補欄に出す行を返す。上位 3 件と、上位に入らなかった実際の選択（本来の順位のまま、区切って末尾に出す）。
  * もしもの比較の間は、実際の選択を出さない。実際の選択は元の局面での手で、もしもの局面の手ではないため。出さない分、比較の行で高くなった欄も画面に収まる。
+ *
+ * @param all 上位 3 件に絞らず、全部の候補を順位のまま返す。送れる欄に出すとき
  */
 export function listedCandidates(
   candidates: readonly Candidate[],
   comparing: boolean,
+  all = false,
 ): { top: readonly Candidate[]; outside: Candidate | null } {
+  if (all) return { top: candidates, outside: null };
   const top = candidates.slice(0, LISTED);
   const outside = comparing
     ? null

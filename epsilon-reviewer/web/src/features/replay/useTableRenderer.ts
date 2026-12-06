@@ -6,6 +6,7 @@ import type { Snapshot } from "./model/types.ts";
 import { createTableRenderer } from "./renderer/tableRenderer.ts";
 import type { Layout, TableRenderer, TableTargets } from "./renderer/types.ts";
 import { tableHost, type TableElements } from "./tableElements.ts";
+import { useTableStyle } from "./tableStyle.ts";
 import type { Playback } from "./usePlayback.ts";
 
 export interface Viewport {
@@ -43,6 +44,8 @@ export function useTableRenderer(
   const [tableTargets, setTableTargets] = useState<TableTargets | null>(null);
   const renderer = useRef<TableRenderer | null>(null);
   const layout = layoutOf(viewport);
+  const [tableStyle] = useTableStyle();
+  const sidebar = layout === "desktop" && tableStyle === "sidebar";
   const uiScale = viewport.width / DESKTOP_REFERENCE_WIDTH;
   useLayoutEffect(() => {
     const element = elements.root.current!;
@@ -99,6 +102,7 @@ export function useTableRenderer(
       reveal,
       animateDraw,
       layout,
+      sidebar,
       uiScale,
       labels,
       targets,
@@ -111,6 +115,7 @@ export function useTableRenderer(
     reveal,
     animateDraw,
     layout,
+    sidebar,
     uiScale,
     labels,
     targets,
@@ -119,6 +124,11 @@ export function useTableRenderer(
   return {
     viewport,
     layout,
+    /**
+     * PC の画面で、AI の候補と再生の操作を卓の右の欄に置くか（Sidebar の見せ方）。置かないときは、候補欄を卓の左に
+     * 重ね、操作バーを手牌の下に置く（Modern）。
+     */
+    sidebar,
     /** もしもの当たり判定の形。当たり判定を求めていない間は null。 */
     targets: targets ? tableTargets : null,
     error,

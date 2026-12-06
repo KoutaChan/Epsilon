@@ -43,6 +43,8 @@ export interface ScreenRect {
 }
 
 const LANDSCAPE_RIVER_WIDTH = 1.55;
+/** デスクトップの画面で、他家の手牌の列を河から余分に離す距離。河のまわりに卓面をあけて、卓を広く見せる。 */
+const DESKTOP_CLEARANCE = 1;
 
 function opponentRowRadius(rowWidth: number, scale: number): number {
   return (PLAYER_ROW_CENTER + rowWidth / 2 + 2 / 3) * scale + 0.3;
@@ -68,7 +70,10 @@ export function tableDimensions(
   const riverOuter = riverRadius + 2 * pitchY + (riverWidth * 2) / 3,
     opponentScale = riverWidth,
     opponentRadius = Math.max(
-      riverOuter + (2 / 3) * opponentScale + (landscape ? 1.25 : 0.35),
+      riverOuter +
+        (2 / 3) * opponentScale +
+        (landscape ? 1.25 : 0.35) +
+        (mode === "desktop" ? DESKTOP_CLEARANCE : 0),
       opponentRowRadius(rowWidth, opponentScale),
     );
   return {

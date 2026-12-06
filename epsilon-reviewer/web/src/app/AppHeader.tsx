@@ -1,5 +1,6 @@
 import { Info, Settings } from "lucide-react";
 import { tileAsset } from "../components/tileAssets.ts";
+import { TableStyleSelect } from "../features/replay/TableStyleSelect";
 import { LanguageSelect } from "../language/LanguageSelect";
 import { useLanguage } from "../language/LanguageProvider";
 
@@ -25,6 +26,7 @@ export function AppHeader({
       </div>
       <div className="header-actions">
         <LanguageSelect />
+        <TableStyleSelect />
         {onSettings && (
           <button
             className="icon-button"

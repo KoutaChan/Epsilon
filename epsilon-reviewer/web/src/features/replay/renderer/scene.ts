@@ -1,4 +1,4 @@
-import { CENTER_CANVAS_SIZE, SCORE_BOX } from "./tableMetrics.ts";
+import { CENTER_CANVAS_SIZE, FELT_WIDTH, SCORE_BOX } from "./tableMetrics.ts";
 import * as THREE from "three";
 import { createResources, type Resources } from "./resources.ts";
 import type { TableFrame } from "./types.ts";
@@ -247,7 +247,17 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       roughness: 1,
     }),
   );
-  const feltSurface = mesh(28.05, 40.05, 0.1, 0.4, 0.018, felt, 0, -6, -0.025);
+  const feltSurface = mesh(
+    FELT_WIDTH,
+    40.05,
+    0.1,
+    0.4,
+    0.018,
+    felt,
+    0,
+    -6,
+    -0.025,
+  );
   // 横長の画面の枠。手前と奥の縁の位置を卓面とそろえる。
   const landscapeFrame = new THREE.Group();
   table.add(landscapeFrame);

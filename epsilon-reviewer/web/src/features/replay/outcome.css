@@ -9,6 +9,12 @@
   ) {
   visibility: hidden;
 }
+/* Sidebar では、結果の画面を卓の側にだけ重ね、右の欄（候補・解析の指標・再生の操作）は出したまま押せなくする。 */
+#epsilon-review-material
+  .em-device[data-sidebar]
+  :is(.em-playback, .em-review-detail) {
+  visibility: visible;
+}
 #epsilon-review-material .em-outcome {
   position: absolute;
   inset: 0;
@@ -17,6 +23,9 @@
   place-items: center;
   padding: clamp(12px, 3vw, 48px);
   background: #061321c9;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-outcome {
+  right: var(--em-sidebar);
 }
 #epsilon-review-material .em-outcome-panel {
   width: min(1140px, 100%);

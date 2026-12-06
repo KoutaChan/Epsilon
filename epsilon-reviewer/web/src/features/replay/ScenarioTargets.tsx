@@ -1,7 +1,8 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { tileName } from "../../components/Tile";
-import { playerName, seatName } from "../../language/format";
+import { seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
+import { usePlayerNames } from "./playerNames.tsx";
 import type { ScreenPoint, TableTargets } from "./renderer/types.ts";
 import {
   canEditHand,
@@ -107,11 +108,12 @@ export function ScenarioTargets({
   playback: Playback;
 }) {
   const { t, locale } = useLanguage();
+  const names = usePlayerNames();
   const { seat, round, decision } = playback;
   const { snapshot, handOrigins } = scenario.edited;
   const viewer = snapshot.players[seat]!;
   const name = (target: number) =>
-    playerName(snapshot.players[target]!.name, target, t);
+    names.name(snapshot.players[target]!.name, target);
   const label = (target: string, value: string) =>
     t("scenario.targetValue", { target, value });
   return (

@@ -12,25 +12,47 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Pause,
   Play,
   Split,
 } from "lucide-react";
-import { playerName, roundName, seatName } from "../../language/format";
+import { roundName, seatName } from "../../language/format";
+import type { MessageKey } from "../../language/catalog";
 import { useLanguage } from "../../language/LanguageProvider";
+import type { DecisionMark } from "./model/decisionMarks.ts";
 import { OptionsMenu } from "./OptionsMenu";
+import { usePlayerNames } from "./playerNames.tsx";
 import type { Scenario } from "./scenario/useScenario.ts";
 import type { TableElements } from "./tableElements.ts";
+import type { DecisionJumps } from "./useDecisionJumps.ts";
 import type { Playback } from "./usePlayback.ts";
 import { usePlaybackInput } from "./usePlaybackInput.ts";
 
 type Menu = "round" | "seat" | "options";
 
-/** 再生の操作バー。局・視点・設定の 3 つのメニューと、戻る・再生・進む・もしものボタンを並べる。 */
+/** 悪手・不一致への移動のボタン。並びは画面の左上から。 */
+const JUMPS: readonly {
+  readonly key: keyof DecisionJumps;
+  readonly label: MessageKey;
+  readonly forward: boolean;
+}[] = [
+  { key: "previousBadMove", label: "replay.previousBadMove", forward: false },
+  { key: "nextBadMove", label: "replay.nextBadMove", forward: true },
+  { key: "previousMismatch", label: "replay.previousMismatch", forward: false },
+  { key: "nextMismatch", label: "replay.nextMismatch", forward: true },
+];
+
+/**
+ * 再生の操作バー。局・視点・設定の 3 つのメニューと、戻る・再生・進む・もしものボタンを並べる。jumps を渡すと、
+ * 見ている席の前後の悪手と、AI の最善と違う判断へ移るボタンも並べる。
+ */
 export function PlaybackControls({
   elements,
   playback,
   scenario,
+  jumps,
   onBack,
   backLabel,
   onShare,
@@ -38,11 +60,13 @@ export function PlaybackControls({
   elements: TableElements;
   playback: Playback;
   scenario: Scenario;
+  jumps: DecisionJumps | null;
   onBack: () => void;
   backLabel: string;
   onShare: (() => void) | null;
 }) {
   const { t } = useLanguage();
+  const names = usePlayerNames();
   const {
     model,
     round,
@@ -92,6 +116,10 @@ export function PlaybackControls({
         ? t("scenario.noTurn", { seat: seatName(seat, round, t) })
         : t("scenario.unavailableModel");
   const currentPlayer = snapshot.players[seat]!;
+  const jump = (mark: DecisionMark) => {
+    setMenu(null);
+    dispatch({ type: "jump", ...mark });
+  };
   return (
     <nav
       className="em-playback"
@@ -139,7 +167,7 @@ export function PlaybackControls({
           onClick={toggle("seat")}
           aria-label={t("replay.chooseSeat", {
             seat: seatName(seat, round, t),
-            name: playerName(currentPlayer.name, seat, t),
+            name: names.name(currentPlayer.name, seat),
           })}
         >
           <span className="em-seat-label">{seatName(seat, round, t)}</span>
@@ -162,7 +190,7 @@ export function PlaybackControls({
                   {seatName(player.seat, round, t)}
                 </span>
                 <span className="em-seat-option-name">
-                  {playerName(player.name, player.seat, t)}
+                  {names.name(player.name, player.seat)}
                 </span>
                 {player.seat === seat && <Check />}
               </button>
@@ -170,6 +198,26 @@ export function PlaybackControls({
           })}
         </div>
       </details>
+      {jumps && (
+        <div className="em-review-jumps">
+          {JUMPS.map(({ key, label, forward }) => {
+            const mark = jumps[key];
+            return (
+              <button
+                key={key}
+                ref={elements.control}
+                className="em-jump"
+                disabled={mark === null}
+                onClick={() => mark && jump(mark)}
+              >
+                {forward ? null : <ChevronsLeft aria-hidden="true" />}
+                <span>{t(label)}</span>
+                {forward ? <ChevronsRight aria-hidden="true" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="em-transport">
         <button
           ref={elements.control}

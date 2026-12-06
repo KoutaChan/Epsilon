@@ -158,7 +158,8 @@ export function createTableRenderer(
         width,
         height,
         current.layout,
-        host.playback.offsetHeight,
+        host.playback()?.offsetHeight ?? 0,
+        current.sidebar,
       ),
     );
     board.setAttribute("aria-busy", String(textures.pending > 0));
@@ -193,6 +194,7 @@ export function createTableRenderer(
       width,
       height,
       current.layout,
+      current.sidebar,
       current.uiScale,
       anchors!.handTop,
       frame.annotations,

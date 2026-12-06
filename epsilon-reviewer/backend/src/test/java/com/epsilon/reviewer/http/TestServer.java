@@ -1,7 +1,7 @@
 package com.epsilon.reviewer.http;
 
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.testng.Assert;
 
@@ -94,10 +95,20 @@ final class TestServer implements AutoCloseable {
     return JsonParser.parseString(response.body()).getAsJsonObject();
   }
 
+  /** JSON のオブジェクトのフィールドの名前（書かれた順）。 */
+  static List<String> fields(JsonObject object) {
+    return List.copyOf(object.keySet());
+  }
+
+  /** エラーの応答が {"error":{"code","message"}} の形で、ステータスとコードが合うことを確かめる。 */
   static void assertError(HttpResponse<String> response, int status, String code) {
     Assert.assertEquals(response.statusCode(), status, response.body());
+    JsonObject body = body(response);
+    Assert.assertEquals(fields(body), List.of("error"), response.body());
     Assert.assertEquals(
-        body(response).getAsJsonObject("error").get("code").getAsString(), code, response.body());
+        fields(body.getAsJsonObject("error")), List.of("code", "message"), response.body());
+    Assert.assertEquals(
+        body.getAsJsonObject("error").get("code").getAsString(), code, response.body());
   }
 
   @Override

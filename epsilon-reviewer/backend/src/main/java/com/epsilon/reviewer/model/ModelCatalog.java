@@ -26,9 +26,8 @@ import org.slf4j.LoggerFactory;
 /**
  * 起動時に models.json から読んだモデルの一覧。ファイルの形は {@link ModelsFile} で、設定ファイルと同じ仕組みで読む。知らないフィールド、
  * 型や範囲の誤り、知らない系列やルール、重複、一覧に無い既定のモデル、1 つのルールに 2 つの既定のモデルがあれば、誤りを全て集めてから
- * 起動を失敗させる。使えるかどうかは、
- * 中身のハッシュを作らずに決める。画面に出すカタログは作っておき、使えるかどうかが変わったときだけ作り直す。チェックポイントの
- * 相対パスは、models.json のあるフォルダーを起点にする。
+ * 起動を失敗させる。使えるかどうかは、中身のハッシュを作らずに決める。画面に出すカタログは作っておき、使えるかどうかが変わったときだけ
+ * 作り直す。チェックポイントの相対パスは、models.json のあるフォルダーを起点にする。
  */
 public final class ModelCatalog {
   private static final Logger LOG = LoggerFactory.getLogger(ModelCatalog.class);
@@ -63,16 +62,7 @@ public final class ModelCatalog {
    * @throws IOException models.json が読めないとき
    */
   public static ModelCatalog load(Path modelsJson, ModelFamilies families) throws IOException {
-    if (Files.size(modelsJson) > FILE_LIMIT)
-      throw new SettingsException(
-          List.of(
-              "Model catalog " + modelsJson + " exceeds the limit of " + FILE_LIMIT + " bytes"));
-    String origin = modelsJson.toString();
-    Node.Table tree = Json.read(Files.readString(modelsJson, StandardCharsets.UTF_8), origin);
-    ModelsFile file =
-        Settings.bind(
-                ModelsFile.class, List.of(new Layer(origin, Layer.Source.FILE, tree, List.of())))
-            .value();
+    ModelsFile file = read(modelsJson);
     Path base = modelsJson.toAbsolutePath().getParent();
     Map<ModelKey, ModelEntry> entries = new LinkedHashMap<>();
     Map<ModelKey, CheckpointFingerprint> fingerprints = new HashMap<>();
@@ -81,25 +71,12 @@ public final class ModelCatalog {
       Series series = Series.ofId(model.series());
       Path checkpoint =
           model.checkpoint() == null ? null : base.resolve(model.checkpoint()).normalize();
-      boolean available = true;
-      if (families.find(series).isEmpty()) {
-        available = false;
-        LOG.warn(
-            "Model {} {} has no model family for series {}.",
-            key.modelId(),
-            key.revision(),
-            series.id());
-      } else if (checkpoint != null)
-        try {
-          fingerprints.put(key, CheckpointFingerprint.of(checkpoint));
-        } catch (IOException | UncheckedIOException failure) {
-          available = false;
-          LOG.warn(
-              "Model {} {} has an unreadable checkpoint: {}",
-              key.modelId(),
-              key.revision(),
-              failure.toString());
-        }
+      boolean available = hasFamily(key, series, families);
+      if (available && checkpoint != null) {
+        Optional<CheckpointFingerprint> fingerprint = readFingerprint(key, checkpoint);
+        fingerprint.ifPresent(taken -> fingerprints.put(key, taken));
+        available = fingerprint.isPresent();
+      }
       entries.put(
           key,
           new ModelEntry(
@@ -119,6 +96,44 @@ public final class ModelCatalog {
     return new ModelCatalog(entries, fingerprints, defaultModels);
   }
 
+  /** models.json を、設定ファイルと同じ仕組みで {@link ModelsFile} に読む。 */
+  private static ModelsFile read(Path modelsJson) throws IOException {
+    if (Files.size(modelsJson) > FILE_LIMIT)
+      throw new SettingsException(
+          List.of(
+              "Model catalog " + modelsJson + " exceeds the limit of " + FILE_LIMIT + " bytes"));
+    String origin = modelsJson.toString();
+    Node.Table tree = Json.read(Files.readString(modelsJson, StandardCharsets.UTF_8), origin);
+    return Settings.bind(
+            ModelsFile.class, List.of(new Layer(origin, Layer.Source.FILE, tree, List.of())))
+        .value();
+  }
+
+  /** 系列を扱うクラスがクラスパスにあるか。無ければ警告のログを書く。 */
+  private static boolean hasFamily(ModelKey key, Series series, ModelFamilies families) {
+    if (families.find(series).isPresent()) return true;
+    LOG.warn(
+        "Model {} {} has no model family for series {}.",
+        key.modelId(),
+        key.revision(),
+        series.id());
+    return false;
+  }
+
+  /** チェックポイントのフィンガープリントを取る。読めなければ警告のログを書いて empty を返す。 */
+  private static Optional<CheckpointFingerprint> readFingerprint(ModelKey key, Path checkpoint) {
+    try {
+      return Optional.of(CheckpointFingerprint.of(checkpoint));
+    } catch (IOException | UncheckedIOException failure) {
+      LOG.warn(
+          "Model {} {} has an unreadable checkpoint: {}",
+          key.modelId(),
+          key.revision(),
+          failure.toString());
+      return Optional.empty();
+    }
+  }
+
   /** models.json を持たないサーバの、空のカタログ。 */
   public static ModelCatalog empty() {
     return new ModelCatalog(new LinkedHashMap<>(), Map.of(), List.of());
@@ -131,10 +146,7 @@ public final class ModelCatalog {
 
   /** @throws ReviewerException model_unavailable（カタログに無いか、使えないとき） */
   public ModelEntry require(ModelKey key) {
-    ModelEntry entry;
-    synchronized (this) {
-      entry = entries.get(key);
-    }
+    ModelEntry entry = entry(key);
     if (entry == null || !entry.available())
       throw new ReviewerException(ErrorCode.MODEL_UNAVAILABLE);
     return entry;
@@ -160,10 +172,7 @@ public final class ModelCatalog {
    * @throws ReviewerException model_unavailable（カタログにそのモデルが無いとき）
    */
   public ModelKey scenarioModel(ModelKey written) {
-    ModelEntry entry;
-    synchronized (this) {
-      entry = entries.get(written);
-    }
+    ModelEntry entry = entry(written);
     if (entry != null && entry.available()) return written;
     return current(written.modelId())
         .orElseThrow(() -> new ReviewerException(ErrorCode.MODEL_UNAVAILABLE));
@@ -181,6 +190,11 @@ public final class ModelCatalog {
   /** 起動時に取ったフィンガープリント。チェックポイントを持ち、使えるモデルにだけある。 */
   CheckpointFingerprint fingerprint(ModelKey key) {
     return fingerprints.get(key);
+  }
+
+  /** カタログのモデル。無ければ null。 */
+  private synchronized ModelEntry entry(ModelKey key) {
+    return entries.get(key);
   }
 
   private CatalogView buildView() {

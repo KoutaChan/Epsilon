@@ -39,8 +39,9 @@ public class ProtocolContractTest {
     for (Command command : Command.values()) {
       Spec spec = specs.get(command.ordinal());
       String where = command.wireName();
-      Assert.assertEquals(command.httpMethod(), spec.method(), where);
-      Assert.assertEquals(command.httpPath(), spec.path(), where);
+      Assert.assertEquals(
+          command.http().map(Command.Http::method).orElse(null), spec.method(), where);
+      Assert.assertEquals(command.http().map(Command.Http::path).orElse(null), spec.path(), where);
       Assert.assertEquals(command.stdio(), spec.stdio(), where);
       Assert.assertEquals(
           command.access().stream().map(access -> lower(access.name())).toList(),

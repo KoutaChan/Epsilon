@@ -2,11 +2,9 @@ package com.epsilon.reviewer.record;
 
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.TestFiles;
-import com.epsilon.reviewer.engine.load.LoadedRecord;
-import com.epsilon.reviewer.engine.load.RecordLoader;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;

@@ -26,7 +26,7 @@ import java.util.zip.GZIPInputStream;
 /**
  * 天鳳から牌譜を取ってくる。接続するのは天鳳のホストだけで、リダイレクトは同じホストとポートへのものだけを 3 回まで追う。DNS で引いた
  * アドレスが公開のアドレス（ループバック・リンクローカル・プライベート・マルチキャストでない）であることも確かめる。gzip での
- * 転送を求め、届いた本文を展開する。本文は受け取る途中でも 16 MiB を超えたら止め、1 回の要求は 30 秒で打ち切る。
+ * 転送を求め、届いた本文を展開する。本文は受け取る途中でも 16 MiB を超えたら止め、1 回のリクエストは 30 秒で打ち切る。
  */
 public final class TenhouFetcher implements AutoCloseable {
   private static final int LIMIT = RecordImporter.RECORD_LIMIT;

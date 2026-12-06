@@ -3,8 +3,8 @@ package com.epsilon.reviewer.http;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.TestFiles;
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.engine.Format6;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.document.ResultReader;
+import com.epsilon.reviewer.id.OwnerId;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
@@ -13,15 +13,31 @@ import java.io.UncheckedIOException;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.zip.GZIPInputStream;
 import org.testng.Assert;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
-/** HTTP のパスがある全ての操作を、テスト用のモデルで端から端まで通し、ステータス・本文・ヘッダーを確かめる。 */
+/**
+ * HTTP のパスがある全ての操作を、テスト用のモデルで端から端まで通し、ステータス・本文・ヘッダーを確かめる。JSON の応答は、フィールドの
+ * 名前と並びも画面との約束なので、それも確かめる。
+ */
 public class HttpApiTest {
   private static final OwnerId OWNER = TestReviewer.OWNER;
+
+  /** 牌譜の概要（取り込み・履歴・結果で同じ形）のフィールド。 */
+  private static final List<String> SUMMARY =
+      List.of("source", "names", "finalScores", "roundCount");
+
+  /** モデルの表示用の情報のフィールド。 */
+  private static final List<String> MODEL =
+      List.of("modelId", "revision", "displayName", "version");
+
+  /** 完了したジョブの進み具合のフィールド（error は失敗したときだけ）。 */
+  private static final List<String> JOB = List.of("jobId", "status", "progress", "resultId");
+
   private TestServer server;
 
   @BeforeClass
@@ -41,6 +57,7 @@ public class HttpApiTest {
     Assert.assertEquals(models.headers().firstValue("Cache-Control").orElseThrow(), "no-store");
     Assert.assertFalse(models.headers().firstValue("Set-Cookie").isPresent());
     JsonObject catalog = TestServer.body(models);
+    Assert.assertEquals(TestServer.fields(catalog), List.of("models", "defaultModels"));
     Assert.assertEquals(catalog.getAsJsonArray("models").size(), 3);
     Assert.assertEquals(
         catalog.getAsJsonArray("models").get(0).getAsJsonObject().toString(),
@@ -60,6 +77,8 @@ public class HttpApiTest {
                         TestFiles.played(Variant.TENHOU_4P, 0))));
     Assert.assertEquals(imported.statusCode(), 200, imported.body());
     JsonObject record = TestServer.body(imported);
+    Assert.assertEquals(TestServer.fields(record), List.of("recordId", "record"));
+    Assert.assertEquals(TestServer.fields(record.getAsJsonObject("record")), SUMMARY);
     Assert.assertEquals(record.getAsJsonObject("record").get("source").getAsString(), "tenhou");
     Assert.assertEquals(record.getAsJsonObject("record").getAsJsonArray("names").size(), 4);
 
@@ -73,19 +92,28 @@ public class HttpApiTest {
                     + "\",\"modelId\":\"fixture\",\"revision\":\"r1\"}"));
     Assert.assertEquals(started.statusCode(), 200, started.body());
     String jobId = TestServer.body(started).get("jobId").getAsString();
+    Assert.assertEquals(TestServer.fields(TestServer.body(started)), List.of("jobId", "model"));
+    Assert.assertEquals(
+        TestServer.fields(TestServer.body(started).getAsJsonObject("model")), MODEL);
     Assert.assertEquals(
         TestServer.body(started).getAsJsonObject("model").get("displayName").getAsString(),
         "Fixture");
     JsonObject job = awaitJob(jobId);
     Assert.assertEquals(job.get("status").getAsString(), "completed", job.toString());
     Assert.assertEquals(job.get("progress").getAsInt(), 100);
-    Assert.assertFalse(job.has("error"));
+    Assert.assertEquals(TestServer.fields(job), JOB);
     String id = job.get("resultId").getAsString();
     var cancelled = server.send(server.json("/api/jobs/" + jobId + "/cancel", OWNER, "{}"));
-    Assert.assertEquals(TestServer.body(cancelled).get("status").getAsString(), "completed");
+    Assert.assertEquals(TestServer.body(cancelled), job);
+    Assert.assertEquals(TestServer.fields(TestServer.body(cancelled)), JOB);
 
     var history = server.send(server.request("/api/history", OWNER));
+    Assert.assertEquals(TestServer.fields(TestServer.body(history)), List.of("results"));
     JsonObject entry = TestServer.body(history).getAsJsonArray("results").get(0).getAsJsonObject();
+    Assert.assertEquals(
+        TestServer.fields(entry), List.of("resultId", "createdAt", "record", "model"));
+    Assert.assertEquals(TestServer.fields(entry.getAsJsonObject("record")), SUMMARY);
+    Assert.assertEquals(TestServer.fields(entry.getAsJsonObject("model")), MODEL);
     Assert.assertEquals(entry.get("resultId").getAsString(), id);
     Assert.assertEquals(entry.getAsJsonObject("model").get("modelId").getAsString(), "fixture");
 
@@ -99,7 +127,8 @@ public class HttpApiTest {
 
     var restored = server.send(server.json("/api/results/" + id + "/record", OWNER, ""));
     Assert.assertEquals(restored.statusCode(), 200, restored.body());
-    Assert.assertTrue(TestServer.body(restored).has("recordId"));
+    Assert.assertEquals(
+        TestServer.fields(TestServer.body(restored)), List.of("recordId", "record"));
 
     var download = server.bytes(server.request("/api/results/" + id + "/download", OWNER));
     Assert.assertEquals(download.statusCode(), 200);
@@ -108,13 +137,14 @@ public class HttpApiTest {
     Assert.assertEquals(download.body(), result.body());
 
     var share = server.send(server.request("/api/results/" + id + "/share", OWNER));
+    Assert.assertEquals(TestServer.fields(TestServer.body(share)), List.of("url"));
     Assert.assertEquals(
         TestServer.body(share).get("url").getAsString(), server.base() + "/?share=" + id);
     var shared = server.bytes(server.request("/api/shares/" + id, null));
     Assert.assertEquals(shared.statusCode(), 200);
     Assert.assertFalse(shared.headers().firstValue("Set-Cookie").isPresent());
 
-    Format6.Located decision = firstChoice(Format6.decode(document));
+    ResultReader.Located decision = firstChoice(ResultReader.decode(document));
     String query =
         "{\"round\":"
             + decision.round()
@@ -128,6 +158,8 @@ public class HttpApiTest {
       var answer = server.send(server.json(path, path.contains("shares") ? null : OWNER, query));
       Assert.assertEquals(answer.statusCode(), 200, answer.body());
       Assert.assertEquals(TestServer.body(answer), decision.step().candidateSet(), path);
+      Assert.assertEquals(
+          TestServer.fields(TestServer.body(answer)), List.of("candidates", "chosen"), path);
     }
 
     var deleted = server.send(server.request("/api/results/" + id, OWNER).DELETE());
@@ -244,7 +276,7 @@ public class HttpApiTest {
   }
 
   /** 候補が 2 つ以上ある打牌の判断のうち、最初のもの。 */
-  static Format6.Located firstChoice(Format6.Document document) {
+  static ResultReader.Located firstChoice(ResultReader.Document document) {
     return document.decisions().stream()
         .filter(located -> located.step().candidates().size() > 1)
         .filter(located -> located.step().chosenType().equals("DAHAI"))

@@ -1,10 +1,12 @@
 package com.epsilon.reviewer.store;
 
 import com.epsilon.reviewer.TestFiles;
-import com.epsilon.reviewer.engine.format.ModelInfo;
-import com.epsilon.reviewer.engine.load.RecordSummary;
+import com.epsilon.reviewer.document.ModelInfo;
+import com.epsilon.reviewer.document.RecordSummary;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.json.Json;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
@@ -12,7 +14,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
@@ -65,10 +66,41 @@ public class ResultStoreTest {
           Files.readAllBytes(directory.resolve(Path.of("results", newer.value(), "record.gz"))),
           gzip("gzip record"));
       Assert.assertEquals(
-          new String(gunzip(store.readDocument(meta)), StandardCharsets.UTF_8), "{\"format\":7}");
+          new String(
+              gunzip(store.readDocument(meta, ErrorCode.RESULT_NOT_FOUND)), StandardCharsets.UTF_8),
+          "{\"format\":7}");
       Assert.assertEquals(store.findShared(older), meta);
       refused(() -> store.find(OTHER, older), ErrorCode.RESULT_NOT_FOUND);
       refused(() -> store.findShared(ResultId.random()), ErrorCode.SHARE_NOT_FOUND);
+    }
+  }
+
+  /**
+   * 保存先のファイルの形は、前に保存した結果を読み続けるための約束。commit は meta.json を決まったフィールドの並びで書く。同じ形で
+   * 手で置いた 1 件（results/&lt;id&gt;/ の result.json.gz・record.gz・meta.json）も、開いたときにインデックスに入り、そのまま読める。
+   */
+  @Test
+  public void storedFilesKeepTheirLayoutAndFieldOrder() throws IOException {
+    ResultId saved;
+    try (ResultStore store = ResultStore.open(directory)) {
+      saved = save(store, OWNER, "2026-11-04T00:00:00Z", bytes("record"));
+    }
+    Assert.assertEquals(
+        Files.readString(directory.resolve(Path.of("results", saved.value(), "meta.json"))),
+        metaJson(saved, "2026-11-04T00:00:00Z"));
+    ResultId placed = ResultId.random();
+    Path folder = Files.createDirectories(directory.resolve(Path.of("results", placed.value())));
+    Files.write(folder.resolve("result.json.gz"), gzip("{\"format\":7}"));
+    Files.write(folder.resolve("record.gz"), gzip("placed record"));
+    Files.writeString(folder.resolve("meta.json"), metaJson(placed, "2026-11-05T00:00:00.123Z"));
+    try (ResultStore store = ResultStore.open(directory)) {
+      assertHistory(store, placed, saved);
+      ResultMeta meta = store.find(OWNER, placed);
+      Assert.assertEquals(text(Json.write(meta)), metaJson(placed, "2026-11-05T00:00:00.123Z"));
+      Assert.assertEquals(text(store.readRecord(meta)), "placed record");
+      Assert.assertEquals(
+          text(gunzip(store.readDocument(meta, ErrorCode.RESULT_NOT_FOUND))), "{\"format\":7}");
+      Assert.assertEquals(store.findShared(placed), meta);
     }
   }
 
@@ -103,7 +135,8 @@ public class ResultStoreTest {
       store.delete(OWNER, id);
       refused(() -> store.find(OWNER, id), ErrorCode.RESULT_NOT_FOUND);
       refused(() -> store.findShared(id), ErrorCode.SHARE_NOT_FOUND);
-      Assert.expectThrows(NoSuchFileException.class, () -> store.readDocument(meta));
+      refused(() -> store.readDocument(meta, ErrorCode.SHARE_NOT_FOUND), ErrorCode.SHARE_NOT_FOUND);
+      refused(() -> store.readRecord(meta), ErrorCode.RESULT_NOT_FOUND);
       Assert.assertTrue(store.history(OWNER).isEmpty());
       Assert.assertFalse(Files.exists(directory.resolve(Path.of("results", id.value()))));
       try (var trash = Files.list(directory.resolve("trash"))) {
@@ -189,7 +222,9 @@ public class ResultStoreTest {
       Path userTemporary = directory.resolve("export.epsilon-reviewer.json.gz.tmp");
       Files.writeString(userTemporary, "mine");
       store.export(OWNER, id, target);
-      Assert.assertEquals(Files.readAllBytes(target), store.readDocument(store.find(OWNER, id)));
+      Assert.assertEquals(
+          Files.readAllBytes(target),
+          store.readDocument(store.find(OWNER, id), ErrorCode.RESULT_NOT_FOUND));
       Assert.assertEquals(Files.readString(userTemporary), "mine");
       Assert.assertEquals(
           names(directory),
@@ -250,6 +285,19 @@ public class ResultStoreTest {
     }
     draft.record(bytes("record"));
     return draft;
+  }
+
+  /** {@link #save} の結果の meta.json（オーナーは OWNER）を、保存先が書く並びのまま文字列で書いたもの。 */
+  private static String metaJson(ResultId id, String createdAt) {
+    return "{\"format\":7,\"resultId\":\""
+        + id.value()
+        + "\",\"owner\":\""
+        + OWNER.value()
+        + "\",\"createdAt\":\""
+        + createdAt
+        + "\",\"model\":{\"modelId\":\"fixture\",\"revision\":\"r1\",\"displayName\":\"Fixture\","
+        + "\"version\":\"1\"},\"record\":{\"source\":\"tenhou\",\"names\":[\"A\",\"B\",\"C\",\"D\"],"
+        + "\"finalScores\":[25000,25000,25000,25000],\"roundCount\":1}}";
   }
 
   /** 1 人目の名前だけを変えた meta。 */

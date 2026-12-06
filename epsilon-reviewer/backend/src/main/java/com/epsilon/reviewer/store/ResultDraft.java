@@ -7,19 +7,13 @@ import java.nio.file.Path;
 
 /** 保存している途中の 1 件（staging/&lt;resultId&gt;/）。文書と牌譜を書いてから、{@link ResultStore#commit} で確定する。 */
 public final class ResultDraft implements Closeable {
-  private final ResultId id;
   private final Path directory;
   private SyncedGzipFile document;
   private boolean recorded;
   private boolean committed;
 
-  ResultDraft(ResultId id, Path directory) {
-    this.id = id;
+  ResultDraft(Path directory) {
     this.directory = directory;
-  }
-
-  public ResultId id() {
-    return id;
   }
 
   /** 文書を書くストリームを開く。開けるのは 1 回だけ。gzip（レベル 9）で書き、閉じると gzip の末尾を書いてディスクに同期する。 */
@@ -33,7 +27,7 @@ public final class ResultDraft implements Closeable {
   public void record(byte[] original) throws IOException {
     Path path = directory.resolve(StoreLayout.RECORD.fileName());
     if (original.length >= 2 && (original[0] & 0xff) == 0x1f && (original[1] & 0xff) == 0x8b)
-      ResultStore.writeFile(path, original);
+      ResultFiles.write(path, original);
     else
       try (var out = SyncedGzipFile.create(path)) {
         out.write(original);
@@ -63,6 +57,6 @@ public final class ResultDraft implements Closeable {
       } catch (IOException ignored) {
         // 捨てる文書の末尾を書けなくても、フォルダーごと消す。
       }
-    ResultStore.discard(directory);
+    ResultFiles.discard(directory);
   }
 }

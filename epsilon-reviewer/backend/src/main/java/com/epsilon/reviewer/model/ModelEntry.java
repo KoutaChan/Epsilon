@@ -3,7 +3,7 @@ package com.epsilon.reviewer.model;
 import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.reviewer.engine.format.ModelInfo;
+import com.epsilon.reviewer.document.ModelInfo;
 import java.nio.file.Path;
 
 /**

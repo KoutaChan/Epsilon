@@ -1,7 +1,5 @@
 import { TILE_ROWS } from "@epsilon-reviewer/protocol/tiles";
 import type {
-  DoraEdit,
-  HandEdit,
   RiverEdit,
   ScenarioEdits,
 } from "@epsilon-reviewer/protocol/model";
@@ -83,15 +81,8 @@ function handTile(player: PlayerSnapshot, index: number): string {
 }
 
 /** 変更を決まった順に並べ、元と同じ所を省く。同じ局面なら同じ JSON になる。手牌の変更は、元と違うものだけを渡すこと。 */
-function normalize(
-  original: Snapshot,
-  rivers: readonly RiverEdit[],
-  dora: readonly DoraEdit[],
-  hand: readonly HandEdit[],
-  scores: readonly number[] | undefined,
-  honba: number | undefined,
-  kyotaku: number | undefined,
-): ScenarioEdits {
+function normalize(original: Snapshot, draft: ScenarioEdits): ScenarioEdits {
+  const { rivers = [], dora = [], hand = [], scores, honba, kyotaku } = draft;
   const edits: ScenarioEdits = {};
   const changedRivers = rivers
     .filter((edit) => {
@@ -127,15 +118,13 @@ export function setRiver(
   const current = rivers.find(
     (edit) => edit.seat === seat && edit.index === index,
   ) ?? { seat, index, tile: tile.tile, tsumogiri: tile.tsumogiri === true };
-  return normalize(
-    original,
-    [...rivers.filter((edit) => edit !== current), { ...current, ...change }],
-    edits.dora ?? [],
-    edits.hand ?? [],
-    edits.scores,
-    edits.honba,
-    edits.kyotaku,
-  );
+  return normalize(original, {
+    ...edits,
+    rivers: [
+      ...rivers.filter((edit) => edit !== current),
+      { ...current, ...change },
+    ],
+  });
 }
 
 export function setDora(
@@ -144,18 +133,13 @@ export function setDora(
   index: number,
   tile: string,
 ): ScenarioEdits {
-  return normalize(
-    original,
-    edits.rivers ?? [],
-    [
+  return normalize(original, {
+    ...edits,
+    dora: [
       ...(edits.dora ?? []).filter((edit) => edit.index !== index),
       { index, tile },
     ],
-    edits.hand ?? [],
-    edits.scores,
-    edits.honba,
-    edits.kyotaku,
-  );
+  });
 }
 
 /** 判断する席の手牌を 1 枚入れ替える。手牌の位置は判断の局面でのもので、手牌の枚数ならツモ牌。 */
@@ -169,15 +153,7 @@ export function setHand(
   const hand = (edits.hand ?? []).filter((edit) => edit.index !== index);
   if (tile !== handTile(original.players[seat]!, index))
     hand.push({ index, tile });
-  return normalize(
-    original,
-    edits.rivers ?? [],
-    edits.dora ?? [],
-    hand,
-    edits.scores,
-    edits.honba,
-    edits.kyotaku,
-  );
+  return normalize(original, { ...edits, hand });
 }
 
 export function setScore(
@@ -190,15 +166,7 @@ export function setScore(
     edits.scores ?? original.players.map((player) => player.score)
   ).slice();
   scores[seat] = Math.max(-SCORE_LIMIT, Math.min(SCORE_LIMIT, score));
-  return normalize(
-    original,
-    edits.rivers ?? [],
-    edits.dora ?? [],
-    edits.hand ?? [],
-    scores,
-    edits.honba,
-    edits.kyotaku,
-  );
+  return normalize(original, { ...edits, scores });
 }
 
 export function setSticks(
@@ -207,16 +175,10 @@ export function setSticks(
   kind: "honba" | "kyotaku",
   count: number,
 ): ScenarioEdits {
-  const value = Math.max(0, Math.min(STICK_LIMIT, count));
-  return normalize(
-    original,
-    edits.rivers ?? [],
-    edits.dora ?? [],
-    edits.hand ?? [],
-    edits.scores,
-    kind === "honba" ? value : edits.honba,
-    kind === "kyotaku" ? value : edits.kyotaku,
-  );
+  return normalize(original, {
+    ...edits,
+    [kind]: Math.max(0, Math.min(STICK_LIMIT, count)),
+  });
 }
 
 export function revert(
@@ -240,15 +202,10 @@ export function revert(
         original.dora[target.index]!,
       );
     case "hand":
-      return normalize(
-        original,
-        edits.rivers ?? [],
-        edits.dora ?? [],
-        (edits.hand ?? []).filter((edit) => edit.index !== target.index),
-        edits.scores,
-        edits.honba,
-        edits.kyotaku,
-      );
+      return normalize(original, {
+        ...edits,
+        hand: (edits.hand ?? []).filter((edit) => edit.index !== target.index),
+      });
     case "score":
       return setScore(
         edits,
@@ -550,11 +507,19 @@ export function canRevert(
 
 const candidateKey = (candidate: Candidate) =>
   `${candidate.type}|${candidate.tiles.join(",")}|${candidate.tsumogiri}`;
-/** もしもの候補ごとに、対応する元の候補とその順位（1 から）。元に無い候補は null。 */
+
+/** もしもの候補に対応する元の候補と、その順位（1 から）。 */
+export interface OriginalCandidate {
+  readonly previous: Candidate;
+  readonly rank: number;
+}
+
+/** もしもの候補ごとの、対応する元の候補。元に無い候補は null。 */
 export type CandidateComparison = ReadonlyMap<
   Candidate,
-  { previous: Candidate; rank: number } | null
+  OriginalCandidate | null
 >;
+
 /** もしもの候補を、同じ行動（種類・牌・ツモ切り）の元の候補と対応させる。 */
 export function compareCandidates(
   original: readonly Candidate[],

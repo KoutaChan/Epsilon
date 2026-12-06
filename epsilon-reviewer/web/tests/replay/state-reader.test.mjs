@@ -6,7 +6,7 @@ import {
   createStateReader,
   maximumPlayerRowWidth,
 } from "../../src/features/replay/model/stateReader.ts";
-import { measurePlayerRowWidth } from "../../src/features/replay/renderer/tileLayout.ts";
+import { measurePlayerRowWidth } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   discard,
   meld,

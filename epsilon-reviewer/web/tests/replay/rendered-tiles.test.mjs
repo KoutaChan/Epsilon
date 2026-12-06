@@ -5,11 +5,11 @@ import {
   layoutPlayerRow,
   measurePlayerRowWidth,
   PLAYER_ROW_WIDTH,
-} from "../../src/features/replay/renderer/tileLayout.ts";
+} from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   local,
   tableDimensions,
-} from "../../src/features/replay/renderer/projection.ts";
+} from "../../src/features/replay/table/renderer/projection.ts";
 import { discard, meld } from "./fixtures.mjs";
 import {
   EPSILON,
@@ -17,6 +17,7 @@ import {
   SCREEN_SIZES,
   SEATS,
   buildFrame,
+  formOf,
   makeMeld,
   makeProjectionSnapshot,
   makeTileProjectionFixture,
@@ -66,7 +67,7 @@ test("rivers carry the riichi marker past called tiles without changing replay d
           event: { eventType: "dahai", actor: 0 },
           viewSeat: 0,
           reveal: true,
-          layout: mode,
+          form: formOf(mode),
           labels: { draw: "Draw" },
           animateDraw: false,
         });
@@ -254,7 +255,7 @@ test("only the seats whose player, last-discard mark or view changed are rebuilt
       event: { eventType: "dahai", actor: 1 },
       viewSeat: 0,
       reveal: true,
-      layout: "desktop",
+      form: "modern",
       labels: { draw: "Draw" },
       animateDraw: false,
     };

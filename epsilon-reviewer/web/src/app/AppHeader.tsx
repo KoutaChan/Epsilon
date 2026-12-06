@@ -1,6 +1,6 @@
 import { Info, Settings } from "lucide-react";
 import { tileAsset } from "../components/tileAssets.ts";
-import { TableStyleSelect } from "../features/replay/TableStyleSelect";
+import { TableStyleSelect } from "../device/TableStyleSelect";
 import { LanguageSelect } from "../language/LanguageSelect";
 import { useLanguage } from "../language/LanguageProvider";
 

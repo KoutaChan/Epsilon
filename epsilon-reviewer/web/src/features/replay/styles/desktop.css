@@ -1,0 +1,229 @@
+/* PC: 手前の手牌の下に、操作を横一列に並べる。 */
+#epsilon-review-material .em-device[data-layout="desktop"] .em-playback {
+  height: calc(62px * var(--em-pc-ui-scale));
+  border-radius: 7px;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-icon, .em-info > summary) {
+  width: calc(62px * var(--em-pc-ui-scale));
+  min-width: calc(62px * var(--em-pc-ui-scale));
+  height: calc(62px * var(--em-pc-ui-scale));
+  gap: calc(8px * var(--em-pc-ui-scale));
+  border-radius: 6px;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-icon[data-step] {
+  width: calc(128px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-icon.em-scenario-toggle {
+  width: calc(128px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-action-label {
+  display: inline;
+  font-size: calc(22px * var(--em-pc-ui-scale));
+  line-height: 1.2;
+  font-weight: 500;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-icon, .em-info > summary)
+  svg {
+  width: calc(28px * var(--em-pc-ui-scale));
+  height: calc(28px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-round-trigger, .em-seat-trigger) {
+  height: calc(62px * var(--em-pc-ui-scale));
+  font-size: calc(22px * var(--em-pc-ui-scale));
+  gap: calc(8px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-round-trigger {
+  width: calc(126px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-seat-trigger {
+  width: calc(108px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-round-trigger, .em-seat-trigger, .em-round-menu, .em-seat-menu)
+  svg {
+  width: calc(18px * var(--em-pc-ui-scale));
+  height: calc(18px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-round-menu {
+  width: calc(260px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-seat-menu {
+  width: calc(280px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-round-menu, .em-seat-menu) {
+  padding: calc(6px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-round-menu, .em-seat-menu)
+  button {
+  min-height: calc(62px * var(--em-pc-ui-scale));
+  padding: calc(8px * var(--em-pc-ui-scale)) calc(12px * var(--em-pc-ui-scale));
+  gap: calc(12px * var(--em-pc-ui-scale));
+  font-size: calc(20px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-info-content {
+  width: calc(340px * var(--em-pc-ui-scale));
+  bottom: calc(70px * var(--em-pc-ui-scale));
+  padding: calc(16px * var(--em-pc-ui-scale));
+  font-size: calc(20px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-decision-stats {
+  font-size: inherit;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-option-toggle {
+  min-height: calc(62px * var(--em-pc-ui-scale));
+  margin-bottom: calc(12px * var(--em-pc-ui-scale));
+  font-size: calc(20px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-option-check {
+  width: calc(28px * var(--em-pc-ui-scale));
+  height: calc(28px * var(--em-pc-ui-scale));
+  min-width: calc(28px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-info-content p, .em-info-content a, .em-position, .em-seek-label) {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+  line-height: 1.5;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-timeline {
+  height: calc(62px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-dora-count {
+  padding-top: 8px;
+  font-size: calc(16px * var(--em-pc-ui-scale));
+  line-height: calc(24px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-dora-stat {
+  gap: calc(5px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-dora-stat
+  strong {
+  font-size: calc(20px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-point-stick {
+  width: calc(24px * var(--em-pc-ui-scale));
+  height: calc(6px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-world-draw {
+  font-size: 14px;
+  line-height: 20px;
+}
+/* PC の名札は 4 席とも同じ形の札にする。暗い地に細い枠、左に風の印、右に名前。幅は名前に合わせ、長い名前は上限の幅で
+   末尾を「…」にする。手番の席は枠と風の印を明るくする。 */
+#epsilon-review-material .em-device[data-layout="desktop"] .em-player-label {
+  max-width: calc(240px * var(--em-pc-ui-scale));
+  padding: 0 calc(10px * var(--em-pc-ui-scale)) 0
+    calc(3px * var(--em-pc-ui-scale));
+  border: 1px solid #5f819c59;
+  border-radius: calc(6px * var(--em-pc-ui-scale));
+  background: #0a1828d9;
+  box-shadow: 0 2px 8px #0006;
+  font-size: calc(17px * var(--em-pc-ui-scale));
+  line-height: 1.2;
+  gap: calc(7px * var(--em-pc-ui-scale));
+  white-space: nowrap;
+  text-shadow: none;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-player-wind {
+  display: grid;
+  place-items: center;
+  min-width: calc(22px * var(--em-pc-ui-scale));
+  height: calc(20px * var(--em-pc-ui-scale));
+  border-radius: calc(4px * var(--em-pc-ui-scale));
+  background: #1b3a52;
+  color: #b4dcef;
+  font-size: calc(14px * var(--em-pc-ui-scale));
+  font-weight: 700;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-player-label[data-active="true"] {
+  border-color: #8fd8f0b3;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-player-label[data-active="true"]
+  .em-player-wind {
+  background: #2f7192;
+  color: #effbff;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-action-candidates {
+  /* 候補欄の中身は、高さの低い画面でも収まる大きさで描く。 */
+  --em-pc-ui-scale: var(--em-pc-candidate-scale);
+  left: calc(20px * var(--em-pc-ui-scale));
+  top: var(--em-action-candidates-top, 35%);
+  /* 牌 4 枚と損失、「打牌（ツモ切り）」を 1 行に収める幅。 */
+  width: calc(184px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-action-heading {
+  font-size: calc(18px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+  margin-bottom: calc(8px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-action-heading
+  small {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-action-list {
+  gap: calc(7px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-action-row {
+  min-height: calc(70px * var(--em-pc-ui-scale));
+  padding: calc(7px * var(--em-pc-ui-scale)) calc(10px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-choice-line {
+  min-height: calc(26px * var(--em-pc-ui-scale));
+  align-items: flex-start;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-choice-name {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+  line-height: 1.3;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-choice-rate {
+  font-size: calc(22px * var(--em-pc-ui-scale));
+  line-height: 1.3;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  :is(.em-choice-rate small, .em-choice-tail) {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+  line-height: 1.3;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  small.em-choice-preference {
+  font-size: calc(15px * var(--em-pc-ui-scale));
+  line-height: 1.2;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-choice-tiles {
+  min-height: calc(30.667px * var(--em-pc-ui-scale));
+  margin-top: calc(3px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-choice-tiles
+  .em-face {
+  width: calc(21px * var(--em-pc-ui-scale));
+  height: calc(28px * var(--em-pc-ui-scale));
+}

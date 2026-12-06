@@ -1,15 +1,22 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { PLAYER_ROW_WIDTH } from "../../src/features/replay/renderer/tileLayout.ts";
-import { createComposition } from "../../src/features/replay/renderer/composition.ts";
-import { createTileLayer } from "../../src/features/replay/renderer/tiles.ts";
-import { createResources } from "../../src/features/replay/renderer/resources.ts";
+import { PLAYER_ROW_WIDTH } from "../../src/features/replay/table/renderer/tileLayout.ts";
+import { createComposition } from "../../src/features/replay/table/renderer/composition.ts";
+import { createTileLayer } from "../../src/features/replay/table/renderer/tiles.ts";
+import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
 import { discard, meld } from "./fixtures.mjs";
 
 export const SEATS = ["south", "east", "north", "west"];
 
 export const EPSILON = 1e-9;
+
+/**
+ * 牌の並べ方（desktop・landscape・portrait）と PC の画面の見せ方から、画面の形を返す。sidebar は、PC の画面で
+ * AI の候補と操作バーを卓の右の欄に置く Sidebar の見せ方か。
+ */
+export const formOf = (mode, sidebar = false) =>
+  mode !== "desktop" ? mode : sidebar ? "sidebar" : "modern";
 
 // 4 つ目は PC の画面の見せ方が Sidebar か（AI の候補と操作バーが卓の右の欄にある）。
 export const SCREEN_SIZES = [
@@ -23,12 +30,17 @@ export const SCREEN_SIZES = [
   [360, 800, "portrait"],
 ];
 
-// 操作バーの大きさは table.css の値をそのまま読む（もしものボタンを含む）。
+// 操作バーの大きさは再生の CSS の値をそのまま読む（もしものボタンを含む）。index.css が読む順にファイルをつなぐ。
 
-const css = readFileSync(
-  new URL("../../src/features/replay/table.css", import.meta.url),
-  "utf8",
-).replace(/\/\*[\s\S]*?\*\//g, "");
+const styles = new URL("../../src/features/replay/styles/", import.meta.url);
+const css = [
+  ...readFileSync(new URL("index.css", styles), "utf8").matchAll(
+    /@import "\.\/([^"]+)";/g,
+  ),
+]
+  .map(([, file]) => readFileSync(new URL(file, styles), "utf8"))
+  .join("\n")
+  .replace(/\/\*[\s\S]*?\*\//g, "");
 /** セレクターが一致する CSS のルールの宣言を集める。セレクターの空白はまとめてから比べ、同じプロパティは後のルールの値で上書きする。 */
 
 function style(selector) {
@@ -162,13 +174,18 @@ function makeComposition(rowWidth = PLAYER_ROW_WIDTH) {
       if (mode === "desktop") {
         const w = Math.round((DESKTOP_BAR.units * width) / 1440),
           h = Math.round((DESKTOP_BAR.height * width) / 1440);
-        const anchors = composition.fit(width, height, mode, h, sidebar);
+        const anchors = composition.fit(
+          width,
+          height,
+          formOf(mode, sidebar),
+          h,
+        );
         return sidebar
           ? { x: width, y: 0, w: 0, h: 0 }
           : { x: (width - w) / 2, y: anchors.playbackTop, w, h };
       }
       const bar = PHONE_BARS[mode];
-      const anchors = composition.fit(width, height, mode, bar.height, false);
+      const anchors = composition.fit(width, height, mode, bar.height);
       return {
         x: width - bar.width - bar.right,
         y: bar.top ?? anchors.playbackTop,
@@ -236,7 +253,7 @@ export function buildFrame(
     event: { eventType: "tsumo", actor: drawnSeat },
     viewSeat,
     reveal,
-    layout: mode,
+    form: formOf(mode),
     labels: { draw: "Draw" },
     animateDraw,
   });

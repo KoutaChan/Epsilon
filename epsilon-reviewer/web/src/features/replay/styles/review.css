@@ -1,0 +1,261 @@
+/* AI の候補は、横の画面では左側、縦の画面では卓の下に置く。 */
+#epsilon-review-material .em-action-candidates {
+  position: absolute;
+  z-index: 3;
+  top: var(--em-action-candidates-top, 150px);
+  left: 12px;
+  width: 120px;
+  color: #ecf3f9;
+  pointer-events: none;
+}
+#epsilon-review-material .em-action-candidates[hidden] {
+  display: none;
+}
+#epsilon-review-material .em-action-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #b8cddd;
+}
+#epsilon-review-material .em-action-heading small {
+  flex: none;
+  font-size: 11px;
+  color: #92a9ba;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-action-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 5px;
+}
+#epsilon-review-material .em-action-row {
+  min-height: 40px;
+  padding: 4px 7px;
+  background: #10293bea;
+  border-left: 2px solid #7898aa;
+  border-radius: 2px;
+}
+#epsilon-review-material .em-action-row.is-top {
+  border-left-color: #b9ebce;
+  background: #17362fea;
+}
+#epsilon-review-material .em-choice-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 17px;
+}
+#epsilon-review-material .em-choice-name {
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 500;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+#epsilon-review-material .em-choice-rate {
+  font-size: 13px;
+  line-height: 17px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* 行動名の幅を取り、牌と選択率はその下の 1 行に並べる。 */
+#epsilon-review-material .em-action-row .em-review-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 4px;
+}
+#epsilon-review-material .em-action-row .em-choice-line {
+  display: contents;
+}
+#epsilon-review-material .em-action-row .em-choice-name {
+  grid-column: 1 / -1;
+}
+#epsilon-review-material .em-action-row .em-choice-rate {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: center;
+}
+#epsilon-review-material .em-action-row .em-choice-tiles {
+  grid-column: 1;
+  grid-row: 2;
+  flex-wrap: wrap;
+}
+#epsilon-review-material .em-action-row .em-choice-tail {
+  grid-column: 1 / -1;
+  margin-left: 0;
+  white-space: normal;
+}
+#epsilon-review-material .em-choice-rate small {
+  margin-left: 1px;
+  font-size: 11px;
+  color: #a9bfd0;
+}
+#epsilon-review-material .em-choice-tiles {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-height: 20px;
+  margin-top: 2px;
+}
+#epsilon-review-material .em-choice-tiles .em-face {
+  width: 12px;
+  height: 16px;
+  flex: none;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 0 #c9cec9,
+    0 2px 0 var(--em-backing),
+    0 3px 2px #0005;
+}
+#epsilon-review-material .em-choice-tiles .em-face img {
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+}
+#epsilon-review-material .em-choice-tail {
+  font-size: 11px;
+  line-height: 16px;
+  margin-left: 4px;
+  color: #b2c7d5;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-review-detail {
+  display: none;
+}
+#epsilon-review-material .em-review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#epsilon-review-material .em-review-heading h2 {
+  flex: none;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
+  margin: 0;
+}
+#epsilon-review-material .em-review-heading > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #9dafbf;
+  line-height: 16px;
+}
+#epsilon-review-material .em-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+#epsilon-review-material .em-review-row {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  min-height: 56px;
+}
+#epsilon-review-material .em-review-rank {
+  font-size: 11px;
+  line-height: 16px;
+  color: #7891a7;
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-review-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+#epsilon-review-material .em-review-value {
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 500;
+  color: #eff8fc;
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-review-value small {
+  font-size: 11px;
+  font-weight: 400;
+  color: #9dafbf;
+  margin-left: 3px;
+}
+/* 価値の損失は等級ごとに色を変え、推奨度をその下に小さく添える。 */
+#epsilon-review-material
+  :is(.em-grade-best, .em-grade-near, .em-grade-inaccuracy, .em-grade-mistake) {
+  text-align: right;
+}
+#epsilon-review-material .em-grade-best {
+  color: #b9ebce;
+}
+#epsilon-review-material .em-grade-near {
+  color: var(--em-primary);
+}
+#epsilon-review-material .em-grade-inaccuracy {
+  color: #ecd59c;
+}
+#epsilon-review-material .em-grade-mistake {
+  color: #f1b2b2;
+}
+#epsilon-review-material small.em-choice-preference {
+  display: block;
+  margin-left: 0;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 14px;
+  color: #a9bfd0;
+}
+/* 上位に入らなかった実際の選択は、点線で区切る。 */
+#epsilon-review-material .is-outside {
+  margin-top: 4px;
+  border-top: 1px dashed var(--em-outline);
+}
+#epsilon-review-material .em-review-action .em-choice-name {
+  font-size: 13px;
+  line-height: 18px;
+}
+#epsilon-review-material .em-review-action .em-choice-tiles {
+  margin-top: 3px;
+  min-height: 25px;
+}
+#epsilon-review-material .em-review-action .em-choice-tiles .em-face {
+  width: 17px;
+  height: 22.667px;
+}
+#epsilon-review-material .em-review-action .em-choice-tail {
+  font-size: 11px;
+  line-height: 18px;
+}
+#epsilon-review-material .em-review-action .em-review-copy {
+  gap: 0;
+}
+#epsilon-review-material .em-recent-events {
+  padding-top: 8px;
+}
+#epsilon-review-material .em-event-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px 0;
+  border-bottom: 1px solid #45607833;
+}
+#epsilon-review-material .em-event-player {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9dafbf;
+  font-size: 11px;
+  line-height: 18px;
+}
+#epsilon-review-material .em-event-row .em-choice-tiles {
+  margin-top: 0;
+}

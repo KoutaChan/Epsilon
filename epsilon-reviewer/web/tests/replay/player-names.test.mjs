@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { useNameSetting } from "../../src/features/replay/useNameSetting.ts";
+import { useNameSetting } from "../../src/features/replay/names/useNameSetting.ts";
 import { mountHook } from "./hooks.mjs";
 
 const KEY = "epsilon-reviewer.playerNames";

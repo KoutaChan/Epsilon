@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { usePlaybackInput } from "../../src/features/replay/usePlaybackInput.ts";
+import { usePlaybackInput } from "../../src/features/replay/playback/usePlaybackInput.ts";
 import { mountHook } from "./hooks.mjs";
 
 // usePlaybackInput は、イベントの対象が操作できる要素の中かを Element で見分ける。

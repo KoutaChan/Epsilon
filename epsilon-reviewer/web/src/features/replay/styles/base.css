@@ -1,0 +1,122 @@
+/* 卓の上の座標は描画（renderer）が決める。CSS は、絵と操作の UI を端末ごとの寸法で並べる。 */
+#epsilon-review-material {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #0b203e;
+  color-scheme: dark;
+  font-family: "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  color: #edf4f9;
+  --em-primary: #a3dff1;
+  --em-secondary: #c6d9e6;
+  --em-container: #172d41;
+  --em-outline: #466076;
+  --em-backing: #72c4df;
+  /* もしもで変えた所の色。最善〜悪手の色（緑・水色・黄・桃）と見分けやすい色にする。 */
+  --em-scenario: #b8a3ff;
+}
+#epsilon-review-material * {
+  box-sizing: border-box;
+}
+#epsilon-review-material :is(button, input) {
+  font: inherit;
+}
+#epsilon-review-material button {
+  color: inherit;
+  cursor: pointer;
+}
+#epsilon-review-material button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+#epsilon-review-material :is(button, summary, input):focus-visible {
+  outline: 3px solid var(--em-primary);
+  outline-offset: 2px;
+}
+#epsilon-review-material
+  :is(.em-device, .em-app, .em-table-surface, .em-board) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+#epsilon-review-material :is(.em-app, .em-board) {
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
+}
+#epsilon-review-material .em-app {
+  overflow: clip;
+}
+#epsilon-review-material .em-board {
+  overflow: hidden;
+}
+#epsilon-review-material :is(.em-physical-canvas, .em-scene-labels) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#epsilon-review-material .em-physical-canvas {
+  display: block;
+  z-index: 0;
+}
+#epsilon-review-material .em-scene-labels {
+  z-index: 2;
+}
+/* 卓の読み上げ用の文（今のイベント・手牌・河・副露）。画面には出さない。 */
+#epsilon-review-material .em-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-world-draw {
+  position: absolute;
+  transform: translate(-50%, 0);
+  padding: 1px 5px;
+  background: #b8e9f6;
+  color: #0c344b;
+  box-shadow: 0 1px 4px #0007;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+/* SVG の牌の絵には、照明や色のフィルターをかけない。 */
+#epsilon-review-material .em-face {
+  display: block;
+  position: relative;
+  aspect-ratio: 3/4;
+  min-width: 0;
+  flex-shrink: 0;
+  border-radius: 12% / 9%;
+  background: linear-gradient(110deg, #fffef3 2%, #ede9da 64%, #ddd6c1);
+  box-shadow:
+    inset 1px 1px 1px #fffef9,
+    inset -1px -1px 2px #b7aa8e88,
+    1px 2px 0 #d4c8a8,
+    1px 4px 0 var(--em-backing),
+    2px 6px 3px #03150da0;
+}
+#epsilon-review-material .em-face img {
+  position: absolute;
+  inset: 8%;
+  display: block;
+  object-fit: contain;
+  width: 84%;
+  height: 84%;
+  pointer-events: none;
+  user-select: none;
+}
+#epsilon-review-material .em-face.is-back {
+  background: var(--em-backing);
+}

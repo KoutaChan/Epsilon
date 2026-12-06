@@ -1,0 +1,76 @@
+/* ダイアログ。 */
+.dialog {
+  color: var(--text);
+  background: var(--panel);
+  border: 0;
+  border-radius: 28px;
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  box-shadow: 0 12px 60px #0004;
+}
+.dialog::backdrop {
+  background: #070f245c;
+}
+.dialog-body {
+  padding: 28px;
+}
+.dialog-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.dialog-heading h2 {
+  font-size: 21px;
+  padding-top: 6px;
+}
+.dialog-heading .icon-button {
+  margin-top: -4px;
+  margin-right: -10px;
+}
+.dialog-body p {
+  font-size: 13px;
+  line-height: 1.9;
+  margin: 12px 0;
+  color: var(--muted);
+}
+.dialog-body h3 {
+  margin: 24px 0 8px;
+  font-size: 14px;
+}
+.stored-fields {
+  margin: 0;
+}
+.stored-fields > div {
+  margin: 20px 0;
+}
+.stored-fields dt {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 5px;
+}
+.stored-fields dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.9;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 25px;
+}
+.danger {
+  color: var(--panel);
+  background: var(--danger);
+}
+.path-copy {
+  overflow-wrap: anywhere;
+  background: var(--field);
+  padding: 12px;
+  border-radius: 8px;
+}

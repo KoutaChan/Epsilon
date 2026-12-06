@@ -1,8 +1,8 @@
-import { nukiTilePosition } from "../../src/features/replay/renderer/tileLayout.ts";
+import { nukiTilePosition } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   local,
   tableDimensions,
-} from "../../src/features/replay/renderer/projection.ts";
+} from "../../src/features/replay/table/renderer/projection.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 

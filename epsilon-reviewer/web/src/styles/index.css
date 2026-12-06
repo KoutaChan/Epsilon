@@ -1,0 +1,11 @@
+/*
+ * 画面の殻の CSS。同じ強さの規則は後に読んだものが効くので、基本、画面ごとの部品、画面の大きさでの上書きの順に読む。
+ */
+@import "./base.css";
+@import "./shell.css";
+@import "./home.css";
+@import "./history.css";
+@import "./analysis.css";
+@import "./notices.css";
+@import "./dialog.css";
+@import "./responsive.css";

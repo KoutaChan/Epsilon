@@ -1,18 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { measurePlayerRowWidth } from "../../src/features/replay/renderer/tileLayout.ts";
+import { measurePlayerRowWidth } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   projectPoint,
   screenBounds,
-} from "../../src/features/replay/renderer/projection.ts";
+} from "../../src/features/replay/table/renderer/projection.ts";
 import {
   DESKTOP_CANDIDATE_REFERENCE_HEIGHT,
-  DESKTOP_CANDIDATES_RIGHT,
   DESKTOP_REFERENCE_WIDTH,
-  FELT_WIDTH,
-} from "../../src/features/replay/renderer/tableMetrics.ts";
-import { positionDrawArrival } from "../../src/features/replay/renderer/tiles.ts";
+} from "../../src/features/replay/screen/screenForm.ts";
+import { DESKTOP_CANDIDATES_RIGHT } from "../../src/features/replay/table/renderer/framing.ts";
+import { FELT_WIDTH } from "../../src/features/replay/table/renderer/tableMetrics.ts";
+import { positionDrawArrival } from "../../src/features/replay/table/renderer/tiles.ts";
 import { meld } from "./fixtures.mjs";
 import {
   EPSILON,
@@ -221,23 +221,20 @@ test("changing meld counts, viewpoint and reveal settings keeps both camera proj
 test("a repeated fit with the same viewport, layout, controls and table style reuses the cameras", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    const first = fixture.composition.fit(1366, 768, "desktop", 59, false);
+    const first = fixture.composition.fit(1366, 768, "modern", 59);
     const projection = fixture.table.camera.projectionMatrix.elements.slice();
     fixture.table.camera.projectionMatrix.elements[8] = 99;
-    assert.equal(
-      fixture.composition.fit(1366, 768, "desktop", 59, false),
-      first,
-    );
+    assert.equal(fixture.composition.fit(1366, 768, "modern", 59), first);
     assert.equal(fixture.table.camera.projectionMatrix.elements[8], 99);
-    const refitted = fixture.composition.fit(1366, 768, "desktop", 60, false);
+    const refitted = fixture.composition.fit(1366, 768, "modern", 60);
     assert.notEqual(refitted, first);
     assert.notEqual(fixture.table.camera.projectionMatrix.elements[8], 99);
     assert.notEqual(
-      fixture.composition.fit(1366, 768, "desktop", 60, true),
+      fixture.composition.fit(1366, 768, "sidebar", 60),
       refitted,
       "switching the table style refits the cameras",
     );
-    fixture.composition.fit(1366, 768, "desktop", 59, false);
+    fixture.composition.fit(1366, 768, "modern", 59);
     assert.deepEqual(
       fixture.table.camera.projectionMatrix.elements,
       projection,

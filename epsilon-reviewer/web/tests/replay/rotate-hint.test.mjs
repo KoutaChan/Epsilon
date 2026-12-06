@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { useRotateHint } from "../../src/features/replay/useRotateHint.ts";
+import { useRotateHint } from "../../src/features/replay/screen/useRotateHint.ts";
 import { mountHook } from "./hooks.mjs";
 
 const KEY = "epsilon-reviewer.rotateHint";

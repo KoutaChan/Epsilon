@@ -1,0 +1,306 @@
+/* PC の Sidebar: 卓の右の欄。上に AI の候補、下に解析の指標、再生の操作と悪手・不一致への移動を並べ、卓は欄の左の残りに収める。
+   指標と操作は欄の下に留め、候補の数が変わっても動かさない。候補が多ければ候補の枠の中で送る。 */
+#epsilon-review-material .em-device[data-sidebar] {
+  --em-sidebar: max(280px, calc(340px * var(--em-pc-ui-scale)));
+}
+#epsilon-review-material .em-device[data-sidebar] .em-table-surface {
+  width: calc(100% - var(--em-sidebar));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-review-detail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: var(--em-sidebar);
+  background: #0c192a;
+  border-left: 1px solid #5f819c3d;
+  color: #edf3f8;
+  font-size: calc(14px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-review-candidates {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(20px * var(--em-pc-ui-scale)) calc(22px * var(--em-pc-ui-scale))
+    calc(14px * var(--em-pc-ui-scale));
+}
+/* Sidebar の候補の枠は全部の候補を並べて送る。見出しは枠の上に留め、送った行を隠す。 */
+#epsilon-review-material .em-device[data-sidebar] .em-review-candidates {
+  padding-top: 0;
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-review-candidates
+  .em-action-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 0;
+  padding: calc(20px * var(--em-pc-ui-scale)) 0
+    calc(8px * var(--em-pc-ui-scale));
+  background: #0c192a;
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-review-candidates
+  .em-review-empty {
+  padding-top: calc(20px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-sidebar] .em-review-controls {
+  flex: none;
+  padding: calc(16px * var(--em-pc-ui-scale)) calc(22px * var(--em-pc-ui-scale))
+    calc(20px * var(--em-pc-ui-scale));
+  border-top: 1px solid #5f819c5c;
+}
+/* 操作は 12 列の格子に、移動のボタン、局・視点・もしも・設定、戻る・再生・進むの順に並べる。 */
+#epsilon-review-material .em-device[data-sidebar] .em-playback {
+  position: static;
+  transform: none;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: calc(8px * var(--em-pc-ui-scale));
+  height: auto;
+  background: none;
+  box-shadow: none;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-transport {
+  display: contents;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-review-jumps {
+  order: 1;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(8px * var(--em-pc-ui-scale));
+  margin-bottom: calc(4px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-sidebar] .em-round-picker {
+  order: 2;
+  grid-column: span 3;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-seat-picker {
+  order: 3;
+  grid-column: span 3;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-scenario-toggle {
+  order: 4;
+  grid-column: span 4;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-playback-meta {
+  order: 5;
+  grid-column: span 2;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-icon[data-step="-1"] {
+  order: 6;
+  grid-column: span 5;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-play {
+  order: 7;
+  grid-column: span 2;
+}
+#epsilon-review-material .em-device[data-sidebar] .em-icon[data-step="1"] {
+  order: 8;
+  grid-column: span 5;
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(
+    .em-round-trigger,
+    .em-seat-trigger,
+    .em-icon,
+    .em-info,
+    .em-info > summary,
+    .em-playback-meta
+  ) {
+  width: 100%;
+  min-width: 0;
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(.em-round-trigger, .em-seat-trigger, .em-icon, .em-info > summary) {
+  height: calc(54px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-sidebar] .em-info-content {
+  max-height: calc(100dvh - 340px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-jump {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6px * var(--em-pc-ui-scale));
+  min-width: 0;
+  min-height: calc(50px * var(--em-pc-ui-scale));
+  padding: 0 calc(10px * var(--em-pc-ui-scale));
+  border: 0;
+  border-radius: 6px;
+  background: #153149;
+  color: #d9ebf5;
+  font-size: calc(16px * var(--em-pc-ui-scale));
+  line-height: 1.2;
+  text-align: center;
+}
+#epsilon-review-material .em-jump svg {
+  width: calc(20px * var(--em-pc-ui-scale));
+  height: calc(20px * var(--em-pc-ui-scale));
+  flex: none;
+}
+#epsilon-review-material .em-jump:hover:not(:disabled) {
+  background: #294960;
+}
+/* 右の欄は狭いので、操作の文字と印を卓の下の操作バーより小さくし、ボタンの幅に収める。 */
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(.em-round-trigger, .em-seat-trigger) {
+  gap: calc(4px * var(--em-pc-ui-scale));
+  font-size: calc(18px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(.em-round-trigger, .em-seat-trigger)
+  svg {
+  width: calc(14px * var(--em-pc-ui-scale));
+  height: calc(14px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  .em-action-label {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(.em-icon, .em-info > summary)
+  svg {
+  width: calc(22px * var(--em-pc-ui-scale));
+  height: calc(22px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(.em-round-trigger, .em-seat-trigger, .em-icon) {
+  gap: calc(4px * var(--em-pc-ui-scale));
+  overflow: hidden;
+  padding: 0 calc(6px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-sidebar]
+  .em-playback
+  :is(.em-round-label, .em-seat-label, .em-action-label) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* この局と対局全体の、AI 一致率・悪手率・平均損失の表。 */
+#epsilon-review-material .em-device[data-sidebar] .em-review-stats {
+  flex: none;
+  margin-top: auto;
+  padding: calc(12px * var(--em-pc-ui-scale)) calc(22px * var(--em-pc-ui-scale));
+  border-top: 1px solid #5f819c5c;
+}
+/* 列の幅は言語によらず決め、見出しと行の名前は折り返す。数字の列は同じ幅にそろえる。 */
+#epsilon-review-material .em-decision-summary {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-decision-summary :is(th, td):first-child {
+  width: 31%;
+}
+#epsilon-review-material .em-decision-summary :is(th, td) {
+  padding: calc(5px * var(--em-pc-ui-scale)) 0 calc(5px * var(--em-pc-ui-scale))
+    calc(6px * var(--em-pc-ui-scale));
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
+}
+/* 見出しは言語によって長いので折り返し、列の幅を数字の幅に合わせる。 */
+#epsilon-review-material .em-decision-summary thead th {
+  color: #9dafbf;
+  font-size: calc(12px * var(--em-pc-ui-scale));
+  line-height: 1.25;
+  white-space: normal;
+  vertical-align: bottom;
+}
+#epsilon-review-material .em-decision-summary tbody th {
+  padding-left: 0;
+  line-height: 1.25;
+  white-space: normal;
+  text-align: left;
+  color: #c6d9e6;
+  font-size: calc(15px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-decision-summary tbody th small {
+  display: block;
+  white-space: nowrap;
+  color: #7891a7;
+  font-size: calc(12px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-decision-summary td {
+  color: #eff8fc;
+  font-size: calc(19px * var(--em-pc-ui-scale));
+  font-weight: 500;
+}
+#epsilon-review-material .em-review-empty {
+  margin: 0;
+  color: #9dafbf;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-review-heading
+  h2 {
+  font-size: calc(18px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-review-heading
+  > span {
+  font-size: calc(13px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-review-action {
+  grid-template-columns: calc(16px * var(--em-pc-ui-scale)) minmax(0, 1fr) auto;
+  gap: calc(14px * var(--em-pc-ui-scale));
+  min-height: calc(76px * var(--em-pc-ui-scale));
+  border-bottom: 1px solid #45607833;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-review-rank {
+  font-size: calc(14px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-review-value {
+  font-size: calc(24px * var(--em-pc-ui-scale));
+  line-height: 1.3;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-review-value
+  small {
+  font-size: calc(14px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-review-action
+  .em-choice-name {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-review-action
+  .em-choice-tail {
+  font-size: calc(13px * var(--em-pc-ui-scale));
+  line-height: 1.4;
+}

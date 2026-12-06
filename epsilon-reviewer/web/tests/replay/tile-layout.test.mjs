@@ -8,11 +8,11 @@ import {
   measurePlayerRowWidth,
   PLAYER_ROW_CENTER,
   PLAYER_ROW_WIDTH,
-} from "../../src/features/replay/renderer/tileLayout.ts";
+} from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   local,
   tableDimensions,
-} from "../../src/features/replay/renderer/projection.ts";
+} from "../../src/features/replay/table/renderer/projection.ts";
 import { meld } from "./fixtures.mjs";
 import { EPSILON, MELD_ROWS, SEATS, makeMeld } from "./table-fixtures.mjs";
 

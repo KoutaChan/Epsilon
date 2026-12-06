@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { measurePlayerRowWidth } from "../../src/features/replay/renderer/tileLayout.ts";
-import { local } from "../../src/features/replay/renderer/projection.ts";
+import { measurePlayerRowWidth } from "../../src/features/replay/table/renderer/tileLayout.ts";
+import { local } from "../../src/features/replay/table/renderer/projection.ts";
 import {
   handTargets,
   riverTargets,
   sameTargets,
-} from "../../src/features/replay/renderer/targets.ts";
+} from "../../src/features/replay/table/renderer/targets.ts";
 import { meld } from "./fixtures.mjs";
 import {
   EPSILON,

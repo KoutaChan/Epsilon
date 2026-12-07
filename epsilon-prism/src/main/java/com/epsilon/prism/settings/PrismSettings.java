@@ -14,6 +14,7 @@ import com.epsilon.agent.settings.Change;
 import com.epsilon.agent.settings.InvalidSetting;
 import com.epsilon.agent.settings.Key;
 import com.epsilon.grp.FinalRound;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.core.ClassTables;
@@ -137,6 +138,11 @@ public record PrismSettings(
   /** run の順位の効用（{@code run.utility}）を返す。 */
   public RankUtility utility() {
     return run.utility();
+  }
+
+  /** run の効用で学ぶネットワークの報酬を、表示する単位で返す。ネットワークを保存するときに model.json に書く。 */
+  public RankReward reward() {
+    return run.utility().reward(run.variant());
   }
 
   /** GRP の裏の処理と、Φ を決める処理に渡す設定を返す。 */

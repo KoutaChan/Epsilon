@@ -1,13 +1,15 @@
 import { useMemo } from "react";
 import { useLanguage } from "../../../language/LanguageProvider";
+import { MISTAKE_LOSS } from "../model/decisionGrade.ts";
 import { summarizePlayerDecisions } from "../model/decisionStats.ts";
 import { usePlayerNames } from "../names/playerNames.tsx";
 import type { Playback } from "../playback/usePlayback.ts";
 import { useDecisionRate } from "./useDecisionRate.ts";
+import { useLossFormat } from "./useLossFormat.ts";
 
 /**
  * 見ている席の、対局全体の解析の指標。名前、判断の数、AI 一致率、悪手率を出す。価値を推定したモデルでは平均損失も
- * 出し、一致と悪手の説明を損失で数える文にする。
+ * 出し、一致と悪手の説明を損失で数える文にする。損失と悪手のしきい値は、モデルが学んだ報酬の単位で出す。
  */
 export function DecisionStats({
   playback,
@@ -19,14 +21,7 @@ export function DecisionStats({
   const { model, snapshot, seat } = playback;
   const statistics = useMemo(() => summarizePlayerDecisions(model), [model]);
   const rate = useDecisionRate();
-  const loss = useMemo(
-    () =>
-      new Intl.NumberFormat(locale, {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      }),
-    [locale],
-  );
+  const formatLoss = useLossFormat(model.model.reward);
   const stats = statistics[seat]!;
   const name = names.name(snapshot.players[seat]!.name, seat);
   const noDecisions =
@@ -54,11 +49,13 @@ export function DecisionStats({
           <dd aria-label={noDecisions}>{rate(stats, stats.matched)}</dd>
         </div>
         <div
-          title={t(
+          title={
             valued
-              ? "replay.valueBadMoveDescription"
-              : "replay.badMoveDescription",
-          )}
+              ? t("replay.valueBadMoveDescription", {
+                  threshold: formatLoss(MISTAKE_LOSS),
+                })
+              : t("replay.badMoveDescription")
+          }
         >
           <dt>{t("replay.badMoveRate")}</dt>
           <dd aria-label={noDecisions}>{rate(stats, stats.badMoves)}</dd>
@@ -66,7 +63,7 @@ export function DecisionStats({
         {stats.meanLoss !== null && (
           <div title={t("replay.meanLossDescription")}>
             <dt>{t("replay.meanLoss")}</dt>
-            <dd>{loss.format(stats.meanLoss)}</dd>
+            <dd>{formatLoss(stats.meanLoss)}</dd>
           </div>
         )}
       </dl>

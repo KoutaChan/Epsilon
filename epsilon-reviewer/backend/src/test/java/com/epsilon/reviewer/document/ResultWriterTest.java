@@ -9,6 +9,8 @@ import com.epsilon.mahjong.record.RecordEvent;
 import com.epsilon.mahjong.record.RecordedRound;
 import com.epsilon.mahjong.record.ReplayDriver;
 import com.epsilon.mahjong.record.RoundResult;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.FixtureFamily;
 import com.epsilon.reviewer.record.LoadedRecord;
@@ -125,16 +127,7 @@ public class ResultWriterTest {
   @Test
   public void policyOnlyDocumentsHaveNoTemperature() throws IOException {
     LoadedRecord record = PlayedRecords.read(Variant.TENHOU_4P, 0);
-    var out = new ByteArrayOutputStream();
-    try (var writer =
-        new ResultWriter(out, "id", "2026-11-04T00:00:00Z", ResultReader.MODEL, record.summary())) {
-      writer.startRound(0, 0, 0, 0, expected(record).getFirst().table());
-      writer.event(0, EventKindView.START_KYOKU, -1, null, null);
-      writer.decision(0, 0, 1, decision(false));
-      writer.finish(null);
-    }
-    JsonObject json =
-        JsonParser.parseString(out.toString(StandardCharsets.UTF_8)).getAsJsonObject();
+    JsonObject json = JsonParser.parseString(minimal(record, null, false)).getAsJsonObject();
     Assert.assertFalse(json.has("temperature"));
     JsonObject step =
         json.getAsJsonArray("rounds")
@@ -145,6 +138,37 @@ public class ResultWriterTest {
             .getAsJsonObject();
     Assert.assertEquals(
         step.toString(), "{\"seat\":0,\"candidates\":[[5,0.75],[371,0.25]],\"chosen\":1}");
+  }
+
+  /** モデルが学んだ報酬は、モデルの情報の最後に書く。報酬の無いモデルの文書は、報酬のフィールドが無いほかは同じバイトになる。 */
+  @Test
+  public void theModelCarriesItsRewardOnlyWhenItHasOne() throws IOException {
+    LoadedRecord record = PlayedRecords.read(Variant.TENHOU_4P, 0);
+    String reward =
+        ",\"reward\":{\"unit\":\"TENHOU_PT\",\"scale\":135.0,\"ranks\":[90.0,45.0,0.0,-135.0]}";
+    String model =
+        "\"model\":{\"modelId\":\"fake\",\"revision\":\"fixed-revision\","
+            + "\"displayName\":\"Fake\",\"version\":\"1\"";
+    String plain = minimal(record, null, true);
+    String rewarded = minimal(record, RankUtility.TENHOU.reward(Variant.TENHOU_4P), true);
+    Assert.assertTrue(plain.contains(model + "},\"record\":"), plain);
+    Assert.assertTrue(rewarded.contains(model + reward + "},\"record\":"), rewarded);
+    Assert.assertEquals(rewarded.replace(reward, ""), plain);
+  }
+
+  /** 局の始まりと判断 1 つだけの文書を書き、JSON の文字列で返す。 */
+  private static String minimal(LoadedRecord record, RankReward reward, boolean valued)
+      throws IOException {
+    var out = new ByteArrayOutputStream();
+    try (var writer =
+        new ResultWriter(
+            out, "id", "2026-11-04T00:00:00Z", ResultReader.MODEL, reward, record.summary())) {
+      writer.startRound(0, 0, 0, 0, expected(record).getFirst().table());
+      writer.event(0, EventKindView.START_KYOKU, -1, null, null);
+      writer.decision(0, 0, 1, decision(valued));
+      writer.finish(valued ? 0.002 : null);
+    }
+    return out.toString(StandardCharsets.UTF_8);
   }
 
   /** 候補の行・chosen・actor・null を、どの手順で書き、どの手順で省くかを確かめる。 */
@@ -270,6 +294,7 @@ public class ResultWriterTest {
         "id",
         "2026-11-04T00:00:00Z",
         ResultReader.MODEL,
+        null,
         new RecordSummary(
             "mjai", List.of("A", "B", "C", "D"), List.of(25000, 25000, 25000, 25000), 1));
   }

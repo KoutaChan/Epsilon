@@ -28,6 +28,8 @@ import com.epsilon.agent.runtime.Precision;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.RuleWorkspace;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.prism.Limits;
 import com.epsilon.prism.Main;
 import com.epsilon.prism.TableWalk;
@@ -346,7 +348,9 @@ public class FitTest {
         PrismNetwork network = (PrismNetwork) model.getBlock();
         Path snapshot = Files.createTempDirectory(root, "fit-").resolve("snapshot");
         Snapshot.FitRecord record = new Snapshot.FitRecord(root.toString(), 1, 2, 0, plan, result);
-        Snapshot.write(snapshot, network, PolicyParams.of(3), record);
+        RankReward reward = RankUtility.TENHOU.reward(TENHOU_4P);
+        Snapshot.write(snapshot, network, reward, PolicyParams.of(3), record);
+        assertEquals(PrismNetwork.readHeader(Snapshot.model(snapshot)).reward(), reward);
         try (StepFeed feed = new StepFeed(store, plan, new boolean[1], 2);
             NDManager manager = NDManager.newBaseManager(Device.cpu())) {
           Snapshot.Loaded loaded = Snapshot.load(snapshot, manager);

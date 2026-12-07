@@ -30,6 +30,7 @@ export function CandidateRow({
   rank,
   detail,
   valued,
+  formatLoss,
   outside,
   yielding,
   original,
@@ -42,6 +43,8 @@ export function CandidateRow({
   detail: boolean;
   /** 価値を推定したモデルの候補か。そのときは損失を主に見せ、確率は推奨度として添える。 */
   valued: boolean;
+  /** 損失を、モデルが学んだ報酬の単位の文字にする（符号なし）。 */
+  formatLoss: (loss: number) => string;
   /** 上位に入らなかった実際の選択として、区切って出す行か。 */
   outside: boolean;
   /** 欄が収まらないときに、上位に入らなかった実際の選択へ場所を譲る行か。 */
@@ -59,12 +62,12 @@ export function CandidateRow({
   const lossText = (value: number) =>
     gradeLoss(value) === "best"
       ? t("grade.best")
-      : t("candidate.loss", { loss: value.toFixed(3) });
+      : t("candidate.loss", { loss: formatLoss(value) });
   const description = grade
     ? t("candidate.valueDescription", {
         action,
         grade: t(`grade.${grade}`),
-        loss: loss.toFixed(3),
+        loss: formatLoss(loss),
         rate,
       })
     : t("candidate.description", { action, rate });

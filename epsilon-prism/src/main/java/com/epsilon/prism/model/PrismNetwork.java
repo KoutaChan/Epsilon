@@ -15,6 +15,7 @@ import ai.djl.util.Pair;
 import ai.djl.util.PairList;
 import com.epsilon.agent.checkpoint.CheckpointFiles;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.prism.auxiliary.TargetSchema;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
@@ -54,9 +55,17 @@ import java.util.Set;
 public final class PrismNetwork extends AbstractBlock {
   private static final Gson JSON = new Gson();
 
-  /** model.json の中身。 */
+  /**
+   * model.json の中身。
+   *
+   * @param reward 学んだ順位の報酬。書いていなければ null
+   */
   private record Metadata(
-      String architecture, String inputSchema, String headSchema, JsonObject shape) {}
+      String architecture,
+      String inputSchema,
+      String headSchema,
+      JsonObject shape,
+      RankReward reward) {}
 
   /**
    * model.json の形。型ごとの FFN を持たない形では typed を書かない。
@@ -123,8 +132,12 @@ public final class PrismNetwork extends AbstractBlock {
    */
   private record SavedTyped(int tile, int context, int candidate, boolean reread) {}
 
-  /** 保存したネットワークの入力の形式と形。 */
-  public record Header(InputFormat format, PrismShape shape) {}
+  /**
+   * 保存したネットワークの入力の形式と形。
+   *
+   * @param reward 学んだ順位の報酬。model.json に書いていなければ null
+   */
+  public record Header(InputFormat format, PrismShape shape, RankReward reward) {}
 
   private final ModelSchema.Model declaration;
   private final InputFormat format;
@@ -497,12 +510,28 @@ public final class PrismNetwork extends AbstractBlock {
 
   /**
    * 重み（weights.bin）と model.json を、新しいディレクトリに書く。model.json には、ネットワークの形式（{@link PrismArchitecture}）、
-   * 入力のフィンガープリント、ヘッドのフィンガープリント、形を書く。
+   * 入力のフィンガープリント、ヘッドのフィンガープリント、形を書く。学んだ報酬は書かない。
    *
    * @param directory 書く先（まだ無いこと）
    * @throws IOException 書けないとき、または書く先が既にあるとき
    */
   public void save(Path directory) throws IOException {
+    save(directory, null);
+  }
+
+  /**
+   * 重みと model.json を、学んだ順位の報酬と一緒に新しいディレクトリに書く（{@link #save(Path)}）。ネットワークの出す値に報酬の
+   * scale を掛けると、報酬の単位の値になる。
+   *
+   * @param directory 書く先（まだ無いこと）
+   * @param reward 学んだ順位の報酬。null なら書かない
+   * @throws IOException 書けないとき、または書く先が既にあるとき
+   * @throws IllegalArgumentException 報酬の数が、入力の形式のルールの席の数と違うとき
+   */
+  public void save(Path directory, RankReward reward) throws IOException {
+    if (reward != null) {
+      reward.requireSeats(format.variant());
+    }
     CheckpointFiles.write(
         directory,
         this,
@@ -510,7 +539,8 @@ public final class PrismNetwork extends AbstractBlock {
             shape.architecture().id(),
             format.fingerprint(),
             headSchema(shape, format),
-            SavedShape.json(shape)));
+            SavedShape.json(shape),
+            reward));
   }
 
   /**
@@ -536,7 +566,11 @@ public final class PrismNetwork extends AbstractBlock {
     return readHeader(directory).format();
   }
 
-  /** 入力形式と形を同じモデルの記述から読む。 */
+  /**
+   * 入力形式・形・学んだ報酬を、同じモデルの記述から読む。
+   *
+   * @throws IOException 読めないとき、形式かフィンガープリントが合わないとき、または報酬の数が入力の形式のルールの席の数と違うとき
+   */
   public static Header readHeader(Path directory) throws IOException {
     Metadata metadata = CheckpointFiles.readHeader(directory, Metadata.class);
     if (metadata.shape() == null || metadata.architecture() == null) {
@@ -567,7 +601,15 @@ public final class PrismNetwork extends AbstractBlock {
     if (!headSchema(shape, format).equals(metadata.headSchema())) {
       throw new IOException("PRISM head schema mismatch " + directory);
     }
-    return new Header(format, shape);
+    RankReward reward = metadata.reward();
+    if (reward != null) {
+      try {
+        reward.requireSeats(format.variant());
+      } catch (IllegalArgumentException mismatch) {
+        throw new IOException("PRISM reward mismatch " + directory + ": " + mismatch.getMessage());
+      }
+    }
+    return new Header(format, shape, reward);
   }
 
   /**

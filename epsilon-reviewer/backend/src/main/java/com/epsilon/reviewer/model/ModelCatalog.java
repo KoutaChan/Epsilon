@@ -1,16 +1,17 @@
 package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.policy.ModelFamilies;
+import com.epsilon.agent.policy.ModelFamily;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.settings.Json;
 import com.epsilon.agent.settings.Layer;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,9 @@ import org.slf4j.LoggerFactory;
  * 型や範囲の誤り、知らない系列やルール、重複、一覧に無い既定のモデル、1 つのルールに 2 つの既定のモデルがあれば、誤りを全て集めてから
  * 起動を失敗させる。使えるかどうかは、中身のハッシュを作らずに決める。画面に出すカタログは作っておき、使えるかどうかが変わったときだけ
  * 作り直す。チェックポイントの相対パスは、models.json のあるフォルダーを起点にする。
+ *
+ * <p>モデルが学んだ報酬は、チェックポイントが持っていればそれを、無ければ models.json に書いた報酬を使う。両方にあって違えば、
+ * models.json の誤りとして起動を失敗させる。
  */
 public final class ModelCatalog {
   private static final Logger LOG = LoggerFactory.getLogger(ModelCatalog.class);
@@ -58,7 +62,8 @@ public final class ModelCatalog {
   /**
    * models.json を読む。チェックポイントを読めないモデルと、その系列を扱うクラスがクラスパスに無いモデルは、起動を止めずに使えないモデルとして載せる。
    *
-   * @throws SettingsException models.json の形が正しくないとき（誤り 1 つを 1 行に書き、キーのパスと書いた場所を添える）
+   * @throws SettingsException models.json の形が正しくないとき、または models.json に書いた報酬がチェックポイントの報酬と違うとき
+   *     （誤り 1 つを 1 行に書き、キーのパスと書いた場所を添える）
    * @throws IOException models.json が読めないとき
    */
   public static ModelCatalog load(Path modelsJson, ModelFamilies families) throws IOException {
@@ -66,16 +71,33 @@ public final class ModelCatalog {
     Path base = modelsJson.toAbsolutePath().getParent();
     Map<ModelKey, ModelEntry> entries = new LinkedHashMap<>();
     Map<ModelKey, CheckpointFingerprint> fingerprints = new HashMap<>();
-    for (ModelsFile.Model model : file.models()) {
+    List<String> problems = new ArrayList<>();
+    for (int index = 0; index < file.models().size(); index++) {
+      ModelsFile.Model model = file.models().get(index);
       ModelKey key = model.key();
       Series series = Series.ofId(model.series());
       Path checkpoint =
           model.checkpoint() == null ? null : base.resolve(model.checkpoint()).normalize();
-      boolean available = hasFamily(key, series, families);
+      RankReward reward = model.reward() == null ? null : model.reward().value();
+      Optional<ModelFamily> family = family(key, series, families);
+      boolean available = family.isPresent();
       if (available && checkpoint != null) {
-        Optional<CheckpointFingerprint> fingerprint = readFingerprint(key, checkpoint);
-        fingerprint.ifPresent(taken -> fingerprints.put(key, taken));
-        available = fingerprint.isPresent();
+        Optional<Registered> registered = register(key, series, family.get(), checkpoint);
+        available = registered.isPresent();
+        if (available) {
+          fingerprints.put(key, registered.get().fingerprint());
+          RankReward learned = registered.get().reward().orElse(reward);
+          if (reward != null && !reward.equals(learned)) {
+            problems.add(
+                "Invalid setting models["
+                    + index
+                    + "].reward at "
+                    + modelsJson
+                    + ": differs from the reward of the checkpoint, "
+                    + learned);
+          }
+          reward = learned;
+        }
       }
       entries.put(
           key,
@@ -89,8 +111,10 @@ public final class ModelCatalog {
               model.variant(),
               model.sha256(),
               model.options().temperature(),
+              reward,
               available));
     }
+    if (!problems.isEmpty()) throw new SettingsException(problems);
     List<ModelKey> defaultModels =
         file.defaultModels().stream().map(ModelsFile.Reference::key).toList();
     return new ModelCatalog(entries, fingerprints, defaultModels);
@@ -109,22 +133,36 @@ public final class ModelCatalog {
         .value();
   }
 
-  /** 系列を扱うクラスがクラスパスにあるか。無ければ警告のログを書く。 */
-  private static boolean hasFamily(ModelKey key, Series series, ModelFamilies families) {
-    if (families.find(series).isPresent()) return true;
-    LOG.warn(
-        "Model {} {} has no model family for series {}.",
-        key.modelId(),
-        key.revision(),
-        series.id());
-    return false;
+  /** 系列を扱うクラスの入口。クラスパスに無ければ警告のログを書いて empty を返す。 */
+  private static Optional<ModelFamily> family(ModelKey key, Series series, ModelFamilies families) {
+    Optional<ModelFamily> family = families.find(series);
+    if (family.isEmpty())
+      LOG.warn(
+          "Model {} {} has no model family for series {}.",
+          key.modelId(),
+          key.revision(),
+          series.id());
+    return family;
   }
 
-  /** チェックポイントのフィンガープリントを取る。読めなければ警告のログを書いて empty を返す。 */
-  private static Optional<CheckpointFingerprint> readFingerprint(ModelKey key, Path checkpoint) {
+  /**
+   * 起動時にチェックポイントから読む物。
+   *
+   * @param reward チェックポイントが持つ、モデルが学んだ報酬。持っていなければ空
+   */
+  private record Registered(CheckpointFingerprint fingerprint, Optional<RankReward> reward) {}
+
+  /**
+   * チェックポイントのフィンガープリントを取り、価値を出す系列ならモデルが学んだ報酬を読む。読めなければ警告のログを書いて empty を返す。
+   */
+  private static Optional<Registered> register(
+      ModelKey key, Series series, ModelFamily family, Path checkpoint) {
     try {
-      return Optional.of(CheckpointFingerprint.of(checkpoint));
-    } catch (IOException | UncheckedIOException failure) {
+      CheckpointFingerprint fingerprint = CheckpointFingerprint.of(checkpoint);
+      Optional<RankReward> reward =
+          ModelEntry.valued(series) ? family.reward(checkpoint) : Optional.empty();
+      return Optional.of(new Registered(fingerprint, reward));
+    } catch (IOException | RuntimeException failure) {
       LOG.warn(
           "Model {} {} has an unreadable checkpoint: {}",
           key.modelId(),
@@ -207,7 +245,8 @@ public final class ModelCatalog {
               entry.displayName(),
               entry.version(),
               entry.variant().seats(),
-              entry.available()));
+              entry.available(),
+              entry.reward()));
     return new CatalogView(List.copyOf(models), defaultModels);
   }
 }

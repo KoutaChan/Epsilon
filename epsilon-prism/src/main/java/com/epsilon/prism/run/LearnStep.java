@@ -6,6 +6,7 @@ import com.epsilon.agent.run.Step;
 import com.epsilon.agent.run.StepReport;
 import com.epsilon.agent.runtime.NetworkDevices;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.prism.core.CrnSeeds;
 import com.epsilon.prism.learn.AnchorScores;
 import com.epsilon.prism.learn.CohortStore;
@@ -229,7 +230,7 @@ final class LearnStep implements Step<PrismIteration> {
                   (float) gain,
                   null,
                   settings.fit().agariOrder());
-          result = fitStudent(prepared, teacher, student);
+          result = fitStudent(prepared, teacher, student, settings.reward());
         } catch (RuntimeException e) {
           failure = LedgerCorrection.PredictionFailure.find(e);
           if (failure == null) throw e;
@@ -262,7 +263,8 @@ final class LearnStep implements Step<PrismIteration> {
                       (float) gain,
                       null,
                       settings.fit().agariOrder()),
-                  student);
+                  student,
+                  settings.reward());
         }
       }
     }
@@ -280,10 +282,10 @@ final class LearnStep implements Step<PrismIteration> {
     return new Learned(report, ledger);
   }
 
-  private static FitResult fitStudent(Fit.Prepared prepared, Teacher teacher, Path student)
-      throws IOException {
+  private static FitResult fitStudent(
+      Fit.Prepared prepared, Teacher teacher, Path student, RankReward reward) throws IOException {
     var result = prepared.fit(teacher);
-    prepared.network().save(student);
+    prepared.network().save(student, reward);
     return result;
   }
 

@@ -2,7 +2,7 @@ package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.policy.Evaluation;
-import com.epsilon.agent.policy.Series;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.document.ModelInfo;
 import com.epsilon.reviewer.review.ReviewModel;
@@ -22,10 +22,14 @@ public final class ModelLease implements ReviewModel, AutoCloseable {
     return model.entry().info();
   }
 
-  /** 価値を出すのは PRISM の系列だけ。ほかの系列の評価は確率だけを持つ。 */
+  /** モデルが学んだ最終順位の報酬。モデルが報酬を示していなければ null。 */
+  public RankReward reward() {
+    return model.entry().reward();
+  }
+
   @Override
   public boolean valued() {
-    return model.entry().series() == Series.PRISM;
+    return model.entry().valued();
   }
 
   /**

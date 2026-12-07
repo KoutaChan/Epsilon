@@ -266,6 +266,7 @@ public class NetworkPolicyTest {
       Snapshot.write(
           snapshot,
           network,
+          null,
           PolicyParams.of(1),
           new Snapshot.FitRecord(snapshot.toString(), 1, 1, 0, plan, FitResult.empty(0)));
     }

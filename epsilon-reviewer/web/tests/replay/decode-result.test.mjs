@@ -152,6 +152,23 @@ test("a document decodes in one pass and borrows its arrays and objects", () => 
   assert.equal(decoded.steps[3].outcome, null);
 });
 
+test("a document keeps the reward its model learned and a document without one has none", () => {
+  const reward = { unit: "TENHOU_PT", scale: 135, ranks: [90, 45, 0, -135] };
+  const document = sample();
+  document.model.reward = reward;
+  assert.deepEqual(decodeResult(document).model.reward, reward);
+  assert.equal(decodeResult(sample()).model.reward, undefined);
+  for (const broken of [
+    { ...reward, unit: "POINT" },
+    { ...reward, scale: 0 },
+    { ...reward, ranks: [] },
+  ]) {
+    const bad = sample();
+    bad.model.reward = broken;
+    assert.throws(() => decodeResult(bad), ReviewFormatError);
+  }
+});
+
 test("a valued document keeps its temperature and accepts value losses above one", () => {
   const document = sample();
   document.temperature = 0.002;

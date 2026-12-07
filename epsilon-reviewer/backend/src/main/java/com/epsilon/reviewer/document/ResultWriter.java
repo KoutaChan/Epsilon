@@ -1,5 +1,6 @@
 package com.epsilon.reviewer.document;
 
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.reviewer.review.EvaluatedDecision;
 import com.epsilon.reviewer.view.EventKindView;
 import com.epsilon.reviewer.view.OutcomeView;
@@ -35,10 +36,16 @@ public final class ResultWriter implements Closeable {
 
   /**
    * @param createdAt 解析した時刻（ISO-8601、UTC）
+   * @param reward 解析するモデルが学んだ最終順位の報酬。モデルが報酬を示していなければ null で、文書には書かない
    * @param record 解析する牌譜の概要。読み込んだ牌譜のものなので、最終の持ち点を持つ
    */
   public ResultWriter(
-      OutputStream out, String resultId, String createdAt, ModelInfo model, RecordSummary record)
+      OutputStream out,
+      String resultId,
+      String createdAt,
+      ModelInfo model,
+      RankReward reward,
+      RecordSummary record)
       throws IOException {
     text = new OutputStreamWriter(out, StandardCharsets.UTF_8);
     json = new JsonWriter(text);
@@ -50,6 +57,7 @@ public final class ResultWriter implements Closeable {
     json.name("revision").value(model.revision());
     json.name("displayName").value(model.displayName());
     json.name("version").value(model.version());
+    if (reward != null) reward(reward);
     json.endObject().name("record").beginObject();
     json.name("source").value(record.source());
     json.name("names");
@@ -59,6 +67,16 @@ public final class ResultWriter implements Closeable {
     json.endArray();
     json.name("roundCount").value(record.roundCount());
     json.endObject().name("rounds").beginArray();
+  }
+
+  /** モデルが学んだ報酬を、モデルの情報の中に書く。 */
+  private void reward(RankReward reward) throws IOException {
+    json.name("reward").beginObject();
+    json.name("unit").value(reward.unit().name());
+    json.name("scale").value(reward.scale());
+    json.name("ranks").beginArray();
+    for (double rank : reward.ranks()) json.value(rank);
+    json.endArray().endObject();
   }
 
   /** @param start 局の最初の手順（start_kyoku）の局面 */

@@ -69,6 +69,7 @@ public record ModelsFile(
    * @param checkpoint チェックポイントのフォルダー（models.json のあるフォルダーからの相対パスか、絶対パス）。チェックポイントを使わない系列は null
    * @param options 方策を開く引数と表示の温度
    * @param sha256 チェックポイントのフォルダーの SHA-256。初めて開くときに、これで中身を確かめる。無ければ null
+   * @param reward モデルが学んだ最終順位の報酬。チェックポイントが報酬を持たない、価値を出す系列のモデルに書く。無ければ null
    */
   public record Model(
       @Key(doc = "モデルの名前", presence = Presence.REQUIRED) String modelId,
@@ -81,7 +82,9 @@ public record ModelsFile(
       @Key(doc = "チェックポイントのフォルダー（models.json のあるフォルダーからの相対パスか、絶対パス）", presence = Presence.ABSENT)
           Path checkpoint,
       @Key(doc = "方策を開く引数と表示の温度") ModelOptions options,
-      @Key(doc = "チェックポイントのフォルダーの SHA-256", presence = Presence.ABSENT) String sha256) {
+      @Key(doc = "チェックポイントのフォルダーの SHA-256", presence = Presence.ABSENT) String sha256,
+      @Key(doc = "モデルが学んだ最終順位の報酬（チェックポイントが報酬を持たないモデルに書く）", presence = Presence.ABSENT)
+          ModelReward reward) {
 
     public Model {
       requireText("modelId", modelId);
@@ -107,6 +110,14 @@ public record ModelsFile(
       }
       if (sha256 != null && checkpoint == null) {
         throw new InvalidSetting("sha256", "needs a checkpoint");
+      }
+      if (reward != null && !ModelEntry.valued(kind)) {
+        throw new InvalidSetting(
+            "reward", "series " + series + " gives no values, so it takes no reward");
+      }
+      if (reward != null && reward.ranks().size() != variant.seats()) {
+        throw new InvalidSetting(
+            "reward.ranks", "expected " + variant.seats() + " ranks for " + variant);
       }
     }
 

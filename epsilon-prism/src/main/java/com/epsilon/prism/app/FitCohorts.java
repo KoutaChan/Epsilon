@@ -461,6 +461,7 @@ public record FitCohorts(
     Snapshot.write(
         directory,
         network,
+        settings.reward(),
         PolicyParams.of(last + 1, settings.fit().agariOrder()),
         new Snapshot.FitRecord(run.toString(), first, last, replicate, plan, result));
   }
@@ -500,7 +501,7 @@ public record FitCohorts(
         AnchorScores anchor = null;
         if (tempo.anchored() && rows.length > 0) {
           DurableFiles.delete(anchorDirectory);
-          network.save(anchorDirectory);
+          network.save(anchorDirectory, settings.reward());
           anchor =
               AnchorScores.compute(
                   store,

@@ -4,13 +4,14 @@ import { LanguageSelect } from "../../../language/LanguageSelect";
 import { useLanguage } from "../../../language/LanguageProvider";
 import { usePlayerNames } from "../names/playerNames.tsx";
 import { DecisionStats } from "../review/DecisionStats";
+import { LossUnitSelect } from "../review/LossUnitSelect";
 import type { TableElements } from "../table/tableElements.ts";
 import type { Playback } from "./usePlayback.ts";
 import type { PlaybackMenu } from "./usePlaybackMenu.ts";
 
 /**
  * 再生の画面の設定メニュー。見ている席の解析の指標、全員の手牌の表示、対局者の名前を隠す設定、再生の位置、言語、
- * モデル、共有のボタン、戻るボタンを並べる。
+ * 卓の表示、損失の出し方、モデル、共有のボタン、戻るボタンを並べる。
  */
 export function OptionsMenu({
   elements,
@@ -85,6 +86,7 @@ export function OptionsMenu({
         <div className="em-option-selects">
           <LanguageSelect />
           <TableStyleSelect />
+          <LossUnitSelect reward={model.model.reward} />
         </div>
         <p>
           {t("replay.modelName", {

@@ -357,7 +357,7 @@ public record Consolidate(
         done.add(retraced);
         Path saved = network(part, cohort);
         DurableFiles.delete(saved);
-        network.save(saved);
+        network.save(saved, settings.reward());
         DurableFiles.syncTree(saved);
         DurableFiles.write(
             progress,
@@ -370,7 +370,7 @@ public record Consolidate(
       }
       Path student = part.resolve(Consolidated.STUDENT);
       DurableFiles.delete(student);
-      network.save(student);
+      network.save(student, settings.reward());
     }
     DurableFiles.write(
         part.resolve(Consolidated.REPORT),
@@ -433,7 +433,7 @@ public record Consolidate(
       FitResult result = FitResult.empty(rows.length);
       if (plan.learner().steps() > 0) {
         DurableFiles.delete(anchorDirectory);
-        network.save(anchorDirectory);
+        network.save(anchorDirectory, settings.reward());
         AnchorScores anchor =
             AnchorScores.compute(
                 store,

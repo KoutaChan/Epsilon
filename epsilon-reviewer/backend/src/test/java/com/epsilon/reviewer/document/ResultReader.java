@@ -122,6 +122,7 @@ public final class ResultReader {
             "00000000-0000-4000-8000-000000000000",
             "2026-11-04T00:00:00Z",
             MODEL,
+            null,
             record.summary())) {
       Analysis.run(record, model, FREE, writer);
     } catch (IOException failure) {

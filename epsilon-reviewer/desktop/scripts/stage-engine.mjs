@@ -147,7 +147,8 @@ async function stageModels(source, target) {
       await mkdir(path.dirname(path.join(to, file)), { recursive: true });
       await copyFile(path.join(from, file), path.join(to, file));
     }
-    const { modelId, revision, displayName, version, series, variant } = entry;
+    const { modelId, revision, displayName, version, series, variant, reward } =
+      entry;
     models.push({
       modelId,
       revision,
@@ -158,6 +159,8 @@ async function stageModels(source, target) {
       checkpoint,
       options: { device: "cpu" },
       sha256: await checkpointDigest(to),
+      // モデルが学んだ報酬は、解析の結果で損失をその単位に直すのに使うので、そのまま写す。
+      ...(reward !== undefined && { reward }),
     });
   }
   if (models.length === 0) throw new Error("models.json lists no models.");

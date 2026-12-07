@@ -6,6 +6,7 @@ import com.epsilon.agent.run.DurableFiles;
 import com.epsilon.agent.runtime.Kernels;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.prism.learn.FitPlan;
 import com.epsilon.prism.learn.FitResult;
 import com.epsilon.prism.model.PrismNetwork;
@@ -206,22 +207,28 @@ public final class Snapshot {
     return new Loaded(PrismNetwork.load(model(snapshot), manager), params, fit);
   }
 
-  /** バージョンを書く（m0 と policy.json）。&lt;t&gt;.tmp に全てを書いてから &lt;t&gt; へ rename する。rename の前に止まったバージョンの残りがあれば、消してから書く。 */
+  /**
+   * バージョンを書く（m0 と policy.json）。&lt;t&gt;.tmp に全てを書いてから &lt;t&gt; へ rename する。rename の前に止まったバージョンの残りがあれば、消してから書く。
+   * 学んだ報酬は書かない。
+   */
   public static void write(Path snapshot, PrismNetwork network, PolicyParams params)
       throws IOException {
     Path temporary = temporary(snapshot);
-    fill(temporary, network, params);
+    fill(temporary, network, null, params);
     publish(temporary, snapshot);
   }
 
   /**
    * 学習の記録つきのバージョンを書く（m0・policy.json・fit.json。refit のバージョン）。書き方は {@link #write(Path, PrismNetwork,
    * PolicyParams)} と同じ。
+   *
+   * @param reward ネットワークが学んだ順位の報酬（m0 の model.json に書く）。null なら書かない
    */
-  public static void write(Path snapshot, PrismNetwork network, PolicyParams params, FitRecord fit)
+  public static void write(
+      Path snapshot, PrismNetwork network, RankReward reward, PolicyParams params, FitRecord fit)
       throws IOException {
     Path temporary = temporary(snapshot);
-    fill(temporary, network, params);
+    fill(temporary, network, reward, params);
     Files.writeString(temporary.resolve(FIT), FIT_GSON.toJson(fit));
     publish(temporary, snapshot);
   }
@@ -230,10 +237,12 @@ public final class Snapshot {
    * バージョンの中身（m0 と policy.json）を書きかけのディレクトリに書く。完成した名前への rename は呼び出し元が行う。
    *
    * @param part 中身の無い書きかけのディレクトリ（無ければ作る）
+   * @param reward ネットワークが学んだ順位の報酬（m0 の model.json に書く）。null なら書かない
    */
-  public static void fill(Path part, PrismNetwork network, PolicyParams params) throws IOException {
+  public static void fill(Path part, PrismNetwork network, RankReward reward, PolicyParams params)
+      throws IOException {
     Files.createDirectories(part);
-    network.save(model(part));
+    network.save(model(part), reward);
     params.write(part.resolve(POLICY));
   }
 
@@ -259,19 +268,21 @@ public final class Snapshot {
    *
    * @param part 中身の無い書きかけのディレクトリ（無ければ作る）
    * @param iterateDirectory 学習中のネットワークを保存したディレクトリ
+   * @param reward 平均のネットワークが学んだ順位の報酬（m0 の model.json に書く）。null なら書かない
    * @throws IOException 保存したネットワークでないとき
    */
   public static void fillAveraged(
       Path part,
       Path iterateDirectory,
       PrismNetwork average,
+      RankReward reward,
       AverageRecord record,
       PolicyParams params)
       throws IOException {
     requireSaved(iterateDirectory);
     Files.createDirectories(part);
     copyModel(iterateDirectory, part.resolve(ITERATE));
-    average.save(model(part));
+    average.save(model(part), reward);
     Files.writeString(part.resolve(AVERAGE), GSON.toJson(record));
     params.write(part.resolve(POLICY));
   }

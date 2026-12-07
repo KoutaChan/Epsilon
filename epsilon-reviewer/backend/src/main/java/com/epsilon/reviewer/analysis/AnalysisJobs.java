@@ -148,7 +148,9 @@ public final class AnalysisJobs implements AutoCloseable {
     RecordSummary summary = record.record().summary();
     try (ModelLease lease = models.acquire(model.key());
         ResultDraft draft = store.draft(id)) {
-      try (var writer = new ResultWriter(draft.document(), id.value(), createdAt, info, summary)) {
+      try (var writer =
+          new ResultWriter(
+              draft.document(), id.value(), createdAt, info, lease.reward(), summary)) {
         Analysis.run(record.record(), lease, job, writer);
       }
       if (!job.save()) return;

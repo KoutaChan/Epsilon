@@ -66,7 +66,10 @@ export function TableOverlay({
             data-scenario={scenario.active ? scenario.listStatus : undefined}
           >
             {scenario.candidates.length > 0 && (
-              <CandidateList scenario={scenario} />
+              <CandidateList
+                scenario={scenario}
+                reward={playback.model.model.reward}
+              />
             )}
           </section>
         )}

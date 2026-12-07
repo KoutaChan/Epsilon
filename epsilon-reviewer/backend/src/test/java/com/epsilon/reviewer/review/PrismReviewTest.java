@@ -9,6 +9,8 @@ import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.model.PrismNetwork;
@@ -59,12 +61,13 @@ public class PrismReviewTest {
   @Test(groups = "native")
   public void prismSnapshotReviewsEverySeatWithValues() throws Exception {
     Path directory = TestFiles.directory("reviewer-prism-");
+    RankReward reward = RankUtility.TENHOU.reward(Variant.TENHOU_4P);
     try {
       try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
         PrismNetwork network =
             new PrismNetwork(InputFormat.of(Variant.TENHOU_4P), PrismShape.standard(2));
         network.initialize(manager);
-        Snapshot.write(directory.resolve("snapshot"), network, PolicyParams.of(1));
+        Snapshot.fill(directory.resolve("snapshot"), network, reward, PolicyParams.of(1));
       }
       Path models = directory.resolve("models.json");
       Files.writeString(
@@ -81,11 +84,14 @@ public class PrismReviewTest {
           "com.epsilon.prism.play.PrismFamily");
       ModelCatalog catalog = ModelCatalog.load(models, families);
       Assert.assertTrue(catalog.view().models().getFirst().available());
+      // バージョンの model.json に書いた報酬が、一覧に出る
+      Assert.assertEquals(catalog.view().models().getFirst().reward(), reward);
       AtomicInteger evaluated = new AtomicInteger();
       List<Integer> greedy = new ArrayList<>();
       try (var registry = new ModelRegistry(catalog, families, 1, Duration.ofMinutes(10));
           ModelLease lease = registry.acquire(KEY)) {
         Assert.assertTrue(lease.valued());
+        Assert.assertEquals(lease.reward(), reward);
         // models.json に温度が無いので、PRISM の方策の温度になる
         Assert.assertEquals(lease.temperature(), 0.002);
         ResultReader.Document document =

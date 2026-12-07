@@ -79,7 +79,12 @@ export function PanelDetail({
             floating={false}
           />
         ) : candidates.length > 0 ? (
-          <CandidateList scenario={scenario} detail all />
+          <CandidateList
+            scenario={scenario}
+            reward={playback.model.model.reward}
+            detail
+            all
+          />
         ) : (
           <p className="em-review-empty">{t("replay.noCandidates")}</p>
         )}
@@ -124,7 +129,11 @@ export function PortraitDetail({
           floating={false}
         />
       ) : scenario.candidates.length > 0 ? (
-        <CandidateList scenario={scenario} detail />
+        <CandidateList
+          scenario={scenario}
+          reward={playback.model.model.reward}
+          detail
+        />
       ) : (
         !scenario.active && (
           <RecentEventList

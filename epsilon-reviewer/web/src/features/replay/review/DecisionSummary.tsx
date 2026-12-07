@@ -3,10 +3,11 @@ import { useLanguage } from "../../../language/LanguageProvider";
 import { summarizePlayerDecisions } from "../model/decisionStats.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import { useDecisionRate } from "./useDecisionRate.ts";
+import { useLossFormat } from "./useLossFormat.ts";
 
 /**
  * 見ている席の、この局と対局全体の AI 一致率・悪手率・平均損失の表。判定は設定のメニューの解析の指標と同じ。
- * 価値を推定しないモデルでは平均損失の列を出さない。
+ * 価値を推定しないモデルでは平均損失の列を出さない。平均損失は、モデルが学んだ報酬の単位で出す。
  */
 export function DecisionSummary({
   playback,
@@ -21,6 +22,7 @@ export function DecisionSummary({
     [model, roundIndex],
   );
   const rate = useDecisionRate();
+  const formatLoss = useLossFormat(model.model.reward);
   const valued = model.temperature !== undefined;
   const rows = [
     { key: "round", label: t("replay.roundStats"), stats: round[seat]! },
@@ -55,7 +57,7 @@ export function DecisionSummary({
               <td>
                 {stats.meanLoss === null
                   ? t("replay.noValue")
-                  : stats.meanLoss.toFixed(3)}
+                  : formatLoss(stats.meanLoss)}
               </td>
             )}
           </tr>

@@ -42,6 +42,57 @@ public class RankUtilityTest {
     }
   }
 
+  @Test
+  public void rewardsAreWrittenInTheUnitOfEachUtility() {
+    assertReward(RankUtility.TENHOU, Variant.TENHOU_4P, RewardUnit.TENHOU_PT, 135, 90, 45, 0, -135);
+    assertReward(RankUtility.TENHOU, Variant.TENHOU_3P, RewardUnit.TENHOU_PT, 135, 135, 0, -135);
+    assertReward(
+        RankUtility.AVERAGE_RANK, Variant.TENHOU_4P, RewardUnit.RANK, 1.5, 1.5, 0.5, -0.5, -1.5);
+    assertReward(RankUtility.AVERAGE_RANK, Variant.TENHOU_3P, RewardUnit.RANK, 1, 1, 0, -1);
+    assertReward(
+        RankUtility.AVERAGE_RANK_TENHOU_SPAN,
+        Variant.TENHOU_4P,
+        RewardUnit.RANK,
+        1.8,
+        1.5,
+        0.5,
+        -0.5,
+        -1.5);
+    assertReward(
+        RankUtility.AVERAGE_RANK_TENHOU_SPAN, Variant.TENHOU_3P, RewardUnit.RANK, 1, 1, 0, -1);
+  }
+
+  @Test
+  public void everyRewardIsTheUtilityTimesItsScale() {
+    for (RankUtility utility : RankUtility.values()) {
+      for (Variant variant : Variant.values()) {
+        RankReward reward = utility.reward(variant);
+        reward.requireSeats(variant);
+        for (int rank = 0; rank < variant.seats(); rank++) {
+          Assert.assertEquals(
+              reward.ranks().get(rank),
+              reward.scale() * utility.value(variant, rank),
+              1e-9,
+              utility + " " + variant + " " + rank);
+        }
+      }
+    }
+  }
+
+  private static void assertReward(
+      RankUtility utility, Variant variant, RewardUnit unit, double scale, double... ranks) {
+    RankReward reward = utility.reward(variant);
+    Assert.assertEquals(reward.unit(), unit, utility + " " + variant);
+    Assert.assertEquals(reward.scale(), scale, 0.0, utility + " " + variant);
+    Assert.assertEquals(reward.ranks().size(), ranks.length, utility + " " + variant);
+    for (int rank = 0; rank < ranks.length; rank++) {
+      Assert.assertEquals(
+          Double.doubleToLongBits(reward.ranks().get(rank)),
+          Double.doubleToLongBits(ranks[rank]),
+          utility + " " + variant + " " + rank);
+    }
+  }
+
   private static void assertValues(RankUtility utility, Variant variant, double... expected) {
     for (int rank = 0; rank < expected.length; rank++) {
       Assert.assertEquals(

@@ -1,9 +1,11 @@
+import type { RankReward } from "@epsilon-reviewer/protocol/model";
 import { useLanguage } from "../../../language/LanguageProvider";
 import { listedCandidates } from "../model/candidates.ts";
 import { hasValueLoss } from "../model/decisionGrade.ts";
 import { compareCandidates, isCall } from "../scenario/scenario.ts";
 import type { Scenario } from "../scenario/useScenario.ts";
 import { candidateAction, CandidateRow } from "./CandidateRow";
+import { useLossFormat } from "./useLossFormat.ts";
 
 /**
  * 今の判断の候補の一覧。もしもの候補を出しているときは、元の局面の候補と比べて順位の動きを出す。応答の判断では、
@@ -12,6 +14,7 @@ import { candidateAction, CandidateRow } from "./CandidateRow";
  */
 export function CandidateList({
   scenario,
+  reward,
   detail = false,
   all = false,
 }: {
@@ -19,6 +22,8 @@ export function CandidateList({
     Scenario,
     "candidates" | "comparison" | "branch" | "branchTo" | "leaveBranch"
   >;
+  /** 解析したモデルが学んだ報酬。あれば、損失をその単位で出す。 */
+  reward: RankReward | undefined;
   /** 一覧の行の形にするか。しなければ、卓に重ねる候補欄の形にする。 */
   detail?: boolean;
   /** 上位 3 件に絞らず、全部の候補を出すか。 */
@@ -29,6 +34,7 @@ export function CandidateList({
   const afterCall =
     scenario.branch?.status === "done" ? scenario.branch.call : null;
   const valued = hasValueLoss(candidates);
+  const formatLoss = useLossFormat(reward);
   const compared = comparison && compareCandidates(comparison, candidates);
   const { top, outside, yielding } = listedCandidates(
     candidates,
@@ -80,6 +86,7 @@ export function CandidateList({
             rank={candidates.indexOf(candidate) + 1}
             detail={detail}
             valued={valued}
+            formatLoss={formatLoss}
             outside={candidate === outside}
             yielding={candidate === yielding}
             original={compared ? (compared.get(candidate) ?? null) : undefined}

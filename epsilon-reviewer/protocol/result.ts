@@ -1,5 +1,10 @@
 import { RED_FIVES, tileTypeCode } from "./tiles.ts";
-import type { ModelInfo, RecordSummary } from "./model.ts";
+import type {
+  ModelInfo,
+  RankReward,
+  RecordSummary,
+  RewardUnit,
+} from "./model.ts";
 
 // 解析結果の文書。Java が保存するときに 1 回だけ書き、gzip のまま送り、画面が 1 回だけ読む。
 // 書く側は、省けるフィールドを書かない（null も書かない）。省いたときの意味は各フィールドの説明に書く。
@@ -14,7 +19,7 @@ export interface ResultDocument {
   resultId: string;
   /** 解析した時刻（ISO-8601、UTC、ミリ秒まで）。 */
   createdAt: string;
-  model: ModelInfo;
+  model: ResultModel;
   record: RecordSummary;
   /**
    * 価値を推定するモデルで、表示に使う温度。あれば、候補の値は最善手との価値の差（損失）で、表示する確率は
@@ -22,6 +27,15 @@ export interface ResultDocument {
    */
   temperature?: number;
   rounds: readonly RoundDocument[];
+}
+
+/** 解析結果の文書に残す、解析したモデルの情報。 */
+export interface ResultModel extends ModelInfo {
+  /**
+   * 解析したときにモデルが示していた、学んだ報酬。あれば、損失は lossInRewardUnit でその単位の数に直せる。
+   * 無ければ、損失はモデルの効用のまま。
+   */
+  reward?: RankReward;
 }
 
 /**
@@ -337,6 +351,31 @@ export function candidateLosses(
   temperature: number | undefined,
 ): readonly number[] | null {
   return temperature === undefined ? null : set.candidates.map((row) => row[1]);
+}
+
+/** 報酬の単位ごとの、単位の名前を引く言語のキー。 */
+export const REWARD_UNIT_KEYS = {
+  TENHOU_PT: "replay.unitTenhouPt",
+  RANK: "replay.unitRank",
+} as const satisfies Record<RewardUnit, string>;
+export type RewardUnitKey = (typeof REWARD_UNIT_KEYS)[RewardUnit];
+
+/**
+ * 価値の差（候補の損失、その平均、悪手の線）を、モデルが学んだ報酬の単位の数に直す: loss × reward.scale。
+ * 報酬の無いモデルでは、モデルの効用のまま返す。
+ */
+export function lossInRewardUnit(
+  loss: number,
+  reward: RankReward | undefined,
+): number {
+  return reward === undefined ? loss : loss * reward.scale;
+}
+
+/** 報酬の単位の名前を引く言語のキーを返す。報酬の無いモデルでは null で、単位を出さない。 */
+export function rewardUnitKey(
+  reward: RankReward | undefined,
+): RewardUnitKey | null {
+  return reward === undefined ? null : REWARD_UNIT_KEYS[reward.unit];
 }
 
 /** 解析結果を書き出すときのファイル名。 */

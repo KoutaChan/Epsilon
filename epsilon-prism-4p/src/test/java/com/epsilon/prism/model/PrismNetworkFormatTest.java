@@ -10,6 +10,9 @@ import ai.djl.ndarray.types.Shape;
 import ai.djl.training.ParameterStore;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RankUtility;
+import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.backend.HipFixtures;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.InputSchema.TileField;
@@ -59,6 +62,77 @@ public class PrismNetworkFormatTest {
       Assert.assertEquals(PrismNetwork.load(directory, manager).shape(), shape);
       Assert.assertThrows(
           FileAlreadyExistsException.class, () -> network(shape, manager).save(root));
+    } finally {
+      Snapshot.deleteTree(root);
+    }
+  }
+
+  /**
+   * 報酬つきで保存すると model.json の最後に reward を書き、読むと同じ報酬が返る。報酬なしの保存は reward を書かず、読むと null が返る。
+   */
+  @Test
+  public void rewardRoundTripsAndIsOmittedWhenAbsent() throws IOException {
+    Path root = Files.createTempDirectory("prism-reward");
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      PrismShape shape = Batches.small(2);
+      Path plain = root.resolve("plain");
+      Path rewarded = root.resolve("rewarded");
+      RankReward reward = RankUtility.TENHOU.reward(Variant.TENHOU_4P);
+      network(shape, manager).save(plain);
+      network(shape, manager).save(rewarded, reward);
+      String header = Files.readString(plain.resolve("model.json"));
+      Assert.assertFalse(header.contains("reward"), header);
+      Assert.assertTrue(header.endsWith("\n}"), header);
+      Assert.assertEquals(
+          Files.readString(rewarded.resolve("model.json")),
+          header.substring(0, header.length() - 2)
+              + ",\n"
+              + "  \"reward\": {\n"
+              + "    \"unit\": \"TENHOU_PT\",\n"
+              + "    \"scale\": 135.0,\n"
+              + "    \"ranks\": [\n"
+              + "      90.0,\n"
+              + "      45.0,\n"
+              + "      0.0,\n"
+              + "      -135.0\n"
+              + "    ]\n"
+              + "  }\n"
+              + "}");
+      Assert.assertNull(PrismNetwork.readHeader(plain).reward());
+      Assert.assertEquals(PrismNetwork.readHeader(rewarded).reward(), reward);
+      Assert.assertEquals(PrismNetwork.load(rewarded, manager).shape(), shape);
+    } finally {
+      Snapshot.deleteTree(root);
+    }
+  }
+
+  /** 席の数の違う報酬は保存できない。書いてある報酬が約束を外れるか、席の数が違う model.json は読まない。 */
+  @Test
+  public void rewardMustFitTheVariantAndTheContract() throws IOException {
+    Path root = Files.createTempDirectory("prism-reward");
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      PrismNetwork network = network(Batches.small(2), manager);
+      Path refused = root.resolve("refused");
+      Assert.assertThrows(
+          IllegalArgumentException.class,
+          () -> network.save(refused, RankUtility.TENHOU.reward(Variant.TENHOU_3P)));
+      Assert.assertFalse(Files.exists(refused));
+
+      String[][] broken = {
+        {"\"TENHOU_PT\"", "\"YEN\""},
+        {"\"scale\": 135.0", "\"scale\": 0.0"},
+        {"\"scale\": 135.0", "\"scale\": 90.0"},
+        {"      90.0,\n      45.0,", "      45.0,\n      90.0,"},
+        {"      45.0,\n", ""},
+      };
+      for (int index = 0; index < broken.length; index++) {
+        Path directory = root.resolve("broken" + index);
+        network.save(directory, RankUtility.TENHOU.reward(Variant.TENHOU_4P));
+        PrismNetwork.readHeader(directory);
+        replace(directory, broken[index][0], broken[index][1]);
+        Assert.assertThrows(
+            broken[index][1], IOException.class, () -> PrismNetwork.readHeader(directory));
+      }
     } finally {
       Snapshot.deleteTree(root);
     }

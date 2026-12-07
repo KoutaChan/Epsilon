@@ -266,9 +266,17 @@
   color: #9cafbf;
   margin-bottom: 0;
 }
-/* 設定のメニューの、言語と卓の表示の選択は横に並べる。 */
+/* 設定のメニューの、言語・卓の表示・損失の出し方の選択は横に並べる。 */
 #epsilon-review-material .em-option-selects {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* 損失の出し方を選べないときは、その理由を選択の下に小さく出す。 */
+#epsilon-review-material .loss-unit-note {
+  display: block;
+  max-width: 220px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #9cafbf;
 }

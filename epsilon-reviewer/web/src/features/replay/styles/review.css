@@ -1,4 +1,4 @@
-/* AI の候補は、横の画面では左側、縦の画面では卓の下に置く。 */
+/* AI の候補は、横長の画面の Modern では卓の左に重ね、縦の画面では卓の下に置く。 */
 #epsilon-review-material .em-action-candidates {
   position: absolute;
   z-index: 3;
@@ -220,6 +220,17 @@
 #epsilon-review-material .is-outside {
   margin-top: 4px;
   border-top: 1px dashed var(--em-outline);
+}
+/* 候補欄が収まらないとき（data-tight）は、3 番目の候補を外す（実際の選択が上位の外にあれば、その場所に出す）。
+   見出しの件数も、外した後の数にする。 */
+#epsilon-review-material .em-action-candidates[data-tight] .is-yielding,
+#epsilon-review-material
+  .em-action-candidates[data-tight]
+  .em-action-count:not(.is-yielded),
+#epsilon-review-material
+  .em-action-candidates:not([data-tight])
+  .em-action-count.is-yielded {
+  display: none;
 }
 #epsilon-review-material .em-review-action .em-choice-name {
   font-size: 13px;

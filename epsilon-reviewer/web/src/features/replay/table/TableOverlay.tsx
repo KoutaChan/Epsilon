@@ -5,7 +5,7 @@ import { CandidateList } from "../review/CandidateList";
 import { ScenarioControls } from "../scenario/ScenarioPanel";
 import { ScenarioTargets } from "../scenario/ScenarioTargets";
 import type { Scenario } from "../scenario/useScenario.ts";
-import type { ReviewPlace } from "../screen/screenForm.ts";
+import { isBelow, type ReviewPlace } from "../screen/screenForm.ts";
 import { DoraHud } from "./DoraHud";
 import { PlayerLabels } from "./PlayerLabels";
 import type { TableTargets } from "./renderer/types.ts";
@@ -70,7 +70,7 @@ export function TableOverlay({
             )}
           </section>
         )}
-        {scenario.active && place !== "below" && (
+        {scenario.active && !isBelow(place) && (
           <ScenarioControls
             elements={elements}
             scenario={scenario}

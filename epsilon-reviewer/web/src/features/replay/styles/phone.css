@@ -1,20 +1,26 @@
-/* スマホの操作。横の画面では一段、縦の画面では右上に二段で置く。列の数と幅は、横と縦のそれぞれで決める。 */
-#epsilon-review-material .em-device:not([data-layout="desktop"]) .em-playback {
+/* 縦に持った電話の Modern: 操作を画面の右上に二段で置き、卓の下に一覧を置く。 */
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-playback {
   left: auto;
+  right: 10px;
+  top: 16px;
   transform: none;
   display: grid;
-  grid-template-rows: 44px;
-  height: 44px;
+  grid-template-columns: repeat(4, 44px);
+  grid-template-rows: 44px 44px;
+  width: 176px;
+  height: 88px;
   background: transparent;
   box-shadow: none;
   isolation: isolate;
 }
 #epsilon-review-material
-  .em-device:not([data-layout="desktop"])
+  .em-device[data-layout="portrait"]:not([data-panel])
   .em-playback::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 0 0 88px;
   z-index: -1;
   pointer-events: none;
   background: #0b2033eb;
@@ -23,147 +29,69 @@
     inset 0 0 0 1px #8ab2c52e,
     0 2px 4px #0003;
 }
-#epsilon-review-material .em-device:not([data-layout="desktop"]) .em-transport {
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-transport {
   display: contents;
 }
 #epsilon-review-material
-  .em-device:not([data-layout="desktop"])
+  .em-device[data-layout="portrait"]:not([data-panel])
   .em-round-picker {
   grid-area: 1 / 1;
 }
 #epsilon-review-material
-  .em-device:not([data-layout="desktop"])
+  .em-device[data-layout="portrait"]:not([data-panel])
   .em-seat-picker {
   grid-area: 1 / 2;
 }
 #epsilon-review-material
-  .em-device:not([data-layout="desktop"])
+  .em-device[data-layout="portrait"]:not([data-panel])
   .em-icon[data-step="-1"] {
   grid-area: 1 / 3;
 }
-#epsilon-review-material .em-device:not([data-layout="desktop"]) .em-play {
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-play {
   grid-area: 1 / 4;
 }
 #epsilon-review-material
-  .em-device:not([data-layout="desktop"])
-  .em-icon[data-step="1"] {
-  grid-area: 1 / 5;
-}
-#epsilon-review-material
-  .em-device:not([data-layout="desktop"])
-  .em-dora
-  .em-face {
-  border-radius: 2px;
-  box-shadow:
-    inset 1px 1px 0 #fffffff0,
-    inset -1px -1px 1px #aba99477,
-    0 1px 0 #dfd9c9,
-    0 3px 0 var(--em-backing),
-    0 4px 0 #1b5367,
-    0 5px 3px #0009;
-}
-#epsilon-review-material
-  .em-device:not([data-layout="desktop"])
-  .em-dora
-  .is-back {
-  box-shadow:
-    inset 1px 1px 0 #d2f2fbaa,
-    inset -1px -1px 0 #327b9890,
-    0 1px 0 #f2f1e9,
-    0 3px 0 #c6cfc9,
-    0 4px 0 #8599a1,
-    0 5px 3px #0009;
-}
-#epsilon-review-material
-  .em-device:not([data-layout="desktop"])
-  :is(.em-round-menu, .em-seat-menu) {
-  left: auto;
-  right: 0;
-}
-/* 横の画面では操作を一段にまとめ、その下の全幅を手牌に使う。進むボタンの右に、もしも、設定の順に置く。 */
-#epsilon-review-material .em-device[data-layout="landscape"] .em-playback {
-  right: 8px;
-  grid-template-columns: repeat(7, 44px);
-  width: 308px;
-}
-#epsilon-review-material
-  .em-device[data-layout="landscape"]
-  .em-scenario-toggle {
-  grid-area: 1 / 6;
-}
-#epsilon-review-material .em-device[data-layout="landscape"] .em-playback-meta {
-  grid-area: 1 / 7;
-}
-#epsilon-review-material
-  .em-device[data-layout="landscape"]
-  .em-action-candidates {
-  left: 8px;
-  width: 140px;
-}
-#epsilon-review-material
-  .em-device[data-layout="landscape"]
-  .em-action-heading {
-  margin-bottom: 4px;
-}
-#epsilon-review-material .em-device[data-layout="landscape"] .em-action-list {
-  gap: 4px;
-}
-#epsilon-review-material .em-device[data-layout="landscape"] .em-action-row {
-  min-height: 38px;
-  padding: 2px 6px;
-}
-#epsilon-review-material .em-device[data-layout="landscape"] .em-choice-name {
-  font-size: 11px;
-  line-height: 15px;
-}
-#epsilon-review-material .em-device[data-layout="landscape"] .em-choice-tiles {
-  min-height: 18px;
-  margin-top: 0;
-}
-#epsilon-review-material
-  .em-device[data-layout="landscape"]
-  .em-player-label[data-player-label="south"] {
-  line-height: 18px;
-}
-#epsilon-review-material .em-device[data-layout="portrait"] .em-playback {
-  right: 10px;
-  top: 16px;
-  grid-template-columns: repeat(4, 44px);
-  grid-template-rows: 44px 44px;
-  width: 176px;
-  height: 88px;
-}
-#epsilon-review-material
-  .em-device[data-layout="portrait"]
-  .em-playback::before {
-  inset: 0 0 0 88px;
-}
-#epsilon-review-material
-  .em-device[data-layout="portrait"]
+  .em-device[data-layout="portrait"]:not([data-panel])
   .em-icon[data-step="1"] {
   grid-area: 2 / 3;
 }
-#epsilon-review-material .em-device[data-layout="portrait"] .em-playback-meta {
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-playback-meta {
   grid-area: 2 / 4;
 }
 /* もしものボタンは二段目の空いている所に置き、背景は局と視点を選ぶボタンと同じにする。 */
 #epsilon-review-material
-  .em-device[data-layout="portrait"]
+  .em-device[data-layout="portrait"]:not([data-panel])
   .em-scenario-toggle {
   grid-area: 2 / 2;
   background: #153149;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]
+  .em-device[data-layout="portrait"]:not([data-panel])
+  :is(.em-round-menu, .em-seat-menu) {
+  left: auto;
+  right: 0;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
   :is(.em-round-menu, .em-seat-menu, .em-info-content) {
   top: calc(100% + 8px);
   bottom: auto;
 }
-#epsilon-review-material .em-device[data-layout="portrait"] .em-round-menu {
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-round-menu {
   right: -132px;
   width: 244px;
 }
-#epsilon-review-material .em-device[data-layout="portrait"] .em-info-content {
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-info-content {
   max-width: calc(100vw - 48px);
   max-height: calc(100dvh - 132px);
 }
@@ -186,7 +114,6 @@
     .em-player-label[data-player-label="east"]
   ) {
   writing-mode: vertical-rl;
-  text-orientation: upright;
   justify-content: flex-start;
   gap: 6px;
   font-size: 12px;
@@ -197,7 +124,9 @@
   .em-action-candidates {
   display: none;
 }
-#epsilon-review-material .em-device[data-layout="portrait"] .em-review-detail {
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-review-detail {
   display: block;
   position: absolute;
   top: var(--em-review-top, 550px);
@@ -210,4 +139,61 @@
   background: #0c192a;
   border-top: 1px solid #5f819c3d;
   color: #edf3f8;
+}
+/* 縦に持った電話の Sidebar: 卓の下に、Sidebar と同じ欄を画面の幅いっぱいに置く。欄の中の部品は、小さい枠の Sidebar と
+   同じ詰め方で、指で押せる大きさの縮尺にする。 */
+#epsilon-review-material .em-device[data-panel="below"] .em-review-detail {
+  --em-pc-ui-scale: 0.75;
+  top: var(--em-review-top, 550px);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-top: 1px solid #5f819c3d;
+}
+/* 縦の Sidebar の再生の操作は、局・視点・もしも・戻る・再生・進む・設定を 1 段に並べる。局と視点は残りの幅を、文言の
+   長さに合わせて 4:5 で分け、ほかは指で押せる幅にして印だけにする。設定のメニューは、Sidebar と同じく右の端のボタン
+   から左へ開く。 */
+#epsilon-review-material .em-device[data-panel="below"] .em-playback {
+  grid-template-columns:
+    minmax(0, 4fr) minmax(0, 5fr)
+    repeat(5, calc(54px * var(--em-pc-ui-scale)));
+}
+#epsilon-review-material
+  .em-device[data-panel="below"]
+  :is(
+    .em-round-picker,
+    .em-seat-picker,
+    .em-scenario-toggle,
+    .em-icon[data-step],
+    .em-play,
+    .em-playback-meta
+  ) {
+  grid-column: auto;
+}
+#epsilon-review-material .em-device[data-panel="below"] .em-playback-meta {
+  order: 9;
+}
+#epsilon-review-material
+  .em-device[data-panel="below"]
+  :is(.em-icon[data-step], .em-scenario-toggle)
+  .em-action-label {
+  display: none;
+}
+/* 縦の Sidebar の悪手・不一致への移動は、4 つを 1 段に並べる。向きは文言で分かるので矢印の印は外し、長い文言は折り返す。 */
+#epsilon-review-material .em-device[data-panel="below"] .em-review-jumps {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#epsilon-review-material .em-device[data-panel="below"] .em-jump {
+  padding: 0 4px;
+  line-height: 1.15;
+  white-space: normal;
+}
+#epsilon-review-material .em-device[data-panel="below"] .em-jump svg {
+  display: none;
+}
+#epsilon-review-material
+  .em-device[data-panel="below"]
+  .em-playback
+  :is(.em-round-trigger, .em-seat-trigger) {
+  padding: 0 2px;
 }

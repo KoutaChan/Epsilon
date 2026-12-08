@@ -11,7 +11,7 @@ import { DecisionSummary } from "./DecisionSummary";
 import { RecentEventList } from "./RecentEventList";
 
 /** 卓の外に解析の内容を並べる欄。局と対局の結果の画面の間は押せなくする。 */
-function ReviewDetail({
+function DetailFrame({
   playback,
   scenario,
   children,
@@ -34,18 +34,25 @@ function ReviewDetail({
 }
 
 /**
- * Sidebar の卓の右の欄。上から、AI の全部の候補、この局と対局全体の解析の指標、再生の操作を並べる。
+ * Sidebar の見せ方の解析の欄。横長の画面では卓の右に、縦の画面では卓の下に置く。上から、AI の全部の候補、この局と
+ * 対局全体の解析の指標、再生の操作を並べる。
  *
  * @param controls 再生の操作（悪手・不一致への移動のボタンを含む）
+ * @param inlineScenario もしもの操作を候補の枠の先頭に置き、編集している間は候補の代わりに編集の欄を出すか。出さない形
+ *   では、もしもの操作は卓の右上に置き、編集の欄は卓の上に浮かべる
  */
-export function SidebarDetail({
+export function PanelDetail({
+  elements,
   playback,
   scenario,
   controls,
+  inlineScenario,
 }: {
+  elements: TableElements;
   playback: Playback;
   scenario: Scenario;
   controls: ReactNode;
+  inlineScenario: boolean;
 }) {
   const { t } = useLanguage();
   const { candidates } = scenario;
@@ -55,9 +62,23 @@ export function SidebarDetail({
     if (candidatesBox.current) candidatesBox.current.scrollTop = 0;
   }, [candidates]);
   return (
-    <ReviewDetail playback={playback} scenario={scenario}>
+    <DetailFrame playback={playback} scenario={scenario}>
       <section className="em-review-candidates" ref={candidatesBox}>
-        {candidates.length > 0 ? (
+        {inlineScenario && scenario.active && (
+          <ScenarioControls
+            elements={elements}
+            scenario={scenario}
+            playback={playback}
+          />
+        )}
+        {inlineScenario && scenario.editing && scenario.selection ? (
+          <ScenarioEditor
+            key={targetKey(scenario.selection)}
+            scenario={scenario}
+            playback={playback}
+            floating={false}
+          />
+        ) : candidates.length > 0 ? (
           <CandidateList scenario={scenario} detail all />
         ) : (
           <p className="em-review-empty">{t("replay.noCandidates")}</p>
@@ -67,13 +88,13 @@ export function SidebarDetail({
         <DecisionSummary playback={playback} />
       </section>
       <section className="em-review-controls">{controls}</section>
-    </ReviewDetail>
+    </DetailFrame>
   );
 }
 
 /**
- * 縦の画面の、卓の下の一覧。先頭にもしもの操作を置き、その下に AI の候補を出す。候補の無い位置では直近の行動を出し、
- * もしもで編集している間は編集の欄を出す。
+ * 縦の画面の Modern の見せ方の、卓の下の一覧。先頭にもしもの操作を置き、その下に AI の候補を出す。候補の無い位置では
+ * 直近の行動を出し、もしもで編集している間は編集の欄を出す。
  */
 export function PortraitDetail({
   elements,
@@ -87,7 +108,7 @@ export function PortraitDetail({
   const names = usePlayerNames();
   const { snapshot, seat } = playback;
   return (
-    <ReviewDetail playback={playback} scenario={scenario}>
+    <DetailFrame playback={playback} scenario={scenario}>
       {scenario.active && (
         <ScenarioControls
           elements={elements}
@@ -114,6 +135,6 @@ export function PortraitDetail({
           />
         )
       )}
-    </ReviewDetail>
+    </DetailFrame>
   );
 }

@@ -1,10 +1,12 @@
-/* ドラ表示牌・供託・本場 */
+/* ドラ表示牌・供託・本場。枠が画面より狭いときも、画面の左の端に寄せる。牌の厚み・影・丸みと、牌の間・余白は
+   --em-dora-unit（牌の幅 / 46、1 まで）に比例させ、小さい牌でも同じ形に見せる。 */
 #epsilon-review-material .em-dora-hud {
+  --u: var(--em-dora-unit, 1);
   position: absolute;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  left: var(--em-hud-inset, 16px);
+  left: calc(var(--em-hud-inset, 16px) - var(--em-frame-left, 0px));
   top: var(--em-hud-top, 16px);
   width: var(--em-dora-width, 166px);
   color: #dfeaf0;
@@ -13,23 +15,23 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 3px;
-  padding: 5px 5px 9px;
-  border-radius: 3px;
+  gap: calc(3px * var(--u));
+  padding: calc(5px * var(--u)) calc(5px * var(--u)) calc(9px * var(--u));
+  border-radius: calc(3px * var(--u));
   background: #081727a3;
-  box-shadow: 0 2px 4px #0003;
+  box-shadow: 0 calc(2px * var(--u)) calc(4px * var(--u)) #0003;
 }
 #epsilon-review-material .em-dora .em-face {
   width: var(--em-dora-tile, 28px);
-  border-radius: 3px;
+  border-radius: calc(3px * var(--u));
   background: linear-gradient(115deg, #fffffa, #f4f0e4 70%, #dfd8c6);
   box-shadow:
     inset 1px 1px 0 #fffffff0,
     inset -1px -1px 1px #aba99488,
-    0 2px 0 #dfd9c9,
-    0 5px 0 var(--em-backing),
-    0 6px 0 #1b5367,
-    0 8px 4px #000a;
+    0 calc(2px * var(--u)) 0 #dfd9c9,
+    0 calc(5px * var(--u)) 0 var(--em-backing),
+    0 calc(6px * var(--u)) 0 #1b5367,
+    0 calc(8px * var(--u)) calc(4px * var(--u)) #000a;
 }
 #epsilon-review-material .em-dora .em-face img {
   inset: 7%;
@@ -42,7 +44,7 @@
   position: absolute;
   inset: 1px 1px auto;
   height: 18%;
-  border-radius: 2px 2px 0 0;
+  border-radius: calc(2px * var(--u)) calc(2px * var(--u)) 0 0;
   background: linear-gradient(#ffffff35, transparent);
   pointer-events: none;
   z-index: 1;
@@ -54,10 +56,10 @@
   box-shadow:
     inset 1px 1px 0 #d2f2fbac,
     inset -1px -1px 0 #327b9890,
-    0 2px 0 #f2f1e9,
-    0 5px 0 #c6cfc9,
-    0 6px 0 #8599a1,
-    0 8px 4px #000a;
+    0 calc(2px * var(--u)) 0 #f2f1e9,
+    0 calc(5px * var(--u)) 0 #c6cfc9,
+    0 calc(6px * var(--u)) 0 #8599a1,
+    0 calc(8px * var(--u)) calc(4px * var(--u)) #000a;
 }
 #epsilon-review-material .em-dora-count {
   display: grid;

@@ -5,8 +5,9 @@ import {
   CACHED_ROUNDS,
   createStateReader,
   maximumPlayerRowWidth,
+  maximumRiverLength,
 } from "../../src/features/replay/model/stateReader.ts";
-import { measurePlayerRowWidth } from "../../src/features/replay/table/renderer/tileLayout.ts";
+import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   discard,
   meld,
@@ -182,15 +183,29 @@ test("unselected rounds are not built and the camera width reads only melds", ()
     reader.readSnapshot(0, model.rounds[0].steps[1]).players[0].draw,
     null,
   );
-  const expected =
-    Math.max(
-      measurePlayerRowWidth([]),
-      ...tables.flatMap((entry) =>
-        entry.players.map((value) => measurePlayerRowWidth(value.melds)),
+  const expected = Math.max(
+    playerRowSpan([]),
+    ...tables.flatMap((entry) =>
+      entry.players.map((value) => playerRowSpan(value.melds)),
+    ),
+  );
+  assert.equal(maximumPlayerRowWidth(model, playerRowSpan), expected);
+  assert.ok(expected > playerRowSpan([]));
+});
+
+test("the longest river of the record counts the tiles left on the table in every round", () => {
+  const rounds = (...counts) =>
+    decodeResult(
+      resultDocument(
+        counts.map((count, roundIndex) =>
+          recordedRound(recordedTables(count), { roundIndex }),
+        ),
       ),
-    ) + 0.4;
-  assert.equal(maximumPlayerRowWidth(model, measurePlayerRowWidth), expected);
-  assert.ok(expected > measurePlayerRowWidth([]) + 0.4);
+    );
+  // 3 手ごとに 1 枚捨て、最初の 1 枚は 8 手目から鳴かれて河に並ばない。
+  assert.equal(maximumRiverLength(rounds(7)), 3);
+  assert.equal(maximumRiverLength(rounds(40)), 13);
+  assert.equal(maximumRiverLength(rounds(40, 70, 10)), 23);
 });
 
 test("a three-player document decodes with three seats and keeps the norths apart from the melds", () => {

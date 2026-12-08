@@ -89,11 +89,6 @@
   box-shadow: 0 2px 4px #0003;
   color: #dfeaf0;
 }
-#epsilon-review-material
-  .em-device[data-layout="landscape"]
-  .em-scenario-panel {
-  --w: 1px;
-}
 #epsilon-review-material .em-device[data-layout="portrait"] .em-scenario-panel {
   --w: 1px;
   position: static;
@@ -193,7 +188,7 @@
   line-height: 1.4;
 }
 #epsilon-review-material
-  .em-device:not([data-layout="desktop"])
+  .em-device[data-layout="portrait"]
   .em-scenario-editor {
   --w: 1px;
 }
@@ -416,7 +411,7 @@
   .em-scenario-compare {
   margin-top: calc(6px * var(--em-pc-ui-scale));
   padding-top: calc(5px * var(--em-pc-ui-scale));
-  font-size: calc(12px * var(--em-pc-ui-scale));
+  font-size: max(10px, calc(12px * var(--em-pc-ui-scale)));
   line-height: 1.4;
 }
 /* 解析の結果を待つ間は元の候補を薄くして、古い数字と取り違えないようにする。 */

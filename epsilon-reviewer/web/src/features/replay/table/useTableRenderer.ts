@@ -16,17 +16,26 @@ import { tableHost, type TableElements } from "./tableElements.ts";
 export function useTableRenderer(
   elements: TableElements,
   playback: Playback,
-  { viewport, form }: Screen,
+  { form, frame }: Screen,
   { snapshot, targets }: { snapshot: Snapshot; targets: boolean },
 ) {
   const { t } = useLanguage();
-  const { dispatch, rowWidth, round, event, seat, reveal, animateDraw } =
-    playback;
+  const {
+    dispatch,
+    rowWidth,
+    riverRows,
+    round,
+    event,
+    seat,
+    reveal,
+    animateDraw,
+  } = playback;
   const [error, setError] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [tableTargets, setTableTargets] = useState<TableTargets | null>(null);
   const renderer = useRef<TableRenderer | null>(null);
-  const scale = uiScale(viewport);
+  const scale = uiScale(frame, form);
+  const { left, right, top } = frame;
   useEffect(() => {
     const failed = (cause: unknown) => {
       console.error("The table renderer failed.", cause);
@@ -34,10 +43,12 @@ export function useTableRenderer(
       dispatch({ type: "pause" });
     };
     try {
-      renderer.current = createTableRenderer(tableHost(elements), rowWidth, {
-        onError: failed,
-        onTargets: setTableTargets,
-      });
+      renderer.current = createTableRenderer(
+        tableHost(elements),
+        rowWidth,
+        riverRows,
+        { onError: failed, onTargets: setTableTargets },
+      );
     } catch (cause) {
       failed(cause);
     }
@@ -46,12 +57,11 @@ export function useTableRenderer(
       renderer.current = null;
       setTableTargets(null);
     };
-  }, [elements, generation, dispatch, rowWidth]);
+  }, [elements, generation, dispatch, rowWidth, riverRows]);
   const labels = useMemo(
     () => ({
       remaining: t("replay.remaining"),
       loadingTiles: t("replay.loadingTiles"),
-      draw: t("replay.draw"),
       round: roundName(round, t, true),
       winds: [0, 1, 2, 3].map((wind) => windName(wind, t, true)),
     }),
@@ -68,6 +78,7 @@ export function useTableRenderer(
       animateDraw,
       form,
       uiScale: scale,
+      bleed: { left, right, top },
       labels,
       targets,
     });
@@ -80,6 +91,9 @@ export function useTableRenderer(
     animateDraw,
     form,
     scale,
+    left,
+    right,
+    top,
     labels,
     targets,
     generation,

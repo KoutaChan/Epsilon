@@ -44,7 +44,26 @@
   text-shadow: 0 1px 3px #000c;
 }
 #epsilon-review-material .em-device[data-layout="desktop"] .em-player-riichi {
-  font-size: calc(15px * var(--em-pc-ui-scale));
+  font-size: max(10px, calc(15px * var(--em-pc-ui-scale)));
+}
+/* 対面と自家の名札では、「リーチ」を名札の左に、上下の真ん中に揃えて書く（卓の上と手牌の下に文字の高さを空けない）。
+   席は nameTags.ts の RIICHI_BESIDE と同じ。 */
+#epsilon-review-material
+  :is(
+    .em-player-label[data-player-label="north"],
+    .em-player-label[data-player-label="south"]
+  )
+  .em-player-riichi {
+  top: 50%;
+  right: 100%;
+  bottom: auto;
+  left: auto;
+  transform: translateY(-50%);
+  margin: 0 0.4em 0 0;
+}
+/* 立直していない席の「リーチ」は、描画が幅を測るために置いておくだけで見せない。 */
+#epsilon-review-material .em-player-riichi:not([data-shown]) {
+  visibility: hidden;
 }
 #epsilon-review-material .em-player-label[data-active="true"] .em-player-wind {
   color: #b4edfc;

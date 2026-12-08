@@ -30,7 +30,11 @@ export function CandidateList({
     scenario.branch?.status === "done" ? scenario.branch.call : null;
   const valued = hasValueLoss(candidates);
   const compared = comparison && compareCandidates(comparison, candidates);
-  const { top, outside } = listedCandidates(candidates, compared !== null, all);
+  const { top, outside, yielding } = listedCandidates(
+    candidates,
+    compared !== null,
+    all,
+  );
   const rows = outside ? [...top, outside] : top;
   return (
     <>
@@ -47,14 +51,25 @@ export function CandidateList({
             </span>
           )}
         </span>
+        {/* 全部の候補を出すときは件数を書かない。上位に絞るときだけ何件かを添える。3 番目の候補が実際の選択に
+            場所を譲っている間は、譲った後の件数を出す。 */}
         {afterCall ? (
           <button className="em-scenario-back" onClick={scenario.leaveBranch}>
             {t("common.back")}
           </button>
         ) : (
-          <small>
-            {t(all ? "candidate.all" : "candidate.top", { count: top.length })}
-          </small>
+          !all && (
+            <small>
+              <span className="em-action-count">
+                {t("candidate.top", { count: top.length })}
+              </span>
+              {yielding && (
+                <span className="em-action-count is-yielded">
+                  {t("candidate.top", { count: top.length - 1 })}
+                </span>
+              )}
+            </small>
+          )
         )}
       </div>
       <ol className={detail ? "em-review-list" : "em-action-list"}>
@@ -66,6 +81,7 @@ export function CandidateList({
             detail={detail}
             valued={valued}
             outside={candidate === outside}
+            yielding={candidate === yielding}
             original={compared ? (compared.get(candidate) ?? null) : undefined}
             // もしもの間は、チー・ポンの行を押すと鳴いた後の打牌を見られる。
             onCall={isCall(candidate) ? scenario.branchTo : null}

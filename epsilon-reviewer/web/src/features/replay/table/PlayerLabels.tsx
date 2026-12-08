@@ -63,10 +63,17 @@ export function PlayerLabels({
       >
         <span className="em-player-wind">{wind}</span>
         <span className="em-player-name">{name}</span>
-        {/* 立直は名札の上に「リーチ」と書き、名札の幅を変えない。名札は局面ごとに置き直さないため。 */}
-        {player.riichi && (
-          <span className="em-player-riichi">{t("mahjong.riichi")}</span>
-        )}
+        {/*
+          立直は名札の上（対面と自家は名札の左）に「リーチ」と書き、名札の幅を変えない。名札は局面ごとに置き直さないため。
+          立直していない席にも見えない文字を置き、卓の描画が文字の幅を測れるようにする。
+        */}
+        <span
+          className="em-player-riichi"
+          data-shown={player.riichi || undefined}
+          aria-hidden={!player.riichi || undefined}
+        >
+          {t("mahjong.riichi")}
+        </span>
       </div>
     );
   });

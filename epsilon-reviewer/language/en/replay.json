@@ -68,7 +68,6 @@
   "replay.loadingTiles": "Loading tile artwork…",
   "replay.draw": "Draw",
   "candidate.heading": "AI probabilities",
-  "candidate.all": "All {count}",
   "candidate.top": "Top {count}",
   "candidate.chosen": "Actual choice",
   "candidate.description": "{action}, AI probability {rate}%",

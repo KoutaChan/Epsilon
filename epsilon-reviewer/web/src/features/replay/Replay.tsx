@@ -12,13 +12,18 @@ import { PlaybackControls } from "./playback/PlaybackControls";
 import { useDecisionJumps } from "./playback/useDecisionJumps.ts";
 import { usePlayback } from "./playback/usePlayback.ts";
 import { replayEventText } from "./review/RecentEventList";
-import { PortraitDetail, SidebarDetail } from "./review/ReviewDetail";
+import { PanelDetail, PortraitDetail } from "./review/ReviewDetail";
 import { ScenarioEditor } from "./scenario/ScenarioPanel";
 import { targetKey } from "./scenario/scenario.ts";
 import { useScenario } from "./scenario/useScenario.ts";
 import { RotateHint } from "./screen/RotateHint";
-import { LAYOUT_OF, REVIEW_PLACE } from "./screen/screenForm.ts";
-import { screenVariables } from "./screen/screenStyle.ts";
+import {
+  isBelow,
+  isPanel,
+  LAYOUT_OF,
+  REVIEW_PLACE,
+} from "./screen/screenForm.ts";
+import { screenAttributes, screenVariables } from "./screen/screenStyle.ts";
 import { useRotateHint } from "./screen/useRotateHint.ts";
 import { useScreen } from "./screen/useScreen.ts";
 import { createTableElements } from "./table/tableElements.ts";
@@ -71,7 +76,7 @@ function ReplayScreen({
   });
   const { form } = screen;
   const place = REVIEW_PLACE[form];
-  const rotateHint = useRotateHint(form === "portrait");
+  const rotateHint = useRotateHint(LAYOUT_OF[form] === "portrait");
   const jumps = useDecisionJumps(playback, timelines);
   const share =
     onShare &&
@@ -85,7 +90,7 @@ function ReplayScreen({
       elements={elements}
       playback={playback}
       scenario={scenario}
-      jumps={place === "side" ? jumps : null}
+      jumps={isPanel(place) ? jumps : null}
       onBack={onBack}
       backLabel={backLabel}
       onShare={share}
@@ -104,6 +109,7 @@ function ReplayScreen({
         ref={elements.device}
         data-layout={LAYOUT_OF[form]}
         data-sidebar={form === "sidebar" || undefined}
+        {...screenAttributes(screen)}
         style={screenVariables(screen)}
       >
         <div className="em-app">
@@ -117,15 +123,17 @@ function ReplayScreen({
               ),
             })}
           </span>
-          {place !== "side" && playbackControls}
-          {place === "side" && (
-            <SidebarDetail
+          {!isPanel(place) && playbackControls}
+          {isPanel(place) && (
+            <PanelDetail
+              elements={elements}
               playback={playback}
               scenario={scenario}
               controls={playbackControls}
+              inlineScenario={isBelow(place)}
             />
           )}
-          {place === "below" && (
+          {place === "list" && (
             <PortraitDetail
               elements={elements}
               playback={playback}
@@ -141,7 +149,7 @@ function ReplayScreen({
           />
           {/* 編集の吹き出しは卓の外の層に浮かべ、手牌の上にある再生の操作より手前に出す。 */}
           {stage === "table" &&
-            place !== "below" &&
+            !isBelow(place) &&
             scenario.editing &&
             scenario.selection && (
               <ScenarioEditor

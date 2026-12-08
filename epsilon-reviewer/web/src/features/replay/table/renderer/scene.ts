@@ -1,4 +1,13 @@
-import { CENTER_CANVAS_SIZE, FELT_WIDTH, SCORE_BOX } from "./tableMetrics.ts";
+import {
+  CENTER_CANVAS_SIZE,
+  CENTER_DISPLAY_SIZE,
+  CENTER_DISPLAY_Z,
+  FELT_CORNER,
+  FELT_SIZE,
+  RIICHI_SLOT,
+  SCORE_BOX,
+  WIND_BOX,
+} from "./tableMetrics.ts";
 import * as THREE from "three";
 import { createResources, type Resources } from "./resources.ts";
 import type { TableFrame } from "./types.ts";
@@ -25,14 +34,15 @@ export interface TableScene {
   /** 見ている席の手牌と副露。 */
   readonly handGroup: THREE.Group;
   readonly materials: TableMaterials;
-  /** 横長の画面で河の牌に使う、牌面と側面のマテリアル。 */
-  readonly riverBody: THREE.Material[];
   /** ツモ切りの牌に使う、牌面と側面のマテリアル。 */
   readonly tsumogiriBody: THREE.Material[];
-  readonly landscapeFrame: THREE.Group;
+  /** 卓の枠。 */
+  readonly tableFrame: THREE.Group;
   readonly feltSurface: THREE.Mesh;
   readonly fabricTex: THREE.CanvasTexture;
   readonly centerGroup: THREE.Group;
+  /** 卓面の河を囲む 2 本の細い線（内側・外側）。半径 1 の四角で描き、河の大きさに合わせて広げる。 */
+  readonly riverFrame: readonly [THREE.Line, THREE.Line];
   readonly display: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   /** 中央の表示（点数・風・局・残り）を描き直す。 */
   paintDisplay(
@@ -64,9 +74,10 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
   }
   scene.add(table, pieces);
   camera.up.set(0, 0, 1);
-  // 手前の手牌は、牌の形とマテリアルを卓と共有し、専用の近いカメラで描く。スマホでも牌面が読めるようにするため。
+  // 手前の手牌は、牌の形とマテリアルを卓と共有し、専用のカメラで正面から描く。スマホでも牌面が読めるようにするため。
+  // 画角と手前・奥の面は、収め方が決める。
   const handScene = new THREE.Scene(),
-    handCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 100),
+    handCamera = new THREE.PerspectiveCamera(),
     handGroup = new THREE.Group();
   handScene.add(handGroup);
   handCamera.up.set(0, 0, 1);
@@ -168,23 +179,6 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       }),
     ),
   };
-  const riverFace = keep(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xf5f2e8,
-      roughness: 0.4,
-      clearcoat: 0.2,
-      clearcoatRoughness: 0.35,
-    }),
-  );
-  const riverSide = keep(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xaab4b8,
-      roughness: 0.48,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.4,
-    }),
-  );
-  const riverBody = [riverFace, riverSide];
   // ツモ切りの牌は本体だけをグレーにし、絵柄と赤牌の色はそのまま残す。
   const tsumogiriBody = [
     keep(
@@ -248,70 +242,36 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
     }),
   );
   const feltSurface = mesh(
-    FELT_WIDTH,
-    40.05,
+    FELT_SIZE,
+    FELT_SIZE,
     0.1,
-    0.4,
+    FELT_CORNER,
     0.018,
     felt,
     0,
-    -6,
+    0,
     -0.025,
   );
-  // 横長の画面の枠。手前と奥の縁の位置を卓面とそろえる。
-  const landscapeFrame = new THREE.Group();
-  table.add(landscapeFrame);
-  mesh(
-    30.7,
-    42.7,
-    1.2,
-    0.65,
-    0.18,
-    materials.rail,
-    0,
-    -6,
-    -1.15,
-    landscapeFrame,
-  );
-  mesh(
-    28.6,
-    40.6,
-    0.17,
-    0.5,
-    0.05,
-    materials.black,
-    0,
-    -6,
-    -0.12,
-    landscapeFrame,
-  );
-  for (const x of [-14.85, 14.85]) {
+  // 卓の枠。卓面を囲む正方形で、4 つの辺に同じ縁と細い線を付ける。
+  const tableFrame = new THREE.Group();
+  table.add(tableFrame);
+  mesh(30.7, 30.7, 1.2, 0.65, 0.18, materials.rail, 0, 0, -1.15, tableFrame);
+  mesh(28.6, 28.6, 0.17, 0.5, 0.05, materials.black, 0, 0, -0.12, tableFrame);
+  for (const side of [-1, 1]) {
+    const rail = side * 14.85,
+      trim = side * 14.2;
     mesh(
       1.32,
-      40.5,
+      28.5,
       0.52,
       0.35,
       0.13,
       materials.rail,
-      x,
-      -6,
+      rail,
+      0,
       -0.05,
-      landscapeFrame,
+      tableFrame,
     );
-    mesh(
-      0.075,
-      39.9,
-      0.07,
-      0.035,
-      0.014,
-      materials.trim,
-      Math.sign(x) * 14.2,
-      -6,
-      0.12,
-      landscapeFrame,
-    );
-  }
-  for (const y of [14.85, -26.85]) {
     mesh(
       28.5,
       1.32,
@@ -320,9 +280,21 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       0.13,
       materials.rail,
       0,
-      y,
+      rail,
       -0.05,
-      landscapeFrame,
+      tableFrame,
+    );
+    mesh(
+      0.075,
+      27.9,
+      0.07,
+      0.035,
+      0.014,
+      materials.trim,
+      trim,
+      0,
+      0.12,
+      tableFrame,
     );
     mesh(
       27.9,
@@ -332,9 +304,9 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       0.014,
       materials.trim,
       0,
-      y > 0 ? 14.2 : -26.2,
+      trim,
       0.12,
-      landscapeFrame,
+      tableFrame,
     );
   }
   const seamMat = keep(
@@ -344,21 +316,22 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       opacity: 0.23,
     }),
   );
-  for (const r of [7.65, 7.77]) {
-    const pts = [
-      [-r, -r],
-      [r, -r],
-      [r, r],
-      [-r, r],
-      [-r, -r],
-    ].map(([x, y]) => new THREE.Vector3(x, y, 0.09));
-    table.add(
-      new THREE.Line(
-        keep(new THREE.BufferGeometry()).setFromPoints(pts),
-        seamMat,
-      ),
-    );
-  }
+  const frameGeometry = keep(new THREE.BufferGeometry()).setFromPoints(
+    [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+    ].map(([x, y]) => new THREE.Vector3(x, y, 0)),
+  );
+  const frameLine = () => {
+    const line = new THREE.Line(frameGeometry, seamMat);
+    line.position.z = 0.09;
+    table.add(line);
+    return line;
+  };
+  const riverFrame: [THREE.Line, THREE.Line] = [frameLine(), frameLine()];
   const displayCanvas = document.createElement("canvas");
   displayCanvas.width = displayCanvas.height = CENTER_CANVAS_SIZE;
   const dc = displayCanvas.getContext("2d")!,
@@ -370,17 +343,11 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
   mesh(5.65, 5.65, 0.35, 0.28, 0.075, materials.black, 0, 0, 0.06, centerGroup);
   mesh(5.5, 5.5, 0.32, 0.23, 0.055, materials.case, 0, 0, 0.22, centerGroup);
   const display = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(5.25, 5.25)),
+    keep(new THREE.PlaneGeometry(CENTER_DISPLAY_SIZE, CENTER_DISPLAY_SIZE)),
     keep(new THREE.MeshBasicMaterial({ map: displayTex, toneMapped: false })),
   );
-  display.position.z = 0.557;
+  display.position.z = CENTER_DISPLAY_Z;
   centerGroup.add(display);
-  for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-    const g = new THREE.Group();
-    g.rotation.z = a;
-    centerGroup.add(g);
-    mesh(2.45, 0.17, 0.08, 0.075, 0.025, materials.trim, 0, -2.53, 0.56, g);
-  }
   function paintDisplay({
     snapshot,
     dealer,
@@ -403,16 +370,34 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       dc.translate(CENTER_CANVAS_SIZE / 2, CENTER_CANVAS_SIZE / 2);
       dc.rotate((-i * Math.PI) / 2);
       dc.fillStyle = active === seat ? "#9dd7e8" : "#697784";
-      dc.fillRect(-316, 233, 75, 70);
+      dc.fillRect(WIND_BOX.x, WIND_BOX.y, WIND_BOX.width, WIND_BOX.height);
       dc.fillStyle = active === seat ? "#112c40" : "#e1e8ec";
       dc.font = "bold 56px sans-serif";
       dc.textAlign = "center";
-      dc.fillText(labels.winds[seatOffset(dealer, seat, seats)]!, -279, 287);
+      dc.fillText(
+        labels.winds[seatOffset(dealer, seat, seats)]!,
+        WIND_BOX.x + WIND_BOX.width / 2,
+        WIND_BOX.y + WIND_BOX.height / 2 + 19,
+      );
       dc.fillStyle = "#081322";
       dc.fillRect(SCORE_BOX.x, SCORE_BOX.y, SCORE_BOX.width, SCORE_BOX.height);
       dc.fillStyle = "#f3d35e";
       dc.font = "bold 76px monospace";
-      dc.fillText(String(player.score), 0, 280);
+      dc.fillText(String(player.score), 0, SCORE_BOX.y + SCORE_BOX.height - 10);
+      // リーチ棒の置き場。表示の面より少し暗い色で、浅いくぼみに見せる。
+      dc.fillStyle = "#353f4b";
+      dc.strokeStyle = "#2a323d";
+      dc.lineWidth = 2;
+      dc.beginPath();
+      dc.roundRect(
+        RIICHI_SLOT.x,
+        RIICHI_SLOT.y,
+        RIICHI_SLOT.width,
+        RIICHI_SLOT.height,
+        RIICHI_SLOT.corner,
+      );
+      dc.fill();
+      dc.stroke();
       dc.restore();
     });
     dc.fillStyle = "#222c39";
@@ -443,12 +428,12 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
     handCamera,
     handGroup,
     materials,
-    riverBody,
     tsumogiriBody,
-    landscapeFrame,
+    tableFrame,
     feltSurface,
     fabricTex,
     centerGroup,
+    riverFrame,
     display,
     paintDisplay,
   };

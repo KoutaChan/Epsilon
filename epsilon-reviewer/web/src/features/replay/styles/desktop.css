@@ -1,10 +1,12 @@
-/* PC: 手前の手牌の下に、操作を横一列に並べる。 */
-#epsilon-review-material .em-device[data-layout="desktop"] .em-playback {
+/* PC: 手前の手牌の下に、操作を横一列に並べる。再生の操作と設定のメニューの大きさは、縦の画面の解析の欄でも同じ規則にする。 */
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-playback {
   height: calc(62px * var(--em-pc-ui-scale));
   border-radius: 7px;
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-icon, .em-info > summary) {
   width: calc(62px * var(--em-pc-ui-scale));
   min-width: calc(62px * var(--em-pc-ui-scale));
@@ -12,60 +14,94 @@
   gap: calc(8px * var(--em-pc-ui-scale));
   border-radius: 6px;
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-icon[data-step] {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-icon[data-step] {
   width: calc(128px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   .em-icon.em-scenario-toggle {
   width: calc(128px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-action-label {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-action-label {
   display: inline;
   font-size: calc(22px * var(--em-pc-ui-scale));
   line-height: 1.2;
   font-weight: 500;
 }
+/* Modern の操作バーが卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにし
+   （compact）、それでも収まらなければ「もしも」の文字も外す（minimal）。 */
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-bar="compact"], [data-bar="minimal"])
+  .em-icon[data-step] {
+  width: calc(62px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-bar="minimal"]
+  .em-icon.em-scenario-toggle {
+  width: calc(62px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device:is([data-bar="compact"], [data-bar="minimal"])
+  .em-icon[data-step]
+  .em-action-label,
+#epsilon-review-material
+  .em-device[data-bar="minimal"]
+  .em-scenario-toggle
+  .em-action-label {
+  display: none;
+}
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-icon, .em-info > summary)
   svg {
   width: calc(28px * var(--em-pc-ui-scale));
   height: calc(28px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-round-trigger, .em-seat-trigger) {
   height: calc(62px * var(--em-pc-ui-scale));
   font-size: calc(22px * var(--em-pc-ui-scale));
   gap: calc(8px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-round-trigger {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-round-trigger {
   width: calc(126px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-seat-trigger {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-seat-trigger {
   width: calc(108px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-round-trigger, .em-seat-trigger, .em-round-menu, .em-seat-menu)
   svg {
   width: calc(18px * var(--em-pc-ui-scale));
   height: calc(18px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-round-menu {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-round-menu {
   width: calc(260px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-seat-menu {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-seat-menu {
   width: calc(280px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-round-menu, .em-seat-menu) {
   padding: calc(6px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-round-menu, .em-seat-menu)
   button {
   min-height: calc(62px * var(--em-pc-ui-scale));
@@ -73,35 +109,52 @@
   gap: calc(12px * var(--em-pc-ui-scale));
   font-size: calc(20px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-info-content {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-info-content {
   width: calc(340px * var(--em-pc-ui-scale));
   bottom: calc(70px * var(--em-pc-ui-scale));
   padding: calc(16px * var(--em-pc-ui-scale));
   font-size: calc(20px * var(--em-pc-ui-scale));
   line-height: 1.4;
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-decision-stats {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-decision-stats {
   font-size: inherit;
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-option-toggle {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-option-toggle {
   min-height: calc(62px * var(--em-pc-ui-scale));
   margin-bottom: calc(12px * var(--em-pc-ui-scale));
   font-size: calc(20px * var(--em-pc-ui-scale));
   line-height: 1.4;
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-option-check {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-option-check {
   width: calc(28px * var(--em-pc-ui-scale));
   height: calc(28px * var(--em-pc-ui-scale));
   min-width: calc(28px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-layout="desktop"]
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
   :is(.em-info-content p, .em-info-content a, .em-position, .em-seek-label) {
   font-size: calc(16px * var(--em-pc-ui-scale));
   line-height: 1.5;
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-timeline {
+#epsilon-review-material
+  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-timeline {
   height: calc(62px * var(--em-pc-ui-scale));
+}
+/* 小さい枠の Sidebar: 卓の左上の狭い空きに収まるよう、供託と本場は棒の絵を外して言葉と数だけにする。 */
+#epsilon-review-material .em-device[data-sidebar][data-small] .em-dora-count {
+  padding-top: 4px;
+}
+#epsilon-review-material .em-device[data-sidebar][data-small] .em-point-stick {
+  display: none;
 }
 #epsilon-review-material .em-device[data-layout="desktop"] .em-dora-count {
   padding-top: 8px;
@@ -121,55 +174,49 @@
   width: calc(24px * var(--em-pc-ui-scale));
   height: calc(6px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-layout="desktop"] .em-world-draw {
-  font-size: 14px;
-  line-height: 20px;
-}
-/* PC の名札は 4 席とも同じ形の札にする。暗い地に細い枠、左に風の印、右に名前。幅は名前に合わせ、長い名前は上限の幅で
-   末尾を「…」にする。手番の席は枠と風の印を明るくする。 */
+/* PC の名札は 4 席とも同じ形にする。枠は付けず、風を色の付いた字で、細い区切りの線の右に名前を置く。幅は名前に合わせ、
+   長い名前は上限の幅で末尾を「…」にする。手番の席は風の字と名前を明るくする。 */
 #epsilon-review-material .em-device[data-layout="desktop"] .em-player-label {
   max-width: calc(240px * var(--em-pc-ui-scale));
-  padding: 0 calc(10px * var(--em-pc-ui-scale)) 0
-    calc(3px * var(--em-pc-ui-scale));
-  border: 1px solid #5f819c59;
-  border-radius: calc(6px * var(--em-pc-ui-scale));
-  background: #0a1828d9;
-  box-shadow: 0 2px 8px #0006;
+  gap: 0;
+  color: #d5e2eb;
   font-size: calc(17px * var(--em-pc-ui-scale));
   line-height: 1.2;
-  gap: calc(7px * var(--em-pc-ui-scale));
   white-space: nowrap;
-  text-shadow: none;
+  text-shadow:
+    0 1px 2px #020a12e6,
+    0 0 8px #020a12b3;
 }
 #epsilon-review-material .em-device[data-layout="desktop"] .em-player-wind {
-  display: grid;
-  place-items: center;
-  min-width: calc(22px * var(--em-pc-ui-scale));
-  height: calc(20px * var(--em-pc-ui-scale));
-  border-radius: calc(4px * var(--em-pc-ui-scale));
-  background: #1b3a52;
-  color: #b4dcef;
-  font-size: calc(14px * var(--em-pc-ui-scale));
+  margin-right: calc(8px * var(--em-pc-ui-scale));
+  padding-right: calc(8px * var(--em-pc-ui-scale));
+  border-right: 1px solid #c9dbe84d;
+  color: #8fb2c7;
+  font-size: max(10px, calc(15px * var(--em-pc-ui-scale)));
   font-weight: 700;
-}
-#epsilon-review-material
-  .em-device[data-layout="desktop"]
-  .em-player-label[data-active="true"] {
-  border-color: #8fd8f0b3;
+  line-height: 1;
 }
 #epsilon-review-material
   .em-device[data-layout="desktop"]
   .em-player-label[data-active="true"]
   .em-player-wind {
-  background: #2f7192;
-  color: #effbff;
+  color: #6fdcff;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-player-label[data-active="true"]
+  .em-player-name {
+  color: #ffffff;
+}
+/* PC の形では、卓の枠の外に余る画面にも部品を置く。画面からはみ出す分は、画面の端で切る。 */
+#epsilon-review-material .em-device[data-layout="desktop"] .em-board {
+  overflow: visible;
 }
 #epsilon-review-material
   .em-device[data-layout="desktop"]
   .em-action-candidates {
-  /* 候補欄の中身は、高さの低い画面でも収まる大きさで描く。 */
-  --em-pc-ui-scale: var(--em-pc-candidate-scale);
-  left: calc(20px * var(--em-pc-ui-scale));
+  /* 枠が画面の左右の真ん中にあっても、候補欄は画面の左の端に寄せる。 */
+  left: calc(20px * var(--em-pc-ui-scale) - var(--em-frame-left));
   top: var(--em-action-candidates-top, 35%);
   /* 牌 4 枚と損失、「打牌（ツモ切り）」を 1 行に収める幅。 */
   width: calc(184px * var(--em-pc-ui-scale));
@@ -192,6 +239,23 @@
   min-height: calc(70px * var(--em-pc-ui-scale));
   padding: calc(7px * var(--em-pc-ui-scale)) calc(10px * var(--em-pc-ui-scale));
 }
+/* 小さい枠の Modern: 候補欄の行の余白を詰めて、上家の名札の下に 3 件が収まる高さにする。 */
+#epsilon-review-material
+  .em-device[data-small]:not([data-sidebar])
+  .em-action-heading {
+  margin-bottom: calc(4px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-small]:not([data-sidebar])
+  .em-action-list {
+  gap: calc(4px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-device[data-small]:not([data-sidebar])
+  .em-action-row {
+  min-height: 0;
+  padding: calc(4px * var(--em-pc-ui-scale)) calc(10px * var(--em-pc-ui-scale));
+}
 #epsilon-review-material .em-device[data-layout="desktop"] .em-choice-line {
   min-height: calc(26px * var(--em-pc-ui-scale));
   align-items: flex-start;
@@ -213,7 +277,7 @@
 #epsilon-review-material
   .em-device[data-layout="desktop"]
   small.em-choice-preference {
-  font-size: calc(15px * var(--em-pc-ui-scale));
+  font-size: max(10px, calc(15px * var(--em-pc-ui-scale)));
   line-height: 1.2;
 }
 #epsilon-review-material .em-device[data-layout="desktop"] .em-choice-tiles {

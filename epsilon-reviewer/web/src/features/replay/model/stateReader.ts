@@ -114,7 +114,8 @@ function applySplice<T>(
 }
 
 /**
- * 対局全体で最も広い席の列の幅（副露だけで測る）に、余白 0.4 を足して返す。両方のカメラは、対局の間ずっとこの幅で固定する。
+ * 対局全体で最も広い席の列を置く幅を返す。幅は、席の副露から measure で測る。両方のカメラは、対局の間ずっとこの幅で
+ * 固定する。
  */
 export function maximumPlayerRowWidth(
   model: ReplayModel,
@@ -132,5 +133,24 @@ export function maximumPlayerRowWidth(
           width = Math.max(width, measure(row));
         }
   }
-  return width + 0.4;
+  return width;
+}
+
+/** 対局全体で、1 つの席の河に並ぶ牌が最も多くなるときの枚数を返す。鳴かれた牌は河に並ばないので数えない。 */
+export function maximumRiverLength(model: ReplayModel): number {
+  const shown = (river: PlayerSnapshot["river"]) =>
+    river.reduce((count, discard) => count + (discard.called ? 0 : 1), 0);
+  let length = 0;
+  for (const round of model.rounds) {
+    const rivers = round.start.players.map((player) => player.river);
+    for (const river of rivers) length = Math.max(length, shown(river));
+    for (const delta of round.deltas)
+      for (const change of delta.players ?? [])
+        if (change.river !== undefined) {
+          const river = applySplice(rivers[change.seat]!, change.river);
+          rivers[change.seat] = river;
+          length = Math.max(length, shown(river));
+        }
+  }
+  return length;
 }

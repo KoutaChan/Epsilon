@@ -1,15 +1,21 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 import { useTableStyle } from "../../../device/tableStyle.ts";
-import { screenForm, type ScreenForm, type Viewport } from "./screenForm.ts";
+import {
+  screenForm,
+  screenFrame,
+  type Frame,
+  type ScreenForm,
+  type Viewport,
+} from "./screenForm.ts";
 
 export interface Screen {
-  /** 再生の画面の大きさ。 */
-  readonly viewport: Viewport;
   readonly form: ScreenForm;
+  /** 卓と部品を並べる枠。 */
+  readonly frame: Frame;
 }
 
 /**
- * 再生の画面の大きさを測り、卓の見せ方と合わせて画面の形を決める。
+ * 再生の画面の大きさを測り、卓の見せ方と合わせて画面の形と、卓と部品を並べる枠を決める。
  *
  * @param root 再生の画面のいちばん外の要素
  */
@@ -34,5 +40,6 @@ export function useScreen(root: RefObject<HTMLElement | null>): Screen {
     observer.observe(element);
     return () => observer.disconnect();
   }, [root]);
-  return { viewport, form: screenForm(viewport, tableStyle) };
+  const form = screenForm(viewport, tableStyle);
+  return { form, frame: screenFrame(viewport, form) };
 }

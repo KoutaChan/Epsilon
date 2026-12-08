@@ -31,6 +31,7 @@ export function CandidateRow({
   detail,
   valued,
   outside,
+  yielding,
   original,
   onCall,
 }: {
@@ -43,6 +44,8 @@ export function CandidateRow({
   valued: boolean;
   /** 上位に入らなかった実際の選択として、区切って出す行か。 */
   outside: boolean;
+  /** 欄が収まらないときに、上位に入らなかった実際の選択へ場所を譲る行か。 */
+  yielding: boolean;
   /** 元の局面の同じ行動の候補。元の局面と比べていなければ undefined、元の局面に無い行動なら null。 */
   original: OriginalCandidate | null | undefined;
   /** 行を押したときに、鳴いた後の打牌へ進む関数。進めない行では null。 */
@@ -119,7 +122,7 @@ export function CandidateRow({
     : description;
   return (
     <li
-      className={`${detail ? "em-review-row em-review-action" : "em-action-row"}${rank === 1 ? " is-top" : ""}${outside ? " is-outside" : ""}${onCall ? " is-callable" : ""}`}
+      className={`${detail ? "em-review-row em-review-action" : "em-action-row"}${rank === 1 ? " is-top" : ""}${outside ? " is-outside" : ""}${yielding ? " is-yielding" : ""}${onCall ? " is-callable" : ""}`}
       aria-label={next ? t("candidate.withNext", { label, next }) : label}
       {...(onCall && {
         role: "button",

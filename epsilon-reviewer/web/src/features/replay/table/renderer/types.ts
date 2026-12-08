@@ -1,13 +1,13 @@
 import type { EventKind, TableState } from "@epsilon-reviewer/protocol/result";
 import type { SeatSlot } from "../../model/seats.ts";
 import type { ScreenForm } from "../../screen/screenForm.ts";
+import type { Bleed } from "./bleed.ts";
 
 export type { SeatSlot } from "../../model/seats.ts";
 
 export interface TableLabels {
   readonly remaining: string;
   readonly loadingTiles: string;
-  readonly draw: string;
   /** 局の短い名前。 */
   readonly round: string;
   /** 東南西北の短い名前。 */
@@ -25,8 +25,10 @@ export interface TableFrame {
   readonly animateDraw: boolean;
   /** 画面の形。牌の並べ方、カメラの収め方、名札の置き方を決める。 */
   readonly form: ScreenForm;
-  /** PC の画面の部品の縮尺（画面の幅 / 1440）。 */
+  /** 部品と間隔の縮尺。PC の形では枠の幅 / 1440、電話の形では 1。 */
   readonly uiScale: number;
+  /** 卓の絵を、卓の枠の外まで描く幅と高さ。 */
+  readonly bleed: Bleed;
   readonly labels: TableLabels;
   /** もしもの当たり判定を作って送るか（`onTargets` で受け取る）。 */
   readonly targets: boolean;
@@ -58,7 +60,7 @@ export interface TableTargets {
 export interface TableHost {
   /** #epsilon-review-material。描いた後に data-ready を付ける。 */
   readonly root: HTMLElement;
-  /** .em-board。描画の canvas と名札の層をここに置く。 */
+  /** .em-board。卓の枠。名札の層をここに置き、描画の canvas はこの枠に合わせて root に置く。 */
   readonly board: HTMLElement;
   /** .em-device。カメラを合わせた後の各部の位置を、ここの CSS 変数に書く。 */
   readonly device: HTMLElement;

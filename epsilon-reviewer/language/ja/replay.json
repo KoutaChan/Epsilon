@@ -68,7 +68,6 @@
   "replay.loadingTiles": "牌画像を読み込み中…",
   "replay.draw": "ツモ",
   "candidate.heading": "AI選択率",
-  "candidate.all": "全{count}件",
   "candidate.top": "上位{count}件",
   "candidate.chosen": "実際の選択",
   "candidate.description": "{action}、AI選択率 {rate}パーセント",

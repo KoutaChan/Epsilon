@@ -3,7 +3,7 @@
   position: relative;
   width: 100%;
   height: 100dvh;
-  overflow: hidden;
+  overflow: clip;
   background: #0b203e;
   color-scheme: dark;
   font-family: "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
@@ -48,25 +48,19 @@
   min-width: 0;
   isolation: isolate;
 }
-#epsilon-review-material .em-app {
-  overflow: clip;
+/* .em-device は卓と部品を並べる枠。位置と大きさは画面の大きさと形から決めて、要素に直に書く。 */
+#epsilon-review-material .em-device {
+  position: absolute;
 }
 #epsilon-review-material .em-board {
   overflow: hidden;
 }
-#epsilon-review-material :is(.em-physical-canvas, .em-scene-labels) {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
+/* 卓の絵は、卓の枠の外に余る画面まで続けて描く。canvas は枠の下の層に置き、位置と大きさは描画が決める。 */
 #epsilon-review-material .em-physical-canvas {
+  position: absolute;
   display: block;
   z-index: 0;
-}
-#epsilon-review-material .em-scene-labels {
-  z-index: 2;
+  pointer-events: none;
 }
 /* 卓の読み上げ用の文（今のイベント・手牌・河・副露）。画面には出さない。 */
 #epsilon-review-material .em-sr-only {
@@ -76,18 +70,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   pointer-events: none;
-  white-space: nowrap;
-}
-#epsilon-review-material .em-world-draw {
-  position: absolute;
-  transform: translate(-50%, 0);
-  padding: 1px 5px;
-  background: #b8e9f6;
-  color: #0c344b;
-  box-shadow: 0 1px 4px #0007;
-  border-radius: 3px;
-  font-size: 11px;
-  line-height: 17px;
   white-space: nowrap;
 }
 

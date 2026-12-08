@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { widenProjection } from "./bleed.ts";
 import { createComposition, type Anchors } from "./composition.ts";
 import { createLabels } from "./labels.ts";
 import { createTableScene } from "./scene.ts";
@@ -31,6 +32,7 @@ const PIXEL_BUDGET = 12000000;
 export function createTableRenderer(
   host: TableHost,
   rowWidth: number,
+  riverRows: number,
   events: TableEvents,
 ): TableRenderer {
   const { root, board, device } = host;
@@ -50,17 +52,13 @@ export function createTableRenderer(
   const context = presentation.getContext("2d", { alpha: false })!;
   presentation.className = "em-physical-canvas";
   presentation.setAttribute("aria-hidden", "true");
-  board.prepend(presentation);
-  const overlay = document.createElement("div");
-  overlay.className = "em-scene-labels";
-  overlay.setAttribute("aria-hidden", "true");
-  board.append(overlay);
+  root.prepend(presentation);
 
   const table = createTableScene(renderer);
-  const composition = createComposition(table, rowWidth);
-  const annotations = createLabels(host, table, composition);
+  const composition = createComposition(table, rowWidth, riverRows);
+  const labels = createLabels(host, table, composition);
   const textures = loadTileTextures(renderer, schedule, reportError);
-  const tiles = createTileLayer(overlay, table, textures, rowWidth);
+  const tiles = createTileLayer(table, textures, rowWidth, riverRows);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let current: TableFrame | null = null;
   let tileFrame: TileFrame | null = null;
@@ -68,24 +66,38 @@ export function createTableRenderer(
   let disposed = false,
     lost = false,
     raf = 0;
+  // 卓の枠の大きさと、その外に描く分を合わせた canvas の大きさ（px）。
   let width = 0,
     height = 0,
+    sceneWidth = 0,
+    sceneHeight = 0,
     arrival: THREE.Group | null = null,
     arrivalStart = 0;
   let densityQuery: MediaQueryList;
-  // もしもの欄の大きさが変わったら、名札を置き直して欄を避ける。
-  const panelObserver = new ResizeObserver(schedule);
-  let observedPanel: HTMLElement | null = null,
+  // もしもの欄と、卓の左に重ねる候補欄の大きさが変わったら、名札と候補欄を置き直す。
+  const overlayObserver = new ResizeObserver(schedule);
+  let observedOverlays: readonly (HTMLElement | null)[] = [],
     emittedTargets: TableTargets | null = null;
 
   function reportError(error: unknown) {
     events.onError(error instanceof Error ? error : new Error(String(error)));
   }
 
+  /** 表示用の canvas を、卓の枠とその外に描く分を合わせた所に重ねる。 */
+  function placePresentation() {
+    const { left, top } = current!.bleed;
+    const frame = board.getBoundingClientRect(),
+      origin = root.getBoundingClientRect();
+    presentation.style.left = frame.left - origin.left - left + "px";
+    presentation.style.top = frame.top - origin.top - top + "px";
+    presentation.style.width = sceneWidth + "px";
+    presentation.style.height = sceneHeight + "px";
+  }
+
   function resizePresentation() {
     const scale = devicePixelRatio;
-    const w = Math.max(1, Math.round(width * scale));
-    const h = Math.max(1, Math.round(height * scale));
+    const w = Math.max(1, Math.round(sceneWidth * scale));
+    const h = Math.max(1, Math.round(sceneHeight * scale));
     if (presentation.width !== w || presentation.height !== h) {
       presentation.width = w;
       presentation.height = h;
@@ -111,13 +123,17 @@ export function createTableRenderer(
         emitTargets();
       }
     }
-    annotations.animate();
+    // 描く間だけ、卓の枠に合わせてある投影を、枠の外まで広げた canvas に合わせる。
+    const narrow = [table.camera, table.handCamera].map((camera) =>
+      widenProjection(camera, width, height, current!.bleed),
+    );
     renderer.autoClear = true;
     renderer.render(table.scene, table.camera);
     renderer.autoClear = false;
     renderer.clearDepth();
     renderer.render(table.handScene, table.handCamera);
     renderer.autoClear = true;
+    for (const restore of narrow) restore();
     resizePresentation();
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
@@ -145,20 +161,41 @@ export function createTableRenderer(
     width = board.clientWidth;
     height = board.clientHeight;
     if (!width || !height) return;
+    const { left, right, top } = current.bleed;
+    sceneWidth = width + left + right;
+    sceneHeight = height + top;
+    placePresentation();
     const ratio = Math.min(
       Math.max(3, Math.min(4, devicePixelRatio * 1.5)),
-      Math.sqrt(PIXEL_BUDGET / (width * height)),
-      renderer.capabilities.maxTextureSize / width,
-      renderer.capabilities.maxTextureSize / height,
+      Math.sqrt(PIXEL_BUDGET / (sceneWidth * sceneHeight)),
+      renderer.capabilities.maxTextureSize / sceneWidth,
+      renderer.capabilities.maxTextureSize / sceneHeight,
     );
     if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-    renderer.setSize(width, height, false);
+    renderer.setSize(sceneWidth, sceneHeight, false);
+    // 牌はドラ表示（供託・本場を含む）の矩形に入れない。大きさは画面に置かれた要素から測る。上家と下家の名札は、
+    // 卓の枠の外に見えている所（絵を描き足す幅と同じ）まで使える。
+    const hudRect = host.dora.getBoundingClientRect(),
+      boardRect = board.getBoundingClientRect();
     writeAnchors(
       composition.fit(
         width,
         height,
         current.form,
         host.playback()?.offsetHeight ?? 0,
+        current.uiScale,
+        hudRect.width && hudRect.height
+          ? {
+              left: hudRect.x - boardRect.x,
+              width: hudRect.width,
+              height: hudRect.height,
+            }
+          : null,
+        {
+          left,
+          right,
+          tag: labels.sideTagRoom(current.form, current.uiScale),
+        },
       ),
     );
     board.setAttribute("aria-busy", String(textures.pending > 0));
@@ -172,12 +209,12 @@ export function createTableRenderer(
       context.textBaseline = "middle";
       context.fillText(
         current.labels.loadingTiles,
-        presentation.width / 2,
-        presentation.height / 2,
+        (left + width / 2) * scale,
+        (top + height / 2) * scale,
       );
       return;
     }
-    const frame = tiles.update(current);
+    const frame = tiles.update(current, anchors!.slots);
     tileFrame = frame;
     if (frame.rebuilt) {
       // 前のツモ牌がまだ届く途中なら、届いた位置に置く。その席を作り直したなら、その牌はもう消えている。
@@ -185,29 +222,29 @@ export function createTableRenderer(
       arrival = frame.arrival;
       arrivalStart = performance.now();
     }
-    for (const annotation of frame.annotations)
-      if (annotation.element.textContent !== current.labels.draw)
-        annotation.element.textContent = current.labels.draw;
-    watchPanel();
-    annotations.update(
+    watchOverlays();
+    labels.update(
       width,
       height,
       current.form,
       current.uiScale,
       anchors!.handTop,
-      frame.annotations,
+      anchors!.slots,
     );
     table.paintDisplay(current);
     render();
     emitTargets();
   }
 
-  function watchPanel() {
-    const panel = host.panel();
-    if (panel === observedPanel) return;
-    if (observedPanel) panelObserver.unobserve(observedPanel);
-    if (panel) panelObserver.observe(panel);
-    observedPanel = panel;
+  function watchOverlays() {
+    const overlays = [host.panel(), host.candidates()];
+    overlays.forEach((overlay, index) => {
+      const previous = observedOverlays[index] ?? null;
+      if (overlay === previous) return;
+      if (previous) overlayObserver.unobserve(previous);
+      if (overlay) overlayObserver.observe(overlay);
+    });
+    observedOverlays = overlays;
   }
 
   // 当たり判定は、形が変わったときだけ送る。
@@ -278,7 +315,7 @@ export function createTableRenderer(
       disposed = true;
       cancelAnimationFrame(raf);
       resizeObserver.disconnect();
-      panelObserver.disconnect();
+      overlayObserver.disconnect();
       densityQuery.removeEventListener("change", densityChanged);
       renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       renderer.domElement.removeEventListener(
@@ -290,7 +327,6 @@ export function createTableRenderer(
       renderer.dispose();
       renderer.forceContextLoss();
       presentation.remove();
-      overlay.remove();
       delete root.dataset.ready;
     },
   };

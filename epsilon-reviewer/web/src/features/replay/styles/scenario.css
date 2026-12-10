@@ -1,11 +1,100 @@
-/* もしも: もしもを始めるボタン。もしもの間は薄紫にする。操作バーの中の置き場所は、画面の形ごとのファイルで決める。 */
+/* もしも: もしもを始める・終えるボタン。AI の候補の見出しの左に置き、もしもの間は薄紫にする。大きさは見出しの文字に
+   合わせ、見出しの 1 行目の真ん中に置く。行より高いボタンは上下にはみ出させ、行の高さは変えない。小さい画面でも指で
+   押せるように、押せる範囲は 32px 四方より小さくしない。 */
 #epsilon-review-material .em-scenario-toggle {
+  --em-scenario-toggle-size: 1.4em;
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  min-width: var(--em-scenario-toggle-size);
+  height: var(--em-scenario-toggle-size);
+  margin-block: calc((1lh - var(--em-scenario-toggle-size)) / 2);
+  margin-right: 0.25em;
+  padding: 0 0.5em;
+  border: 0;
+  border-radius: 5px;
+  background: #153149;
   color: #dcd2ff;
+  pointer-events: auto;
 }
-#epsilon-review-material .em-playback .em-scenario-toggle[aria-pressed="true"] {
+#epsilon-review-material .em-scenario-toggle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+}
+#epsilon-review-material .em-scenario-toggle svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+#epsilon-review-material .em-scenario-toggle-label {
+  font-size: 0.85em;
+  line-height: 1;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-scenario-toggle:hover:not(:disabled) {
+  background: #294960;
+}
+#epsilon-review-material .em-scenario-toggle[aria-pressed="true"],
+#epsilon-review-material .em-scenario-toggle[aria-pressed="true"]:hover {
   background: #3a3168;
   box-shadow: inset 0 0 0 1px #b8a3ffa0;
   color: #f4f0ff;
+}
+/* 卓に重ねる候補欄は狭いので、印だけの小さいボタンにする。見出しの文言はボタンの右の幅に収め、件数や「戻る」が
+   同じ行に入らなければ、次の行の右の端へ送る。 */
+#epsilon-review-material .em-action-candidates .em-scenario-toggle {
+  --em-scenario-toggle-size: 1.2em;
+  margin-right: 0;
+  padding: 0;
+}
+#epsilon-review-material .em-action-candidates .em-scenario-toggle-label {
+  display: none;
+}
+#epsilon-review-material .em-action-candidates .em-action-heading {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+#epsilon-review-material .em-action-candidates .em-action-title {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+#epsilon-review-material
+  .em-action-candidates
+  .em-action-heading
+  :is(small, .em-scenario-back) {
+  margin-left: auto;
+}
+/* 解析の欄では、ボタンを見出しの行より少し高くする。 */
+#epsilon-review-material .em-device[data-panel] .em-scenario-toggle {
+  --em-scenario-toggle-size: 1.6em;
+}
+/* 縦の画面の一覧の見出しは文字が小さいので、ボタンを指で押せる高さにする。 */
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-scenario-toggle {
+  --em-scenario-toggle-size: 28px;
+  padding: 0 10px;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-scenario-toggle
+  svg {
+  width: 16px;
+  height: 16px;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-scenario-toggle-label {
+  font-size: 12px;
 }
 
 /* もしも: 卓の上の当たり判定。形は、3D の牌と中央の表示から描画が求めた輪郭。 */
@@ -94,6 +183,63 @@
   position: static;
   width: auto;
   margin-bottom: 14px;
+}
+/* 小さい枠の Modern の、卓の右上の小さい欄。同じ作りのまま、対面の手牌と下家の副露の手前で止まる幅に詰める。ボタンの
+   高さと印のボタンの幅は、指で押せる 32px にする。 */
+#epsilon-review-material .em-scenario-panel[data-place="tableSmall"] {
+  --w: 0.8px;
+  min-width: 164px;
+}
+/* 卓の右の欄の、候補と指標の間に置く 1 行。左に今の状態、右に解析と 2 つのボタンを並べる。見出しの「もしも」は、候補の
+   見出しのボタンが示すので出さない。ボタンの高さと印のボタンの幅は、指で押せる 32px にする。左右の端は、欄の中身の
+   端にそろえる。 */
+#epsilon-review-material .em-scenario-panel[data-place="bar"] {
+  --w: 0.8px;
+  position: static;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--w));
+  width: auto;
+  min-width: 0;
+  margin: 0 calc(22px * var(--em-pc-ui-scale)) calc(8px * var(--em-pc-ui-scale));
+  padding: calc(4 * var(--w)) calc(4 * var(--w)) calc(4 * var(--w))
+    calc(10 * var(--w));
+  background: #3a316859;
+  box-shadow: inset 0 0 0 1px #b8a3ff47;
+}
+#epsilon-review-material
+  .em-device[data-small]
+  .em-scenario-panel[data-place="bar"] {
+  margin-inline: calc(14px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-head {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+}
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-head
+  strong {
+  display: none;
+}
+/* 今の状態は、幅に入らなければ 2 行に折り返す。 */
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-state {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-actions {
+  flex: none;
+  grid-template-columns: auto auto auto;
 }
 #epsilon-review-material .em-scenario-head {
   display: flex;
@@ -358,6 +504,7 @@
 /* もしも: 候補欄。見出しにバッジを付け、その下に元の局面との比較を 1 行足す。 */
 /* 見出しは単語の途中で折り返さない。英語の見出しは長いので、もしものバッジが入らなければ次の行へ送る。 */
 #epsilon-review-material .em-action-title {
+  flex: 1 1 auto;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;

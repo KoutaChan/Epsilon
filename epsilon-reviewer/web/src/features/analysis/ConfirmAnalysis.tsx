@@ -59,7 +59,7 @@ export function ConfirmAnalysis({
             </button>
           ))}
         </div>
-        <p>{t("confirm.allPlayers")}</p>
+        <p>{t("confirm.allPlayers", { count: seats })}</p>
       </fieldset>
       <div className="confirm-footer">
         <p>{t("confirm.saved")}</p>

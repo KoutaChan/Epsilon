@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import {
+  isOnTable,
   LAYOUT_OF,
   SCENARIO_PANEL,
+  SMALL_SCENARIO_PANEL,
+  type ScenarioPlace,
   type ScreenForm,
 } from "../../screen/screenForm.ts";
 import type { Composition } from "./composition.ts";
@@ -79,6 +82,8 @@ export interface Labels {
    * @param uiScale 部品と間隔の縮尺
    * @param handTop 手前の手牌の上端（px）
    * @param slots 画面に合わせた他家の席ごとの範囲
+   * @param scenarioPlace もしもの操作を出す所と形。卓の右上（ドラ表示と左右対称の所）に開く形では、閉じている間も
+   *   その場所を空けておく
    */
   update(
     width: number,
@@ -87,6 +92,7 @@ export interface Labels {
     uiScale: number,
     handTop: number,
     slots: Readonly<Record<OpponentSlot, RowSlot>>,
+    scenarioPlace: ScenarioPlace,
   ): void;
   /**
    * 横長の形で、上家と下家の名札が列の外の端から要る幅（px）。名前を切った名札の幅に、列との間と画面の端との間を
@@ -395,21 +401,31 @@ export function createLabels(
       right: Math.min(window.innerWidth, d.right) - sidebar - b.left,
     };
   }
-  function layoutPlayerLabels(rules: NameTagRules, uiScale: number) {
+  function layoutPlayerLabels(
+    rules: NameTagRules,
+    uiScale: number,
+    scenarioPlace: ScenarioPlace,
+  ) {
     const visible = visibleSpan();
     const own = ownTiles();
     const blocked = tileAreas(own);
     const dora = domBox(doraElement);
     blocked.push(dora);
-    if (rules.reservesPanel) {
+    if (isOnTable(scenarioPlace)) {
       // もしもの欄は、ドラ表示と同じ高さの所に、卓の右の端から --em-hud-inset（ドラ表示を画面の枠の左の端から離す
       // 長さ）だけ離して開く。ドラ表示の小さい枠では、欄のほうが大きい。
       const inset = parseFloat(device.style.getPropertyValue("--em-hud-inset")),
-        w = Math.max(dora.w, SCENARIO_PANEL.minWidth),
+        small = scenarioPlace === "tableSmall",
+        w = Math.max(
+          dora.w,
+          small ? SMALL_SCENARIO_PANEL.minWidth : SCENARIO_PANEL.minWidth,
+        ),
         h = Math.max(
           dora.h,
           SCENARIO_PANEL.height *
-            Math.max(SCENARIO_PANEL.minimumScale, uiScale),
+            (small
+              ? SMALL_SCENARIO_PANEL.scale
+              : Math.max(SCENARIO_PANEL.minimumScale, uiScale)),
         );
       blocked.push({
         x: width - (Number.isNaN(inset) ? dora.x : inset) - w,
@@ -544,7 +560,7 @@ export function createLabels(
     device.style.setProperty("--em-action-candidates-top", top + "px");
   }
   return {
-    update(w, h, nextForm, uiScale, handTop, slots) {
+    update(w, h, nextForm, uiScale, handTop, slots, scenarioPlace) {
       width = w;
       height = h;
       form = nextForm;
@@ -559,6 +575,7 @@ export function createLabels(
         form,
         uiScale,
         handTop,
+        scenarioPlace,
         ...(["east", "north", "west"] as const).map(
           (seat) =>
             `${slots[seat].left.toFixed(3)}:${slots[seat].right.toFixed(3)}`,
@@ -575,7 +592,7 @@ export function createLabels(
       ].join("|");
       if (key !== placed) {
         placed = key;
-        layoutPlayerLabels(rules, uiScale);
+        layoutPlayerLabels(rules, uiScale, scenarioPlace);
       }
       placeCandidates(rules, uiScale);
     },

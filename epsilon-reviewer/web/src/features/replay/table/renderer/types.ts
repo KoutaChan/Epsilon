@@ -1,6 +1,6 @@
 import type { EventKind, TableState } from "@epsilon-reviewer/protocol/result";
 import type { SeatSlot } from "../../model/seats.ts";
-import type { ScreenForm } from "../../screen/screenForm.ts";
+import type { ScenarioPlace, ScreenForm } from "../../screen/screenForm.ts";
 import type { Bleed } from "./bleed.ts";
 
 export type { SeatSlot } from "../../model/seats.ts";
@@ -27,6 +27,8 @@ export interface TableFrame {
   readonly form: ScreenForm;
   /** 部品と間隔の縮尺。PC の形では枠の幅 / 1440、電話の形では 1。 */
   readonly uiScale: number;
+  /** もしもの操作を出す所と形。卓の右上に開く形では、閉じている間も、名札をその場所に置かない。 */
+  readonly scenarioPlace: ScenarioPlace;
   /** 卓の絵を、卓の枠の外まで描く幅と高さ。 */
   readonly bleed: Bleed;
   readonly labels: TableLabels;

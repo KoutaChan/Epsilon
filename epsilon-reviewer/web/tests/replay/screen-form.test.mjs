@@ -7,11 +7,13 @@ import {
   MINIMUM_UI_SCALE,
   MODERN_SIDE,
   REVIEW_PLACE,
+  SCENARIO_PANEL,
   SMALLEST_SCALED_FRAME,
   barForm,
   isBelow,
   isPanel,
   isSmall,
+  scenarioPlace,
   screenForm,
   screenFrame,
   sidebarWidth,
@@ -30,7 +32,7 @@ const STYLES = ["sidebar", "modern"];
 /** 横に持った電話の画面の大きさと、枠の大きさ、Sidebar で卓に残る幅、Modern の操作バーの形。 */
 const PHONE_LANDSCAPE = [
   { width: 667, height: 375, frame: [667, 375], table: 427, bar: "compact" },
-  { width: 740, height: 360, frame: [740, 360], table: 474, bar: "compact" },
+  { width: 740, height: 360, frame: [740, 360], table: 474, bar: "full" },
   { width: 844, height: 390, frame: [844, 390], table: 564, bar: "full" },
   { width: 932, height: 430, frame: [922, 430], table: 642, bar: "full" },
 ];
@@ -95,6 +97,36 @@ test("the Sidebar style keeps the review panel beside the table on a wide screen
       form,
     );
   }
+});
+
+test("the what-if controls open at the top right of the table, in a row of the Sidebar column where the panel no longer shrinks with the table and at the head of the list on a phone held upright", () => {
+  const placeOf = (viewport, style) =>
+    scenarioPlace(screenFrame(viewport, style), style);
+  for (const viewport of PC) {
+    const label = `${viewport.width}x${viewport.height}`;
+    // Sidebar では、欄の中の縮尺が下限になる枠（1024×600）なら、卓の右の欄の中の 1 行にする。
+    assert.equal(
+      placeOf(viewport, "sidebar"),
+      viewport.width === 1024 ? "bar" : "table",
+      label,
+    );
+    assert.equal(placeOf(viewport, "modern"), "table", label);
+  }
+  // 欄の中の縮尺が下限になるのは、枠の幅が 1440 × 下限より狭いとき。
+  const floor = Math.ceil(
+    SCENARIO_PANEL.minimumScale * DESKTOP_REFERENCE_WIDTH,
+  );
+  assert.equal(placeOf({ width: floor - 1, height: 720 }, "sidebar"), "bar");
+  assert.equal(placeOf({ width: floor, height: 720 }, "sidebar"), "table");
+  // 横に持った電話では、Sidebar は卓の右の欄の中の 1 行に、Modern は卓の右上の小さい欄にする。
+  for (const viewport of PHONE_LANDSCAPE) {
+    const label = `${viewport.width}x${viewport.height}`;
+    assert.equal(placeOf(viewport, "sidebar"), "bar", label);
+    assert.equal(placeOf(viewport, "modern"), "tableSmall", label);
+  }
+  for (const viewport of PHONE_PORTRAIT)
+    for (const form of ["portraitSidebar", "portrait"])
+      assert.equal(scenarioPlace(viewport, form), "head", form);
 });
 
 test("the frame of a low screen widens past 16:9 up to the smallest scaled frame and its parts stop shrinking at the floor", () => {

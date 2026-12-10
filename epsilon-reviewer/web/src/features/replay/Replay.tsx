@@ -22,6 +22,7 @@ import {
   isPanel,
   LAYOUT_OF,
   REVIEW_PLACE,
+  scenarioPlace,
 } from "./screen/screenForm.ts";
 import { screenAttributes, screenVariables } from "./screen/screenStyle.ts";
 import { useRotateHint } from "./screen/useRotateHint.ts";
@@ -76,6 +77,7 @@ function ReplayScreen({
   });
   const { form } = screen;
   const place = REVIEW_PLACE[form];
+  const controlsPlace = scenarioPlace(screen.frame, form);
   const rotateHint = useRotateHint(LAYOUT_OF[form] === "portrait");
   const jumps = useDecisionJumps(playback, timelines);
   const share =
@@ -89,7 +91,6 @@ function ReplayScreen({
     <PlaybackControls
       elements={elements}
       playback={playback}
-      scenario={scenario}
       jumps={isPanel(place) ? jumps : null}
       onBack={onBack}
       backLabel={backLabel}
@@ -130,7 +131,7 @@ function ReplayScreen({
               playback={playback}
               scenario={scenario}
               controls={playbackControls}
-              inlineScenario={isBelow(place)}
+              scenarioPlace={controlsPlace}
             />
           )}
           {place === "list" && (
@@ -146,6 +147,7 @@ function ReplayScreen({
             scenario={scenario}
             targets={table.targets}
             place={place}
+            scenarioPlace={controlsPlace}
           />
           {/* 編集の吹き出しは卓の外の層に浮かべ、手牌の上にある再生の操作より手前に出す。 */}
           {stage === "table" &&

@@ -35,8 +35,8 @@ export type ReviewPlace = "table" | "side" | "below" | "list";
 
 /**
  * 形ごとの、解析の内容を出す所。再生の操作は、side・below では同じ欄に、ほかでは卓に重ねる操作バーに置く。縦の画面
- * （below・list）では、もしもの操作を欄か一覧の先頭に置き、編集の欄を候補の代わりに出す。横長の画面では、もしもの操作を
- * 卓の右上に置き、編集の欄を卓の上に浮かべる。
+ * （below・list）では、もしもの編集の欄を候補の代わりに出す。横長の画面では、編集の欄を卓の上に浮かべる。もしもの
+ * 操作を出す所は scenarioPlace が決める。
  */
 export const REVIEW_PLACE: Readonly<Record<ScreenForm, ReviewPlace>> = {
   sidebar: "side",
@@ -53,6 +53,23 @@ export function isBelow(place: ReviewPlace): place is "below" | "list" {
 /** 解析の欄（AI の候補・解析の指標・再生の操作）を卓の外に置く所か。 */
 export function isPanel(place: ReviewPlace): place is "side" | "below" {
   return place === "side" || place === "below";
+}
+
+/**
+ * もしもの操作（今の状態と、解析する・元の局面を表示・すべて元に戻すのボタン）を出す所と形。
+ *
+ * - table: 卓の右上。ドラ表示と左右対称の所に、ドラ表示と同じ幅の欄を開く。
+ * - tableSmall: 卓の右上。同じ所に、同じ作りを詰めた小さい欄を開く。
+ * - bar: 卓の右の欄の、候補と指標の間の 1 行。
+ * - head: 卓の下の欄か一覧の先頭。
+ */
+export type ScenarioPlace = "table" | "tableSmall" | "bar" | "head";
+
+/** もしもの操作を卓の右上に開く形か。 */
+export function isOnTable(
+  place: ScenarioPlace,
+): place is "table" | "tableSmall" {
+  return place === "table" || place === "tableSmall";
 }
 
 /** 横長の画面で卓と部品を並べる枠の、幅と高さの比。 */
@@ -99,13 +116,12 @@ export const SCENARIO_PANEL = {
   height: 83.4,
   minimumScale: 0.85,
 } as const;
+/** 卓の右上に開く小さいもしもの欄の、幅の下限（px）と、欄の中の縮尺（scenario.css の値）。 */
+export const SMALL_SCENARIO_PANEL = { minWidth: 164, scale: 0.8 } as const;
 /** Modern の操作バーの形ごとの幅（縮尺が 1 のときの px）。desktop.css の部品の幅の和。 */
-export const BAR_WIDTHS = { full: 742, compact: 610, minimal: 544 } as const;
+export const BAR_WIDTHS = { full: 614, compact: 482 } as const;
 
-/**
- * Modern の操作バーの形。full は全部のボタンに文字を付ける。compact は「戻る」「進む」を、minimal は「もしも」も
- * 矢印と印だけにして幅を詰める。
- */
+/** Modern の操作バーの形。full は全部のボタンに文字を付ける。compact は「戻る」「進む」を矢印だけにして幅を詰める。 */
 export type BarForm = keyof typeof BAR_WIDTHS;
 
 /**
@@ -163,6 +179,22 @@ export function isSmall(frame: Viewport, form: ScreenForm): boolean {
 }
 
 /**
+ * もしもの操作を出す所と形。縦の形では卓の下の欄か一覧の先頭、横長の形では卓の右上。卓の右上の欄は、中の縮尺が下限
+ * より小さくならないので、枠が小さいほど卓に対して大きくなり、対面の手牌や下家の副露に掛かる。Sidebar では、卓が欄の
+ * 左の残りを埋めて右上の空きが狭いので、欄の中の縮尺が下限になる枠では、卓の右の欄の中の 1 行にする。Modern では、
+ * 卓の左右に空きがあるので、小さい枠でだけ、小さい欄にする。
+ */
+export function scenarioPlace(
+  frame: Viewport,
+  form: ScreenForm,
+): ScenarioPlace {
+  if (isBelow(REVIEW_PLACE[form])) return "head";
+  if (form === "sidebar")
+    return uiScale(frame, form) < SCENARIO_PANEL.minimumScale ? "bar" : "table";
+  return isSmall(frame, form) ? "tableSmall" : "table";
+}
+
+/**
  * Sidebar の欄の幅（px）。縮尺が 1 のとき 340px。280px を下限にし、幅の狭い枠では枠の幅の 36% までにして、卓に幅を
  * 残す。
  */
@@ -173,13 +205,9 @@ export function sidebarWidth(frame: Viewport): number {
   );
 }
 
-/** Modern の操作バーの形。卓の左右に空ける幅の間に収まる、いちばん広い形にする。 */
+/** Modern の操作バーの形。卓の左右に空ける幅の間に収まれば full、収まらなければ compact にする。 */
 export function barForm(frame: Viewport): BarForm {
   const scale = uiScale(frame, "modern"),
     room = frame.width - 2 * MODERN_SIDE * scale;
-  return BAR_WIDTHS.full * scale <= room
-    ? "full"
-    : BAR_WIDTHS.compact * scale <= room
-      ? "compact"
-      : "minimal";
+  return BAR_WIDTHS.full * scale <= room ? "full" : "compact";
 }

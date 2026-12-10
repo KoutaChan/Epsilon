@@ -13,6 +13,7 @@ import {
 } from "./ScenarioEditors";
 import { targetKey } from "./scenario.ts";
 import type { Scenario, ScenarioStatus } from "./useScenario.ts";
+import type { ScenarioPlace } from "../screen/screenForm.ts";
 import type { TableElements } from "../table/tableElements.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 
@@ -29,15 +30,22 @@ const EDITOR_GAP = 12;
 /** 吹き出しと卓の縁との最小の間隔（px）。 */
 const EDITOR_MARGIN = 8;
 
-/** 右上に置くもしもの操作。ドラ表示と同じ幅・同じ作りにし、中身が変わっても大きさは変えない。 */
+/**
+ * もしもの操作。卓の右上に置く形では、ドラ表示と同じ作りにし、中身が変わっても大きさは変えない。解析の欄や一覧に置く
+ * 形では、その幅に合わせる。
+ *
+ * @param place 操作を出す所と形
+ */
 export function ScenarioControls({
   elements,
   scenario,
   playback,
+  place,
 }: {
   elements: TableElements;
   scenario: Scenario;
   playback: Playback;
+  place: ScenarioPlace;
 }) {
   const { t } = useLanguage();
   const { decision, changes, status } = scenario;
@@ -55,6 +63,7 @@ export function ScenarioControls({
   return (
     <section
       className="em-scenario-panel"
+      data-place={place}
       ref={elements.panel}
       aria-label={t("scenario.title")}
     >

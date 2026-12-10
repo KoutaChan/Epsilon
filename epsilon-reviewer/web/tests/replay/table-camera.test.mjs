@@ -17,9 +17,16 @@ import {
 import {
   CANDIDATE_COLUMN_RIGHT,
   DESKTOP_REFERENCE_WIDTH,
+  isOnTable,
   MODERN_SIDE,
+  SCENARIO_PANEL,
+  scenarioPlace,
+  screenFrame,
+  sidebarWidth,
+  SMALL_SCENARIO_PANEL,
   uiScale,
 } from "../../src/features/replay/screen/screenForm.ts";
+import { screenVariables } from "../../src/features/replay/screen/screenStyle.ts";
 import {
   FELT_CORNER,
   FELT_SIZE,
@@ -478,6 +485,107 @@ test("no tile of the other players' rows enters the dora display, with or withou
               box.y >= anchors.hudTop + hud.height + margin ||
               box.x + box.w <= hud.left - margin,
             `${width}x${height} ${form}, ${meldsBySeat[1].length} melds: a ${group.userData.seat} tile at ${box.x.toFixed(0)},${box.y.toFixed(0)} enters the dora display`,
+          );
+        }
+      }
+    } finally {
+      fixture.dispose();
+    }
+  }
+});
+
+test("no tile of the other players' rows enters the what-if panel where it opens on the table, with or without four called melds", () => {
+  const pons = Array.from({ length: 4 }, () => makeMeld("PON", 0));
+  // もしもの欄を卓の右上に開く画面の大きさと見せ方。Sidebar では、卓は枠から右の欄を引いた残りに収まる。
+  const screens = [
+    ...[
+      [1280, 720],
+      [1366, 768],
+      [1920, 1080],
+    ].flatMap((size) => [
+      [...size, "sidebar"],
+      [...size, "modern"],
+    ]),
+    ...[
+      [1024, 600],
+      [932, 430],
+      [844, 390],
+      [740, 360],
+      [667, 375],
+    ].map((size) => [...size, "modern"]),
+  ];
+  for (const meldsBySeat of [
+    [[], [], [], []],
+    [pons, pons, pons, pons],
+  ]) {
+    const fixture = makeTileProjectionFixture(playerRowSpan(meldsBySeat[0]));
+    try {
+      for (const [viewportWidth, viewportHeight, form] of screens) {
+        const label = `${viewportWidth}x${viewportHeight} ${form}`,
+          frame = screenFrame(
+            { width: viewportWidth, height: viewportHeight },
+            form,
+          ),
+          place = scenarioPlace(frame, form),
+          scale = uiScale(frame, form),
+          width = frame.width - (form === "sidebar" ? sidebarWidth(frame) : 0),
+          { height } = frame;
+        assert.ok(isOnTable(place), `${label}: the panel opens off the table`);
+        // ドラ表示の幅と枠の端からの間は画面の形が決める値、高さは 1920×1080 のドラ表示と同じ比にする。
+        const variables = screenVariables({ form, frame }),
+          inset = parseFloat(variables["--em-hud-inset"]),
+          hud = {
+            left: inset,
+            width: parseFloat(variables["--em-dora-width"]),
+            height: 104 * scale,
+          };
+        const anchors = fixture.composition.fit(
+          width,
+          height,
+          form,
+          DESKTOP_BAR.height * scale,
+          scale,
+          hud,
+        );
+        fixture.layer.update(
+          {
+            snapshot: makeProjectionSnapshot(meldsBySeat, 1),
+            event: { eventType: "tsumo", actor: 1 },
+            viewSeat: 0,
+            reveal: true,
+            form,
+            animateDraw: false,
+          },
+          anchors.slots,
+        );
+        // 欄は、ドラ表示と同じ高さの所に、卓の右の端からドラ表示と同じだけ離して開く。
+        const small = place === "tableSmall",
+          left =
+            width -
+            inset -
+            Math.max(
+              hud.width,
+              small ? SMALL_SCENARIO_PANEL.minWidth : SCENARIO_PANEL.minWidth,
+            ),
+          bottom =
+            anchors.hudTop +
+            SCENARIO_PANEL.height *
+              (small
+                ? SMALL_SCENARIO_PANEL.scale
+                : Math.max(SCENARIO_PANEL.minimumScale, scale)),
+          margin = 2 * scale;
+        for (const group of fixture.table.pieces.children.filter(
+          (g) => g.isGroup && ["hand", "meld"].includes(g.userData.kind),
+        )) {
+          const box = screenBounds(
+            [group],
+            fixture.table.camera,
+            width,
+            height,
+          );
+          assert.ok(
+            box.x + box.w <= left - margin || box.y >= bottom + margin,
+            `${label}, ${meldsBySeat[1].length} melds: a ${group.userData.seat} tile at ${box.x.toFixed(0)},${box.y.toFixed(0)} enters the what-if panel at ${left.toFixed(0)},${anchors.hudTop.toFixed(0)}`,
           );
         }
       }

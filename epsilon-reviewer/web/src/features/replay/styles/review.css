@@ -222,13 +222,14 @@
   border-top: 1px dashed var(--em-outline);
 }
 /* 候補欄が収まらないとき（data-tight）は、3 番目の候補を外す（実際の選択が上位の外にあれば、その場所に出す）。
-   見出しの件数も、外した後の数にする。 */
+   見出しの件数も、外した後の数にする。3 番目を外さない所では、外した後の件数は出さない。 */
 #epsilon-review-material .em-action-candidates[data-tight] .is-yielding,
 #epsilon-review-material
   .em-action-candidates[data-tight]
   .em-action-count:not(.is-yielded),
 #epsilon-review-material
-  .em-action-candidates:not([data-tight])
+  :not(.em-action-candidates[data-tight])
+  > .em-action-heading
   .em-action-count.is-yielded {
   display: none;
 }

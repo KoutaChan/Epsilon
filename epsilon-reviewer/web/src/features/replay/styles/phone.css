@@ -64,13 +64,6 @@
   .em-playback-meta {
   grid-area: 2 / 4;
 }
-/* もしものボタンは二段目の空いている所に置き、背景は局と視点を選ぶボタンと同じにする。 */
-#epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
-  .em-scenario-toggle {
-  grid-area: 2 / 2;
-  background: #153149;
-}
 #epsilon-review-material
   .em-device[data-layout="portrait"]:not([data-panel])
   :is(.em-round-menu, .em-seat-menu) {
@@ -150,20 +143,19 @@
   left: 0;
   border-top: 1px solid #5f819c3d;
 }
-/* 縦の Sidebar の再生の操作は、局・視点・もしも・戻る・再生・進む・設定を 1 段に並べる。局と視点は残りの幅を、文言の
+/* 縦の Sidebar の再生の操作は、局・視点・戻る・再生・進む・設定を 1 段に並べる。局と視点は残りの幅を、文言の
    長さに合わせて 4:5 で分け、ほかは指で押せる幅にして印だけにする。設定のメニューは、Sidebar と同じく右の端のボタン
    から左へ開く。 */
 #epsilon-review-material .em-device[data-panel="below"] .em-playback {
   grid-template-columns:
     minmax(0, 4fr) minmax(0, 5fr)
-    repeat(5, calc(54px * var(--em-pc-ui-scale)));
+    repeat(4, calc(54px * var(--em-pc-ui-scale)));
 }
 #epsilon-review-material
   .em-device[data-panel="below"]
   :is(
     .em-round-picker,
     .em-seat-picker,
-    .em-scenario-toggle,
     .em-icon[data-step],
     .em-play,
     .em-playback-meta
@@ -175,7 +167,7 @@
 }
 #epsilon-review-material
   .em-device[data-panel="below"]
-  :is(.em-icon[data-step], .em-scenario-toggle)
+  .em-icon[data-step]
   .em-action-label {
   display: none;
 }

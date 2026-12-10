@@ -3,7 +3,7 @@ import { roundName, windName } from "../../../language/format";
 import { useLanguage } from "../../../language/LanguageProvider";
 import type { Snapshot } from "../model/types.ts";
 import type { Playback } from "../playback/usePlayback.ts";
-import { uiScale } from "../screen/screenForm.ts";
+import { scenarioPlace, uiScale } from "../screen/screenForm.ts";
 import type { Screen } from "../screen/useScreen.ts";
 import { createTableRenderer } from "./renderer/tableRenderer.ts";
 import type { TableRenderer, TableTargets } from "./renderer/types.ts";
@@ -27,6 +27,7 @@ export function useTableRenderer(
   const [tableTargets, setTableTargets] = useState<TableTargets | null>(null);
   const renderer = useRef<TableRenderer | null>(null);
   const scale = uiScale(frame, form);
+  const panelPlace = scenarioPlace(frame, form);
   const { left, right, top } = frame;
   useEffect(() => {
     const failed = (cause: unknown) => {
@@ -68,6 +69,7 @@ export function useTableRenderer(
       animateDraw,
       form,
       uiScale: scale,
+      scenarioPlace: panelPlace,
       bleed: { left, right, top },
       labels,
       targets,
@@ -81,6 +83,7 @@ export function useTableRenderer(
     animateDraw,
     form,
     scale,
+    panelPlace,
     left,
     right,
     top,

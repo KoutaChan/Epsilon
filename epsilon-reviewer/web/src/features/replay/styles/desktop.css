@@ -21,36 +21,20 @@
 }
 #epsilon-review-material
   .em-device:is([data-layout="desktop"], [data-panel="below"])
-  .em-icon.em-scenario-toggle {
-  width: calc(128px * var(--em-pc-ui-scale));
-}
-#epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
   .em-action-label {
   display: inline;
   font-size: calc(22px * var(--em-pc-ui-scale));
   line-height: 1.2;
   font-weight: 500;
 }
-/* Modern の操作バーが卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにし
-   （compact）、それでも収まらなければ「もしも」の文字も外す（minimal）。 */
-#epsilon-review-material
-  .em-device:is([data-bar="compact"], [data-bar="minimal"])
-  .em-icon[data-step] {
+/* Modern の操作バーが卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにする
+   （compact）。 */
+#epsilon-review-material .em-device[data-bar="compact"] .em-icon[data-step] {
   width: calc(62px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-bar="minimal"]
-  .em-icon.em-scenario-toggle {
-  width: calc(62px * var(--em-pc-ui-scale));
-}
-#epsilon-review-material
-  .em-device:is([data-bar="compact"], [data-bar="minimal"])
+  .em-device[data-bar="compact"]
   .em-icon[data-step]
-  .em-action-label,
-#epsilon-review-material
-  .em-device[data-bar="minimal"]
-  .em-scenario-toggle
   .em-action-label {
   display: none;
 }
@@ -222,6 +206,7 @@
   width: calc(184px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material .em-device[data-layout="desktop"] .em-action-heading {
+  column-gap: calc(3px * var(--em-pc-ui-scale));
   font-size: calc(18px * var(--em-pc-ui-scale));
   line-height: 1.4;
   margin-bottom: calc(8px * var(--em-pc-ui-scale));

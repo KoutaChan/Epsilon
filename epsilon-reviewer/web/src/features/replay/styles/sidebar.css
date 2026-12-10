@@ -58,19 +58,13 @@
     calc(8px * var(--em-pc-ui-scale));
   background: #0c192a;
 }
-#epsilon-review-material
-  .em-device[data-panel]
-  .em-review-candidates
-  .em-review-empty {
-  padding-top: calc(20px * var(--em-pc-ui-scale));
-}
 #epsilon-review-material .em-device[data-panel] .em-review-controls {
   flex: none;
   padding: calc(16px * var(--em-pc-ui-scale)) calc(22px * var(--em-pc-ui-scale))
     calc(20px * var(--em-pc-ui-scale));
   border-top: 1px solid #5f819c5c;
 }
-/* 操作は 12 列の格子に、移動のボタン、局・視点・もしも・設定、戻る・再生・進むの順に並べる。 */
+/* 操作は 12 列の格子に、移動のボタン、局・視点・設定、戻る・再生・進むの順に並べる。 */
 #epsilon-review-material .em-device[data-panel] .em-playback {
   position: static;
   transform: none;
@@ -94,34 +88,30 @@
 }
 #epsilon-review-material .em-device[data-panel] .em-round-picker {
   order: 2;
-  grid-column: span 3;
+  grid-column: span 5;
 }
 #epsilon-review-material .em-device[data-panel] .em-seat-picker {
   order: 3;
-  grid-column: span 3;
+  grid-column: span 5;
 }
 /* 視点のメニューは、左隣の局のメニューと同じく操作の左の端から開く。視点のボタンから開くと、右の欄からはみ出す。 */
 #epsilon-review-material .em-device[data-panel] .em-seat-menu {
   left: calc(-100% - 8px * var(--em-pc-ui-scale));
 }
-#epsilon-review-material .em-device[data-panel] .em-scenario-toggle {
-  order: 4;
-  grid-column: span 4;
-}
 #epsilon-review-material .em-device[data-panel] .em-playback-meta {
-  order: 5;
+  order: 4;
   grid-column: span 2;
 }
 #epsilon-review-material .em-device[data-panel] .em-icon[data-step="-1"] {
-  order: 6;
+  order: 5;
   grid-column: span 5;
 }
 #epsilon-review-material .em-device[data-panel] .em-play {
-  order: 7;
+  order: 6;
   grid-column: span 2;
 }
 #epsilon-review-material .em-device[data-panel] .em-icon[data-step="1"] {
-  order: 8;
+  order: 7;
   grid-column: span 5;
 }
 #epsilon-review-material
@@ -321,12 +311,6 @@
   .em-action-heading {
   padding: calc(10px * var(--em-pc-ui-scale)) 0
     calc(6px * var(--em-pc-ui-scale));
-}
-#epsilon-review-material
-  .em-device:is([data-panel="side"][data-small], [data-panel="below"])
-  .em-review-candidates
-  .em-review-empty {
-  padding-top: calc(10px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
   .em-device:is([data-panel="side"][data-small], [data-panel="below"])

@@ -229,6 +229,7 @@ export function createTableRenderer(
       current.uiScale,
       anchors!.handTop,
       anchors!.slots,
+      current.scenarioPlace,
     );
     table.paintDisplay(current);
     render();

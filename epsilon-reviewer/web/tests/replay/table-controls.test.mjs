@@ -4,6 +4,7 @@ import {
   BAR_WIDTHS,
   MINIMUM_UI_SCALE,
   SCENARIO_PANEL,
+  SMALL_SCENARIO_PANEL,
 } from "../../src/features/replay/screen/screenForm.ts";
 import { readFileSync } from "node:fs";
 import {
@@ -18,12 +19,14 @@ import {
 import {
   DESKTOP_BAR,
   PORTRAIT_BAR,
+  SCENARIO_BUTTONS,
   SCENARIO_PANEL_STYLE,
+  SMALL_SCENARIO_PANEL_STYLE,
 } from "./table-fixtures.mjs";
 
-test("the control sizes include the what-if button on every layout", () => {
+test("the control sizes cover the round and seat pickers, the step and play buttons and the settings on every layout", () => {
   assert.deepEqual(DESKTOP_BAR, {
-    widths: { full: 742, compact: 610, minimal: 544 },
+    widths: { full: 614, compact: 482 },
     icon: 62,
     height: 62,
   });
@@ -164,6 +167,16 @@ test("the room the name tags leave for the what-if panel is the size the stylesh
     Math.abs(SCENARIO_PANEL_STYLE.height - SCENARIO_PANEL.height) < 1e-9,
     `the stylesheet makes the panel ${SCENARIO_PANEL_STYLE.height}px tall`,
   );
+});
+
+test("the small what-if panel is the size the name tags leave room for and the what-if buttons stay finger-sized in every place", () => {
+  assert.deepEqual(SMALL_SCENARIO_PANEL_STYLE, SMALL_SCENARIO_PANEL);
+  for (const [place, scale] of Object.entries(SCENARIO_BUTTONS.scales))
+    for (const part of ["analyse", "icon"])
+      assert.ok(
+        scale * SCENARIO_BUTTONS[part] >= 32 - 1e-9,
+        `${place}: ${part} is ${scale * SCENARIO_BUTTONS[part]}px`,
+      );
 });
 
 test("the buttons of the bar stay finger-sized at the smallest scale", () => {

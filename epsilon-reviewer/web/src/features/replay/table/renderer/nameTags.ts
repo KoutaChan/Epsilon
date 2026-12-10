@@ -115,8 +115,6 @@ export interface NameTagRules {
   size(seat: SeatSlot, scale: number): TagBox;
   /** 手牌の列の外の端と、名札とその上の「リーチ」の文字を合わせた矩形の間（部品の縮尺が 1 のときの px）。 */
   readonly gap: number;
-  /** もしもの欄が開く場所（卓の右上の、ドラ表示と左右対称の所）を、閉じている間も空けておくか。 */
-  readonly reservesPanel: boolean;
   /** 卓の左に重ねる候補欄の上端。候補欄を卓に重ねない形は null。 */
   readonly candidatesTop: ((site: CandidateSite) => number) | null;
 }
@@ -161,7 +159,6 @@ const PORTRAIT = {
     east: { width: 12, height: 92, edge: 2, riichi: 0, beside: false },
   }),
   gap: 4,
-  reservesPanel: false,
   candidatesTop: null,
 } as const satisfies NameTagRules;
 
@@ -174,13 +171,11 @@ export const NAME_TAGS: Readonly<Record<ScreenForm, NameTagRules>> = {
   sidebar: {
     size: desktopSize,
     gap: ROW_GAP,
-    reservesPanel: true,
     candidatesTop: null,
   },
   modern: {
     size: desktopSize,
     gap: ROW_GAP,
-    reservesPanel: true,
     // 上家の名札より下に置く。画面の高さの 35% より上には出さない。その下に候補欄が収まらない低い画面では、
     // 下ろせる下の端に収まる所まで上げる。
     candidatesTop: ({ height, bottom, tagBottom, candidatesHeight, scale }) =>

@@ -80,7 +80,7 @@ export const SCREEN_SIZES = [
   [360, 640, "portrait", true],
 ];
 
-// 操作バーの大きさは再生の CSS の値をそのまま読む（もしものボタンを含む）。index.css が読む順にファイルをつなぐ。
+// 操作バーの大きさは再生の CSS の値をそのまま読む。index.css が読む順にファイルをつなぐ。
 
 const styles = new URL("../../src/features/replay/styles/", import.meta.url);
 const css = [
@@ -139,23 +139,15 @@ const fixedUnits =
   scaled(controlRule(".em-seat-trigger").width) +
   2 * desktopIcon;
 const stepUnits = scaled(controlRule(".em-icon[data-step]").width),
-  whatIfUnits = scaled(controlRule(".em-icon.em-scenario-toggle").width),
   bareStepUnits = scaled(
-    barRule(
-      ':is([data-bar="compact"], [data-bar="minimal"])',
-      ".em-icon[data-step]",
-    ).width,
-  ),
-  bareWhatIfUnits = scaled(
-    barRule('[data-bar="minimal"]', ".em-icon.em-scenario-toggle").width,
+    barRule('[data-bar="compact"]', ".em-icon[data-step]").width,
   );
 
 /** Modern の操作バーの形ごとの幅と、ボタンの幅・バーの高さ（縮尺が 1 のときの px）。 */
 export const DESKTOP_BAR = {
   widths: {
-    full: fixedUnits + 2 * stepUnits + whatIfUnits,
-    compact: fixedUnits + 2 * bareStepUnits + whatIfUnits,
-    minimal: fixedUnits + 2 * bareStepUnits + bareWhatIfUnits,
+    full: fixedUnits + 2 * stepUnits,
+    compact: fixedUnits + 2 * bareStepUnits,
   },
   icon: desktopIcon,
   height: scaled(controlRule(".em-playback").height),
@@ -195,6 +187,28 @@ export const SCENARIO_PANEL_STYLE = {
   minimumScale: Number(
     /max\(([\d.]+), var\(--em-pc-ui-scale\)\)/.exec(panel["--w"])[1],
   ),
+};
+
+const smallPanel = rule('.em-scenario-panel[data-place="tableSmall"]');
+
+/** 小さい枠で卓の右上に開く小さいもしもの欄の、幅の下限（px）と、欄の中の縮尺。 */
+export const SMALL_SCENARIO_PANEL_STYLE = {
+  minWidth: pixels(smallPanel["min-width"]),
+  scale: pixels(smallPanel["--w"]),
+};
+
+/**
+ * もしもの操作の、出す所と形ごとの欄の中の縮尺のいちばん小さい値と、解析のボタンの高さ・印のボタンの幅（欄の中の
+ * 縮尺が 1 のときの px）。
+ */
+export const SCENARIO_BUTTONS = {
+  scales: {
+    table: SCENARIO_PANEL_STYLE.minimumScale,
+    tableSmall: SMALL_SCENARIO_PANEL_STYLE.scale,
+    bar: pixels(rule('.em-scenario-panel[data-place="bar"]')["--w"]),
+  },
+  analyse: panelUnits(rule(".em-scenario-analyse").height),
+  icon: panelUnits(rule(".em-scenario-icon").width),
 };
 
 const portraitBar = portraitRule(".em-playback");

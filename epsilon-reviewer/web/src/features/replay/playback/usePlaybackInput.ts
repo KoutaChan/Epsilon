@@ -4,6 +4,8 @@ import type { Playback } from "./usePlayback.ts";
 /** これらの要素の中でキーを押したりホイールを回したりしても、再生は動かさない。 */
 const INTERACTIVE_TARGETS =
   "input,textarea,select,button,summary,a,dialog,[contenteditable]:not([contenteditable=false]),[role=dialog],[role=menu],.em-review-detail,.em-scenario-panel,.em-scenario-editor,.em-scenario-targets";
+/** 縦に送れる欄。この中のホイールは、欄がその向きにまだ送れるときは欄を送り、送れないときは再生を動かす。 */
+const SCROLL_BOXES = ".em-outcome-scroll";
 
 /** 小さな wheel のイベントが続くとき（タッチパッドや慣性スクロール）は、縦の量がこれだけたまるごとに 1 つ動かす（px）。 */
 const WHEEL_STEP_PX = 50;
@@ -21,6 +23,12 @@ interface WheelTravel {
 
 const insideInteractive = (target: EventTarget | null, selector: string) =>
   target instanceof Element && target.closest(selector) !== null;
+
+/** 欄が amount の向き（正が下）にまだ送れるか。拡大の端数で残る 1px 未満のずれは、端に着いたと見る。 */
+const scrollsToward = (box: Element, amount: number) =>
+  amount > 0
+    ? box.scrollTop + box.clientHeight < box.scrollHeight - 1
+    : box.scrollTop >= 1;
 
 /**
  * wheel のイベント 1 つで位置を動かすか（1 つのイベントで動かすのは 1 つまで）と、次のイベントへ持ち越す状態を返す。
@@ -51,6 +59,8 @@ function wheelStep(
 /**
  * ← → で 1 つ戻る・進む。Space で再生と一時停止を切り替え、Esc でメニューを閉じる。縦のホイールは 1 刻みで 1 つ進む・戻る。
  * タッチパッドのように小さな wheel のイベントが続くときは、イベントの数ではなく縦の量に応じて動かす。
+ * 結果の画面の欄の上では、欄がその向きに送れるうちは欄を送る。欄を送った操作は、欄が端に着いた後の慣性まで欄に任せ、
+ * 端で新しく始めた操作で再生を動かす。
  */
 export function usePlaybackInput({
   surface,
@@ -91,6 +101,8 @@ export function usePlaybackInput({
       }
     };
     let travel: WheelTravel | null = null;
+    /** 欄を送った最後の wheel の時刻（ms）。 */
+    let scrolledAt = -Infinity;
     const wheel = (event: WheelEvent) => {
       if (
         menuOpen ||
@@ -100,12 +112,22 @@ export function usePlaybackInput({
         event.altKey ||
         event.shiftKey ||
         Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
-        insideInteractive(
-          event.target,
-          `${INTERACTIVE_TARGETS},.em-outcome-scroll`,
-        )
+        insideInteractive(event.target, INTERACTIVE_TARGETS)
       )
         return;
+      const box =
+        event.target instanceof Element
+          ? event.target.closest(SCROLL_BOXES)
+          : null;
+      if (
+        box !== null &&
+        (event.timeStamp - scrolledAt <= WHEEL_PAUSE_MS ||
+          scrollsToward(box, event.deltaY))
+      ) {
+        scrolledAt = event.timeStamp;
+        travel = null;
+        return;
+      }
       event.preventDefault();
       // 行やページで数える wheel は刻みのあるホイールなので、イベント 1 つを 1 刻みとして扱う。
       const amount =

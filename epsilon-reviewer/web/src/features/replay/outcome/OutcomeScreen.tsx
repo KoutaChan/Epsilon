@@ -1,17 +1,26 @@
 import { useLayoutEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, RotateCcw, Share2 } from "lucide-react";
-import { roundName, seatName } from "../../../language/format";
+import type { MessageKey } from "../../../language/catalog";
+import { roundName } from "../../../language/format";
 import { useLanguage } from "../../../language/LanguageProvider";
 import {
   collectWinningHands,
   rankFinalPlayers,
   roundScoreChanges,
+  summarizeDraw,
+  type DrawSummary,
 } from "../model/outcomeSummary.ts";
 import type { ReplayRound } from "../model/types.ts";
 import { usePlayerNames } from "../names/playerNames.tsx";
 import type { Playback } from "../playback/usePlayback.ts";
-import { WinningDetails } from "./WinningDetails";
-import { WinningHandRow } from "./WinningHand";
+import { RoundScores } from "./RoundScores";
+import { WinningHandArticle } from "./WinningHand";
+
+const DRAW_TITLES = {
+  exhaustive: "event.ryukyoku",
+  abortive: "outcome.abortiveDraw",
+  nagashi: "outcome.nagashiMangan",
+} as const satisfies Record<DrawSummary["kind"], MessageKey>;
 
 /** 局の精算（和了の手・点数の増減）と、対局の結果（順位）を見せる画面。 */
 export function OutcomeScreen({
@@ -42,15 +51,11 @@ export function OutcomeScreen({
   const isMatch = stage === "match-result";
   const scoreTitle = t("outcome.finalScores");
   const winners = collectWinningHands(outcomeEvents);
-  const changes = roundScoreChanges(playback.roundStart, snapshot);
+  const draw =
+    isMatch || winners.length > 0
+      ? null
+      : summarizeDraw(playback.roundStart, snapshot);
   const number = (value: number) => value.toLocaleString(locale);
-  const delta = (value: number) =>
-    t(
-      value > 0 ? "outcome.gain" : value < 0 ? "outcome.loss" : "outcome.even",
-      {
-        points: number(Math.abs(value)),
-      },
-    );
   const name = (seat: number) => names.name(snapshot.players[seat]!.name, seat);
   const roundLabel = (entry: ReplayRound) =>
     entry.honba
@@ -61,8 +66,8 @@ export function OutcomeScreen({
       : roundName(entry, t);
   const title = isMatch
     ? t("outcome.matchTitle")
-    : winners.length === 0
-      ? t("event.ryukyoku")
+    : draw
+      ? t(DRAW_TITLES[draw.kind])
       : winners.length === 1
         ? t(`outcome.${winners[0]!.method}`)
         : t("outcome.multipleRon", { count: winners.length });
@@ -74,21 +79,16 @@ export function OutcomeScreen({
     <section
       className="em-outcome"
       data-outcome={isMatch ? "match" : "round"}
+      data-result={isMatch ? undefined : draw ? "draw" : winners[0]!.method}
+      data-winners={isMatch ? undefined : winners.length}
       aria-labelledby="outcome-title"
     >
       <div className="em-outcome-panel">
         <header className="em-outcome-header">
-          <div>
-            <p>{isMatch ? scoreTitle : roundLabel(round)}</p>
-            <h1 id="outcome-title" ref={heading} tabIndex={-1}>
-              {title}
-            </h1>
-          </div>
-          {!isMatch && winners.length === 1 && (
-            <span className="em-outcome-winner">
-              {name(winners[0]!.player.seat)}
-            </span>
-          )}
+          <p>{isMatch ? scoreTitle : roundLabel(round)}</p>
+          <h1 id="outcome-title" ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
         </header>
         <div className="em-outcome-scroll" ref={content}>
           {isMatch ? (
@@ -121,85 +121,28 @@ export function OutcomeScreen({
               )}
             </ol>
           ) : (
-            <div
-              className={`em-round-outcome-grid ${winners.length === 0 ? "is-draw" : ""}`}
-            >
+            <div className="em-round-outcome">
               {winners.length > 0 && (
-                <div className="em-winning-hands">
+                <div className="em-wins">
                   {winners.map((winner) => (
-                    <article
-                      className="em-winning-hand"
+                    <WinningHandArticle
                       key={winner.player.seat}
-                    >
-                      <div className="em-winning-heading">
-                        <h2>
-                          <span>{seatName(winner.player.seat, round, t)}</span>
-                          {name(winner.player.seat)}
-                        </h2>
-                        <p>
-                          {winner.method === "ron"
-                            ? t("outcome.ronFrom", {
-                                name: name(winner.target),
-                              })
-                            : t(`outcome.${winner.method}`)}
-                        </p>
-                      </div>
-                      <WinningHandRow winner={winner} />
-                      <WinningDetails
-                        details={winner.details}
-                        dora={snapshot.dora}
-                      />
-                    </article>
+                      winner={winner}
+                      round={round}
+                      dora={snapshot.dora}
+                      name={name}
+                    />
                   ))}
                 </div>
               )}
-              <section
-                className="em-outcome-scores"
-                aria-labelledby="outcome-scores-title"
-              >
-                <h2 id="outcome-scores-title">{t("outcome.settlement")}</h2>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">{t("outcome.player")}</th>
-                      <th scope="col">{t("outcome.roundChange")}</th>
-                      <th scope="col">{t("outcome.score")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {snapshot.players.map((player) => {
-                      const change = changes[player.seat]!;
-                      return (
-                        <tr
-                          key={player.seat}
-                          data-winner={winners.some(
-                            (winner) => winner.player.seat === player.seat,
-                          )}
-                        >
-                          <th scope="row">
-                            <span className="em-score-wind">
-                              {seatName(player.seat, round, t)}
-                            </span>
-                            <span>{name(player.seat)}</span>
-                          </th>
-                          <td
-                            className={
-                              change > 0
-                                ? "is-positive"
-                                : change < 0
-                                  ? "is-negative"
-                                  : ""
-                            }
-                          >
-                            {delta(change)}
-                          </td>
-                          <td>{number(player.score)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </section>
+              <RoundScores
+                round={round}
+                snapshot={snapshot}
+                changes={roundScoreChanges(playback.roundStart, snapshot)}
+                winners={winners}
+                draw={draw}
+                name={name}
+              />
             </div>
           )}
         </div>

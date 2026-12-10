@@ -182,5 +182,15 @@
   "outcome.multipleYakuman": "{count}倍役満",
   "outcome.yaku": "役・ドラ",
   "outcome.unknownYaku": "未対応の役",
+  "outcome.limit.mangan": "満貫",
+  "outcome.limit.haneman": "跳満",
+  "outcome.limit.baiman": "倍満",
+  "outcome.limit.sanbaiman": "三倍満",
+  "outcome.limit.kazoeYakuman": "数え役満",
+  "outcome.abortiveDraw": "途中流局",
+  "outcome.nagashiMangan": "流し満貫",
+  "outcome.tenpai": "聴牌",
+  "outcome.noten": "不聴",
+  "outcome.dealIn": "放銃",
   "event.description": "{name}：{action}"
 }

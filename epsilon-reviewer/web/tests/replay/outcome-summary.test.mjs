@@ -3,8 +3,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   collectWinningHands,
+  limitName,
   rankFinalPlayers,
   roundScoreChanges,
+  seatRanks,
+  summarizeDraw,
 } from "../../src/features/replay/model/outcomeSummary.ts";
 import { hora, playerSnapshot, snapshot } from "./fixtures.mjs";
 
@@ -172,6 +175,91 @@ test("round score change includes riichi deposits and final settlement rather th
   assert.deepEqual(roundScoreChanges(start, win), [-4900, 4900, 0, 0]);
   assert.equal(start.players[0].score, 25000);
   assert.equal(riichi.players[0].score, 24000);
+});
+
+test("limit names follow han and fu, and yakuman or unknown han have none", () => {
+  const name = (han, fu) => limitName({ han, fu });
+  assert.equal(name(4, 30), null);
+  assert.equal(name(4, 25), null);
+  assert.equal(name(3, 60), null);
+  assert.equal(name(3, 70), "mangan");
+  assert.equal(name(4, 40), "mangan");
+  assert.equal(name(5, 20), "mangan");
+  assert.equal(name(6, 30), "haneman");
+  assert.equal(name(7, 30), "haneman");
+  assert.equal(name(8, 30), "baiman");
+  assert.equal(name(10, 30), "baiman");
+  assert.equal(name(11, 30), "sanbaiman");
+  assert.equal(name(12, 30), "sanbaiman");
+  assert.equal(name(13, 30), "kazoeYakuman");
+  assert.equal(limitName({ han: 0, yakuman: 1, points: 32000 }), null);
+  assert.equal(limitName({ points: 8000 }), null);
+  assert.equal(limitName({ han: 4 }), null);
+  assert.equal(limitName(null), null);
+});
+
+function makeDraw(scores, fields = {}, riichi = []) {
+  return makeSnapshot(
+    "ryukyoku",
+    -1,
+    Object.fromEntries(
+      scores.map((score, seat) => [
+        seat,
+        { score, riichi: riichi.includes(seat) },
+      ]),
+    ),
+    { remaining: 0, ...fields },
+  );
+}
+
+test("an exhaustive draw reads tenpai from the payments after setting riichi deposits aside", () => {
+  const start = makeSnapshot("start_kyoku");
+  // 席 0 と席 2 が聴牌。席 2 は立直していて、聴牌料 1500 から立直棒 1000 を引いた 500 だけ増える。
+  const draw = summarizeDraw(
+    start,
+    makeDraw([26500, 23500, 25500, 23500], {}, [2]),
+  );
+  assert.equal(draw.kind, "exhaustive");
+  assert.deepEqual(draw.tenpai, [true, false, true, false]);
+  assert.deepEqual(draw.nagashi, []);
+  // 立直した席だけが聴牌で、ほかの 3 人から 1000 ずつ受け取る。
+  assert.deepEqual(
+    summarizeDraw(start, makeDraw([27000, 24000, 24000, 24000], {}, [0]))
+      .tenpai,
+    [true, false, false, false],
+  );
+});
+
+test("an exhaustive draw without payments leaves tenpai unknown", () => {
+  const start = makeSnapshot("start_kyoku");
+  const draw = summarizeDraw(
+    start,
+    makeDraw([24000, 25000, 25000, 25000], {}, [0]),
+  );
+  assert.equal(draw.kind, "exhaustive");
+  assert.equal(draw.tenpai, null);
+});
+
+test("a draw with tiles left in the wall is abortive whatever the scores", () => {
+  const start = makeSnapshot("start_kyoku");
+  const draw = summarizeDraw(
+    start,
+    makeDraw([24000, 24000, 24000, 24000], { remaining: 52 }, [0, 1, 2, 3]),
+  );
+  assert.deepEqual(draw, { kind: "abortive", tenpai: null, nagashi: [] });
+});
+
+test("a gain larger than any tenpai payment at an exhaustive draw is a nagashi mangan", () => {
+  const start = makeSnapshot("start_kyoku");
+  const draw = summarizeDraw(start, makeDraw([23000, 21000, 33000, 23000]));
+  assert.equal(draw.kind, "nagashi");
+  assert.equal(draw.tenpai, null);
+  assert.deepEqual(draw.nagashi, [2]);
+});
+
+test("seat ranks follow the scores and break ties toward the first dealer", () => {
+  assert.deepEqual(seatRanks([24000, 38000, 38000, 0]), [3, 1, 2, 4]);
+  assert.deepEqual(seatRanks([35000, 35000, 35000]), [1, 2, 3]);
 });
 
 // 天鳳の順位は重ならない。同点は起家に近い席（席の番号の小さい方）が上。

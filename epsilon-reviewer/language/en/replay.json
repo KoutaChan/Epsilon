@@ -182,5 +182,15 @@
   "outcome.multipleYakuman": "{count}× yakuman",
   "outcome.yaku": "Yaku and dora",
   "outcome.unknownYaku": "Unrecognised yaku",
+  "outcome.limit.mangan": "Mangan",
+  "outcome.limit.haneman": "Haneman",
+  "outcome.limit.baiman": "Baiman",
+  "outcome.limit.sanbaiman": "Sanbaiman",
+  "outcome.limit.kazoeYakuman": "Kazoe yakuman",
+  "outcome.abortiveDraw": "Abortive draw",
+  "outcome.nagashiMangan": "Nagashi mangan",
+  "outcome.tenpai": "Tenpai",
+  "outcome.noten": "Noten",
+  "outcome.dealIn": "Deal-in",
   "event.description": "{name} · {action}"
 }

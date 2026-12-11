@@ -1,19 +1,6 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import * as THREE from "three";
-import { FRAMINGS } from "../../src/features/replay/table/renderer/framing.ts";
-import { TAG_ROOM } from "../../src/features/replay/table/renderer/nameTags.ts";
-import {
-  playerRowSpan,
-  RIVER_ROW_TILES,
-  RIVER_ROWS,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
-import {
-  local,
-  projectPoint,
-  screenBounds,
-  tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
 import {
   CANDIDATE_COLUMN_RIGHT,
   DESKTOP_REFERENCE_WIDTH,
@@ -27,30 +14,42 @@ import {
   uiScale,
 } from "../../src/features/replay/screen/screenForm.ts";
 import { screenVariables } from "../../src/features/replay/screen/screenStyle.ts";
+import { FRAMINGS } from "../../src/features/replay/table/renderer/framing.ts";
+import { TAG_ROOM } from "../../src/features/replay/table/renderer/nameTags.ts";
+import {
+  local,
+  projectPoint,
+  screenBounds,
+  tableDimensions,
+} from "../../src/features/replay/table/renderer/projection.ts";
+import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
 import {
   FELT_CORNER,
   FELT_SIZE,
 } from "../../src/features/replay/table/renderer/tableMetrics.ts";
-import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
 import {
   createTableRim,
   TABLE_RAIL,
   TABLE_TRIM,
 } from "../../src/features/replay/table/renderer/tableRim.ts";
-import { positionDrawArrival } from "../../src/features/replay/table/renderer/tiles.ts";
-import { meld } from "./fixtures.mjs";
 import {
+  playerRowSpan,
+  RIVER_ROW_TILES,
+  RIVER_ROWS,
+} from "../../src/features/replay/table/renderer/tileLayout.ts";
+import { positionDrawArrival } from "../../src/features/replay/table/renderer/tiles.ts";
+import {
+  buildFrame,
   DESKTOP_BAR,
   EPSILON,
-  LONG_RIVER,
-  PORTRAIT_BAR,
-  SCREEN_SIZES,
-  VARIANTS,
-  buildFrame,
   formOf,
+  LONG_RIVER,
   makeMeld,
   makeProjectionSnapshot,
   makeTileProjectionFixture,
+  PORTRAIT_BAR,
+  SCREEN_SIZES,
+  VARIANTS,
 } from "./table-fixtures.mjs";
 
 function screenRectanglesOverlap(a, b) {

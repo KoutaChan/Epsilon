@@ -1,5 +1,5 @@
-import { BACK } from "../../../components/tileAssets.ts";
 import { Tile, tileName } from "../../../components/Tile";
+import { BACK } from "../../../components/tileAssets.ts";
 import { useLanguage } from "../../../language/LanguageProvider";
 import type { Snapshot } from "../model/types.ts";
 import { ScenarioPick } from "../scenario/ScenarioTargets";

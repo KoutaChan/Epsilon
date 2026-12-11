@@ -2,21 +2,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import {
-  PLAYER_ROW_WIDTH,
-  RIVER_ROWS,
-  RIVER_ROW_TILES,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
-import { createComposition } from "../../src/features/replay/table/renderer/composition.ts";
-import { createTileLayer } from "../../src/features/replay/table/renderer/tiles.ts";
-import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
-import {
   barForm,
   LAYOUT_OF,
   screenFrame,
   sidebarWidth,
   uiScale,
 } from "../../src/features/replay/screen/screenForm.ts";
+import { createComposition } from "../../src/features/replay/table/renderer/composition.ts";
 import { tableDimensions } from "../../src/features/replay/table/renderer/projection.ts";
+import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
+import {
+  PLAYER_ROW_WIDTH,
+  RIVER_ROW_TILES,
+  RIVER_ROWS,
+} from "../../src/features/replay/table/renderer/tileLayout.ts";
+import { createTileLayer } from "../../src/features/replay/table/renderer/tiles.ts";
 import { discard, meld } from "./fixtures.mjs";
 
 export const SEATS = ["south", "east", "north", "west"];

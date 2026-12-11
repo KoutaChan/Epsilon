@@ -1,5 +1,5 @@
-import { resultErrorDetail } from "../api/errors";
 import { CircleAlert } from "lucide-react";
+import { resultErrorDetail } from "../api/errors";
 import { errorKey } from "../language/catalog";
 import { useLanguage } from "../language/LanguageProvider";
 

@@ -1,3 +1,7 @@
+import * as THREE from "three";
+import { displaySeats, seatAt, seatOffset } from "../../model/seats.ts";
+import { createHandLights, createTableLights } from "./lights.ts";
+import { createResources, type Resources } from "./resources.ts";
 import {
   CENTER_CANVAS_SIZE,
   CENTER_DISPLAY_SIZE,
@@ -8,12 +12,8 @@ import {
   SCORE_BOX,
   WIND_BOX,
 } from "./tableMetrics.ts";
-import * as THREE from "three";
-import { createResources, type Resources } from "./resources.ts";
 import { createTableRim } from "./tableRim.ts";
-import { createHandLights, createTableLights } from "./lights.ts";
 import type { TableFrame } from "./types.ts";
-import { displaySeats, seatAt, seatOffset } from "../../model/seats.ts";
 
 // リーチ棒の置き場の溝の色。rim は溝の手前の縁に当たる光、wall は奥の壁の陰、floor は溝の底。
 const GROOVE = { rim: "#6f7b88", wall: "#222a34", floor: "#353f4b" } as const;

@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
 import {
   CACHED_ROUNDS,
@@ -9,13 +9,13 @@ import {
 import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   discard,
-  meld,
   event,
+  meld,
+  northExtractionDocument,
   player,
   resultDocument,
   roundFromTables,
   table,
-  northExtractionDocument,
 } from "./fixtures.mjs";
 
 const NAMES = ["Player 1", "Player 2", "Player 3", "Player 4"];

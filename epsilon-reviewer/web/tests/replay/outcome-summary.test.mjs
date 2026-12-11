@@ -1,6 +1,5 @@
-import { meld } from "./fixtures.mjs";
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import {
   collectWinningHands,
   limitName,
@@ -9,7 +8,7 @@ import {
   seatRanks,
   summarizeDraw,
 } from "../../src/features/replay/model/outcomeSummary.ts";
-import { hora, playerSnapshot, snapshot } from "./fixtures.mjs";
+import { hora, meld, playerSnapshot, snapshot } from "./fixtures.mjs";
 
 const concealed = Object.freeze([
   "1m",

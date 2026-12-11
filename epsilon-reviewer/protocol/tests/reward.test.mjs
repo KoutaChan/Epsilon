@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { REWARD_UNITS, isRankReward } from "../model.ts";
 import {
   REWARD_UNIT_KEYS,

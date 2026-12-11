@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
 import { playbackReducer } from "../../src/features/replay/model/playback.ts";
 import { buildTimelines } from "../../src/features/replay/model/timeline.ts";

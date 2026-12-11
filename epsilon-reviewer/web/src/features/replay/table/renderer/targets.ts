@@ -1,9 +1,9 @@
-import { CENTER_CANVAS_SIZE, SCORE_BOX } from "./tableMetrics.ts";
 import * as THREE from "three";
+import { displaySeats, seatAt } from "../../model/seats.ts";
 import { projectPoint, screenHull } from "./projection.ts";
+import { CENTER_CANVAS_SIZE, SCORE_BOX } from "./tableMetrics.ts";
 import type { HandPiece, RiverPiece } from "./tiles.ts";
 import type { ScreenPoint, TableTargets } from "./types.ts";
-import { displaySeats, seatAt } from "../../model/seats.ts";
 
 // もしもで押せる所を卓と同じカメラで写し、画面上の多角形にする。DOM の当たり判定はこの形に合わせて重ねる。
 

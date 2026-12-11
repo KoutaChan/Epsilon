@@ -1,5 +1,5 @@
-import { useMemo } from "react";
 import type { RankReward } from "@epsilon-reviewer/protocol/model";
+import { useMemo } from "react";
 import { useLanguage } from "../../../language/LanguageProvider";
 import { lossFormatter } from "../model/lossFormat.ts";
 import { useLossUnit } from "./lossUnit.ts";

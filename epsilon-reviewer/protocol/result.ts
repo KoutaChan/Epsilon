@@ -1,10 +1,10 @@
-import { RED_FIVES, tileTypeCode } from "./tiles.ts";
 import type {
   ModelInfo,
   RankReward,
   RecordSummary,
   RewardUnit,
 } from "./model.ts";
+import { RED_FIVES, tileTypeCode } from "./tiles.ts";
 
 // 解析結果の文書。Java が保存するときに 1 回だけ書き、gzip のまま送り、画面が 1 回だけ読む。
 // 書く側は、省けるフィールドを書かない（null も書かない）。省いたときの意味は各フィールドの説明に書く。

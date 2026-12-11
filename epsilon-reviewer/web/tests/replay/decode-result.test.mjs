@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
 import { ReviewFormatError } from "../../src/features/replay/model/formatError.ts";
 import {
@@ -9,11 +9,11 @@ import {
   discardAction,
   event,
   hora,
+  northExtractionDocument,
   player,
   resultDocument,
   round,
   table,
-  northExtractionDocument,
 } from "./fixtures.mjs";
 
 function sample() {

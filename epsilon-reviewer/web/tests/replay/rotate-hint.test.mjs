@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { useRotateHint } from "../../src/features/replay/screen/useRotateHint.ts";
 import { mountHook } from "./hooks.mjs";
 

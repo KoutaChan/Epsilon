@@ -1,6 +1,6 @@
-import test from "node:test";
-import assert from "node:assert/strict";
 import { COMMANDS } from "@epsilon-reviewer/protocol/commands";
+import assert from "node:assert/strict";
+import test from "node:test";
 import { ApiError } from "../../src/api/errors.ts";
 import { httpTransport } from "../../src/api/httpTransport.ts";
 

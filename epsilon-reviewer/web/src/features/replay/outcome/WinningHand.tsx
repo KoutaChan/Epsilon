@@ -1,7 +1,7 @@
-import { meldFace } from "../../../components/tileAssets.ts";
-import type { CSSProperties } from "react";
 import type { Meld } from "@epsilon-reviewer/protocol/result";
+import type { CSSProperties } from "react";
 import { Tile } from "../../../components/Tile";
+import { meldFace } from "../../../components/tileAssets.ts";
 import { actionMessageKeys } from "../../../language/actionMessages";
 import { useLanguage } from "../../../language/LanguageProvider";
 import type { WinningHand } from "../model/outcomeSummary.ts";

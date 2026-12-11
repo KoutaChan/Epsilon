@@ -1,12 +1,12 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
 import {
   BAR_WIDTHS,
   MINIMUM_UI_SCALE,
   SCENARIO_PANEL,
   SMALL_SCENARIO_PANEL,
 } from "../../src/features/replay/screen/screenForm.ts";
-import { readFileSync } from "node:fs";
 import {
   chooseSpot,
   fitCandidates,

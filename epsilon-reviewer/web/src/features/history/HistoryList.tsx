@@ -1,5 +1,7 @@
-import { useDismiss } from "../../components/useDismiss";
-import { useMemo, useRef, useState } from "react";
+import type {
+  HistoryList as HistoryData,
+  HistoryEntry,
+} from "@epsilon-reviewer/protocol/model";
 import {
   CircleAlert,
   FolderOpen,
@@ -7,11 +9,9 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import type {
-  HistoryEntry,
-  HistoryList as HistoryData,
-} from "@epsilon-reviewer/protocol/model";
+import { useMemo, useRef, useState } from "react";
 import { api } from "../../api/platform";
+import { useDismiss } from "../../components/useDismiss";
 import type { Resource } from "../../hooks/useResource";
 import { errorKey } from "../../language/catalog";
 import { modelLabel, sourceLabel } from "../../language/format";

@@ -1,5 +1,5 @@
-import type { KeyboardEvent } from "react";
 import { ChevronRight } from "lucide-react";
+import type { KeyboardEvent } from "react";
 import { Tile } from "../../../components/Tile";
 import { actionMessage } from "../../../language/actionMessages";
 import type { Translate } from "../../../language/catalog";

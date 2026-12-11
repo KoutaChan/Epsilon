@@ -1,9 +1,9 @@
 // メインプロセスと preload を、それぞれ 1 つの CommonJS のファイルにバンドルする。electron はバンドルに含めず、
 // protocol の .ts は含める。
 // 使い方: node desktop/scripts/build.mjs（どのフォルダーから実行してもよい）。
+import { build } from "esbuild";
 import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 
 const desktop = fileURLToPath(new URL("..", import.meta.url));
 

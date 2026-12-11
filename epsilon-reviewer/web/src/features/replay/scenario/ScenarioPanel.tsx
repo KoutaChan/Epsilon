@@ -1,9 +1,13 @@
-import { useDismiss } from "../../../components/useDismiss";
-import { useLayoutEffect, useRef, useState } from "react";
 import { Eye, LoaderCircle, RotateCcw } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useDismiss } from "../../../components/useDismiss";
 import { errorKey, type MessageKey } from "../../../language/catalog";
 import { seatName } from "../../../language/format";
 import { useLanguage } from "../../../language/LanguageProvider";
+import type { Playback } from "../playback/usePlayback.ts";
+import type { ScenarioPlace } from "../screen/screenForm.ts";
+import type { TableElements } from "../table/tableElements.ts";
+import { targetKey } from "./scenario.ts";
 import {
   DoraEditor,
   HandEditor,
@@ -11,11 +15,7 @@ import {
   ScoreEditor,
   SticksEditor,
 } from "./ScenarioEditors";
-import { targetKey } from "./scenario.ts";
 import type { Scenario, ScenarioStatus } from "./useScenario.ts";
-import type { ScenarioPlace } from "../screen/screenForm.ts";
-import type { TableElements } from "../table/tableElements.ts";
-import type { Playback } from "../playback/usePlayback.ts";
 
 const ANALYSE_KEYS: Record<ScenarioStatus, MessageKey> = {
   idle: "scenario.analyse",

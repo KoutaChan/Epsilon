@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, RotateCcw, Share2 } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import type { MessageKey } from "../../../language/catalog";
 import { roundName } from "../../../language/format";
 import { useLanguage } from "../../../language/LanguageProvider";

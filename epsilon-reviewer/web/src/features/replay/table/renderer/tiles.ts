@@ -1,3 +1,16 @@
+import type { PlayerState } from "@epsilon-reviewer/protocol/result";
+import * as THREE from "three";
+import { BACK, meldFace } from "../../../../components/tileAssets.ts";
+import { displaySeats, SEAT_SLOTS, seatAt } from "../../model/seats.ts";
+import { LAYOUT_OF, type Layout } from "../../screen/screenForm.ts";
+import { FRAMINGS } from "./framing.ts";
+import {
+  local,
+  tableDimensions,
+  type OpponentSlot,
+  type TableDimensions,
+} from "./projection.ts";
+import type { TableScene } from "./scene.ts";
 import {
   CENTER_CANVAS_SIZE,
   CENTER_DISPLAY_SIZE,
@@ -9,32 +22,19 @@ import {
   TILE_DEPTH,
   TILE_GLYPH,
 } from "./tableMetrics.ts";
-import { BACK, meldFace } from "../../../../components/tileAssets.ts";
-import * as THREE from "three";
-import type { PlayerState } from "@epsilon-reviewer/protocol/result";
-import { FRAMINGS } from "./framing.ts";
-import {
-  local,
-  tableDimensions,
-  type OpponentSlot,
-  type TableDimensions,
-} from "./projection.ts";
-import type { TableScene } from "./scene.ts";
 import type { TileTextures } from "./textures.ts";
 import {
-  PLAYER_ROW_WIDTH,
   concealedTileX,
   layoutOwnRow,
   nukiTilePosition,
   opponentRowSlot,
   placeOpponentRow,
+  PLAYER_ROW_WIDTH,
   riverSlot,
   type PlacedRow,
   type RowSlot,
 } from "./tileLayout.ts";
 import type { SeatSlot, TableFrame } from "./types.ts";
-import { displaySeats, SEAT_SLOTS, seatAt } from "../../model/seats.ts";
-import { LAYOUT_OF, type Layout } from "../../screen/screenForm.ts";
 
 /** 牌 1 枚の Group に付ける userData。 */
 export interface TileData {

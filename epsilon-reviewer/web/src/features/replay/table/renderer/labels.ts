@@ -31,9 +31,9 @@ import { HAND_TILE_REACH, TILE_BASE_Z, TILE_DEPTH } from "./tableMetrics.ts";
 import {
   layoutOwnRow,
   nukiTilePosition,
-  PLAYER_ROW_CENTER,
   placedRowExtent,
   placeOpponentRow,
+  PLAYER_ROW_CENTER,
   riverSlot,
   type RowSlot,
 } from "./tileLayout.ts";

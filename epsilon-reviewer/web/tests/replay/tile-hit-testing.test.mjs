@@ -1,7 +1,6 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import * as THREE from "three";
-import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   local,
   tableDimensions,
@@ -12,7 +11,7 @@ import {
   sameTargets,
   scoreTargets,
 } from "../../src/features/replay/table/renderer/targets.ts";
-import { meld } from "./fixtures.mjs";
+import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   EPSILON,
   SCREEN_SIZES,

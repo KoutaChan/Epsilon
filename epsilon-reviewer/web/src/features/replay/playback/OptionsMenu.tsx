@@ -1,7 +1,7 @@
 import { ArrowLeft, MoreHorizontal, Share2 } from "lucide-react";
 import { TableStyleSelect } from "../../../device/TableStyleSelect";
-import { LanguageSelect } from "../../../language/LanguageSelect";
 import { useLanguage } from "../../../language/LanguageProvider";
+import { LanguageSelect } from "../../../language/LanguageSelect";
 import { usePlayerNames } from "../names/playerNames.tsx";
 import { DecisionStats } from "../review/DecisionStats";
 import { LossUnitSelect } from "../review/LossUnitSelect";

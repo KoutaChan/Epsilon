@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { roundName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import type { ScenarioClient } from "../../review-entry.ts";
@@ -13,8 +13,8 @@ import { useDecisionJumps } from "./playback/useDecisionJumps.ts";
 import { usePlayback } from "./playback/usePlayback.ts";
 import { replayEventText } from "./review/RecentEventList";
 import { PanelDetail, PortraitDetail } from "./review/ReviewDetail";
-import { ScenarioEditor } from "./scenario/ScenarioPanel";
 import { targetKey } from "./scenario/scenario.ts";
+import { ScenarioEditor } from "./scenario/ScenarioPanel";
 import { useScenario } from "./scenario/useScenario.ts";
 import { RotateHint } from "./screen/RotateHint";
 import {
@@ -30,6 +30,7 @@ import { useScreen } from "./screen/useScreen.ts";
 import { createTableElements } from "./table/tableElements.ts";
 import { TableOverlay } from "./table/TableOverlay";
 import { useTableRenderer } from "./table/useTableRenderer.ts";
+
 import "./styles/index.css";
 
 interface ReplayProps {

@@ -1,3 +1,9 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  local,
+  tableDimensions,
+} from "../../src/features/replay/table/renderer/projection.ts";
 import {
   ADDED_KAN_REACH,
   nukiTilePosition,
@@ -5,12 +11,6 @@ import {
   RIVER_ROW_TILES,
   RIVER_ROWS,
 } from "../../src/features/replay/table/renderer/tileLayout.ts";
-import {
-  local,
-  tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
-import test from "node:test";
-import assert from "node:assert/strict";
 import { LONG_RIVER } from "./table-fixtures.mjs";
 
 const SEATS = ["south", "east", "north", "west"];

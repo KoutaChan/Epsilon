@@ -1,5 +1,3 @@
-import { isFields } from "@epsilon-reviewer/protocol/values";
-import { COMMANDS, httpTarget } from "@epsilon-reviewer/protocol/commands";
 import type {
   CommandName,
   CommandRequest,
@@ -7,7 +5,9 @@ import type {
   CommandSpec,
   ResponseBody,
 } from "@epsilon-reviewer/protocol/commands";
+import { COMMANDS, httpTarget } from "@epsilon-reviewer/protocol/commands";
 import { isErrorCode } from "@epsilon-reviewer/protocol/errors";
+import { isFields } from "@epsilon-reviewer/protocol/values";
 import { ApiError } from "./errors.ts";
 import type { CallOptions, WebTransport } from "./transport.ts";
 

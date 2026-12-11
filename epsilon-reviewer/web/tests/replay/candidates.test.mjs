@@ -1,9 +1,9 @@
-import test from "node:test";
-import assert from "node:assert/strict";
 import {
-  displayProbabilities,
   actionOf,
+  displayProbabilities,
 } from "@epsilon-reviewer/protocol/result";
+import assert from "node:assert/strict";
+import test from "node:test";
 import {
   listedCandidates,
   readCandidates,

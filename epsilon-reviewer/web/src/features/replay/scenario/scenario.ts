@@ -1,4 +1,3 @@
-import { TILE_ROWS } from "@epsilon-reviewer/protocol/tiles";
 import type {
   RiverEdit,
   ScenarioEdits,
@@ -7,7 +6,11 @@ import {
   type RiverTile,
   type TableState,
 } from "@epsilon-reviewer/protocol/result";
-import { tileCopies, tileOrder } from "@epsilon-reviewer/protocol/tiles";
+import {
+  TILE_ROWS,
+  tileCopies,
+  tileOrder,
+} from "@epsilon-reviewer/protocol/tiles";
 import type {
   Candidate,
   DecisionStep,

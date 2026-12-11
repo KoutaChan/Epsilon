@@ -3,6 +3,7 @@ import { tileName } from "../../../components/Tile";
 import { seatName } from "../../../language/format";
 import { useLanguage } from "../../../language/LanguageProvider";
 import { usePlayerNames } from "../names/playerNames.tsx";
+import type { Playback } from "../playback/usePlayback.ts";
 import type { ScreenPoint, TableTargets } from "../table/renderer/types.ts";
 import {
   canEditHand,
@@ -12,7 +13,6 @@ import {
   type ScenarioTarget,
 } from "./scenario.ts";
 import type { Scenario } from "./useScenario.ts";
-import type { Playback } from "../playback/usePlayback.ts";
 
 /** 押せる所に共通の属性。変えた所は薄紫、選んでいる所は白の縁で示す。編集の吹き出しは、data-scenario-key の属性を目印に位置を合わせる。 */
 function useTargetState(

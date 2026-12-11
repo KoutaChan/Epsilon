@@ -1,8 +1,8 @@
 import { Info, Settings } from "lucide-react";
 import { tileAsset } from "../components/tileAssets.ts";
 import { TableStyleSelect } from "../device/TableStyleSelect";
-import { LanguageSelect } from "../language/LanguageSelect";
 import { useLanguage } from "../language/LanguageProvider";
+import { LanguageSelect } from "../language/LanguageSelect";
 
 /** 画面上部のヘッダー。設定を開く処理（onSettings）はデスクトップだけで渡し、Web では null にして設定のボタンを出さない。 */
 export function AppHeader({

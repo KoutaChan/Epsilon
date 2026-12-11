@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
 import { X } from "lucide-react";
+import type { ReactNode } from "react";
 import { Tile, tileName } from "../../../components/Tile";
 import { seatName } from "../../../language/format";
 import { useLanguage } from "../../../language/LanguageProvider";
 import { usePlayerNames } from "../names/playerNames.tsx";
+import type { Playback } from "../playback/usePlayback.ts";
 import {
   SCORE_STEP,
   STICK_LIMIT,
@@ -14,7 +15,6 @@ import {
   type TileTarget,
 } from "./scenario.ts";
 import type { Scenario } from "./useScenario.ts";
-import type { Playback } from "../playback/usePlayback.ts";
 
 const SCORE_STEPS = [
   -10 * SCORE_STEP,

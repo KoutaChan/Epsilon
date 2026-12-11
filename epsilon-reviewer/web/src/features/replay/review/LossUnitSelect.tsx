@@ -1,5 +1,5 @@
-import { Ruler } from "lucide-react";
 import type { RankReward, RewardUnit } from "@epsilon-reviewer/protocol/model";
+import { Ruler } from "lucide-react";
 import type { MessageKey } from "../../../language/catalog";
 import { useLanguage } from "../../../language/LanguageProvider";
 import { LOSS_UNITS, type LossUnit } from "../model/lossFormat.ts";

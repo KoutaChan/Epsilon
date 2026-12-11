@@ -1,7 +1,7 @@
-import test from "node:test";
+import { ACTION_TYPES } from "@epsilon-reviewer/protocol/result";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
-import { ACTION_TYPES } from "@epsilon-reviewer/protocol/result";
+import test from "node:test";
 import { actionMessageKeys } from "../../src/language/actionMessages.ts";
 
 const languageDirectory = new URL("../../../language/", import.meta.url);

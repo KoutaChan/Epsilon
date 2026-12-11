@@ -14,7 +14,6 @@
 // --out      出力先（既定は desktop/engine）。
 //
 // 7 つの DLL のサイズか SHA-256 が scripts/native-files.json と違えば、エラーで止まる。
-import versions from "../native-versions.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -32,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { inflateRawSync } from "node:zlib";
+import versions from "../native-versions.json" with { type: "json" };
 
 const NATIVE_FILES = JSON.parse(
   await readFile(new URL("native-files.json", import.meta.url), "utf8"),

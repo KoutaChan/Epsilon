@@ -1,7 +1,12 @@
 import { tileCopies } from "@epsilon-reviewer/protocol/tiles";
-import { displaySeats } from "../../src/features/replay/model/seats.ts";
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
+import { displaySeats } from "../../src/features/replay/model/seats.ts";
+import {
+  DESKTOP_RIVER_SHARE,
+  local,
+  tableDimensions,
+} from "../../src/features/replay/table/renderer/projection.ts";
 import {
   ADDED_KAN_REACH,
   CALLED_ROW_WIDTH,
@@ -16,18 +21,13 @@ import {
   RIVER_ROWS,
   riverSlot,
 } from "../../src/features/replay/table/renderer/tileLayout.ts";
-import {
-  DESKTOP_RIVER_SHARE,
-  local,
-  tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
 import { meld } from "./fixtures.mjs";
 import {
   EPSILON,
   LONG_RIVER,
+  makeMeld,
   MELD_ROWS,
   SEATS,
-  makeMeld,
 } from "./table-fixtures.mjs";
 
 function tileBounds(seat, x, y, width, height, placement) {

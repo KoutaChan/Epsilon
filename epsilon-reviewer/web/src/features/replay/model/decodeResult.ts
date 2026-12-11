@@ -1,4 +1,3 @@
-import { isFields, type Fields } from "@epsilon-reviewer/protocol/values";
 import {
   isRankReward,
   type RecordSummary,
@@ -10,7 +9,6 @@ import {
   RESULT_FORMAT,
   actionOf,
   type CandidateSet,
-  type DecisionStep as WireDecision,
   type EventKind,
   type Meld,
   type ResultModel,
@@ -18,8 +16,10 @@ import {
   type RoundOutcome,
   type StateDelta,
   type TableState,
+  type DecisionStep as WireDecision,
 } from "@epsilon-reviewer/protocol/result";
 import { isTileCode } from "@epsilon-reviewer/protocol/tiles";
+import { isFields, type Fields } from "@epsilon-reviewer/protocol/values";
 import { ReviewFormatError } from "./formatError.ts";
 import type {
   DecisionStep,

@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import * as THREE from "three";
 import {
   displaySeats,
@@ -7,6 +7,16 @@ import {
   seatAt,
 } from "../../src/features/replay/model/seats.ts";
 import { FRAMINGS } from "../../src/features/replay/table/renderer/framing.ts";
+import {
+  createHandLights,
+  createTableLights,
+} from "../../src/features/replay/table/renderer/lights.ts";
+import {
+  local,
+  screenBounds,
+  tableDimensions,
+} from "../../src/features/replay/table/renderer/projection.ts";
+import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
 import {
   CENTER_CANVAS_SIZE,
   CENTER_DISPLAY_SIZE,
@@ -19,39 +29,29 @@ import {
 import {
   CALLED_ROW_WIDTH,
   concealedTileX,
+  layoutOwnRow,
   layoutPlayerRow,
   measurePlayerRowWidth,
-  opponentRowSlot,
-  layoutOwnRow,
   nukiTilePosition,
+  opponentRowSlot,
   placeOpponentRow,
   PLAYER_ROW_CENTER,
   PLAYER_ROW_WIDTH,
   playerRowSpan,
   RIVER_FRAME,
 } from "../../src/features/replay/table/renderer/tileLayout.ts";
+import { discard } from "./fixtures.mjs";
 import {
-  local,
-  screenBounds,
-  tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
-import {
-  createHandLights,
-  createTableLights,
-} from "../../src/features/replay/table/renderer/lights.ts";
-import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
-import { discard, meld } from "./fixtures.mjs";
-import {
-  EPSILON,
-  LONG_RIVER,
-  MELD_ROWS,
-  SCREEN_SIZES,
-  SEATS,
   buildFrame,
+  EPSILON,
   formOf,
+  LONG_RIVER,
   makeMeld,
   makeProjectionSnapshot,
   makeTileProjectionFixture,
+  MELD_ROWS,
+  SCREEN_SIZES,
+  SEATS,
 } from "./table-fixtures.mjs";
 
 test("rivers carry the riichi marker past called tiles without changing replay data", () => {

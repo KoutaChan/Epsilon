@@ -1,5 +1,5 @@
-import * as THREE from "three";
 import { TILE_CODES } from "@epsilon-reviewer/protocol/tiles";
+import * as THREE from "three";
 import { tileAsset } from "../../../../components/tileAssets.ts";
 
 /** 牌の画像 1 枚の読み込みを待つ時間（ms）。 */

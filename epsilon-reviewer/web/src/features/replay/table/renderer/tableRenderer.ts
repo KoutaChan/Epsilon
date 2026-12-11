@@ -32,7 +32,6 @@ const PIXEL_BUDGET = 12000000;
 export function createTableRenderer(
   host: TableHost,
   rowWidth: number,
-  riverRows: number,
   events: TableEvents,
 ): TableRenderer {
   const { root, board, device } = host;
@@ -55,10 +54,10 @@ export function createTableRenderer(
   root.prepend(presentation);
 
   const table = createTableScene(renderer);
-  const composition = createComposition(table, rowWidth, riverRows);
+  const composition = createComposition(table, rowWidth);
   const labels = createLabels(host, table, composition);
   const textures = loadTileTextures(renderer, schedule, reportError);
-  const tiles = createTileLayer(table, textures, rowWidth, riverRows);
+  const tiles = createTileLayer(table, textures, rowWidth);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let current: TableFrame | null = null;
   let tileFrame: TileFrame | null = null;

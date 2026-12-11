@@ -27,6 +27,7 @@ import {
   PLAYER_ROW_CENTER,
   PLAYER_ROW_MARGIN,
   PLAYER_ROW_WIDTH,
+  RIVER_FRAME,
   RIVER_ROWS,
   type RowSlot,
 } from "./tileLayout.ts";
@@ -100,7 +101,6 @@ export interface Composition {
   readonly cameraEnvelope: Readonly<Record<SeatSlot, THREE.Mesh>>;
   readonly handEnvelope: THREE.Mesh;
   readonly rowWidth: number;
-  readonly riverRows: number;
   /**
    * 卓と手牌のカメラを画面に収め、各部の位置を返す。画面の大きさ・形・操作バーの高さ・縮尺が前と同じなら、
    * 何もせず前の位置を返す。
@@ -148,11 +148,6 @@ const SIDE_ROW_CLEARANCE = 0.5;
  * 列が線の内に収まりきらなくても、字の読める大きさは残す。
  */
 const READABLE_FACE = 18;
-/**
- * 河を囲む線の、河の外の端からの間（gap）と、2 本の線の間（width）。どちらも卓の上の長さで、合わせて河と他家の列の
- * 間（RIVER_GAP）に収まる。
- */
-const RIVER_FRAME = { gap: 0.1, width: 0.12 } as const;
 /** 他家の列の外に空ける卓面の幅（牌を立てたときの奥行き、4/3 × 牌の幅を 1 とする）。 */
 const FELT_BEYOND_ROWS = 2;
 /** 卓が使える画面の幅の割合。残りの幅に、左右の席の名札を列の真ん中の横に置く。 */
@@ -186,7 +181,6 @@ function feltExpansion(x: number, y: number): number {
 export function createComposition(
   tableScene: TableScene,
   rowWidth = PLAYER_ROW_WIDTH,
-  riverRows = RIVER_ROWS,
 ): Composition {
   const {
     camera,
@@ -237,14 +231,12 @@ export function createComposition(
       front = cameraEnvelope.south;
     front.scale.set(
       5 * dimensions.pitchX + dimensions.riverWidth,
-      (dimensions.riverRows - 1) * dimensions.pitchY +
-        (4 / 3) * dimensions.riverWidth,
+      (RIVER_ROWS - 1) * dimensions.pitchY + (4 / 3) * dimensions.riverWidth,
       TILE_DEPTH,
     );
     front.position.set(
       dimensions.riverStart + 2.5 * dimensions.pitchX,
-      -dimensions.riverRadius -
-        ((dimensions.riverRows - 1) / 2) * dimensions.pitchY,
+      -dimensions.riverRadius - ((RIVER_ROWS - 1) / 2) * dimensions.pitchY,
       TILE_BASE_Z + TILE_DEPTH / 2,
     );
     (["north", "west", "east"] as const).forEach((seat) => {
@@ -289,7 +281,7 @@ export function createComposition(
   ): Anchors {
     const framing = FRAMINGS[form];
     tableFrame.visible = framing.framed;
-    const dimensions = tableDimensions(LAYOUT_OF[form], riverRows);
+    const dimensions = tableDimensions(LAYOUT_OF[form]);
     const scaleTable = (expansion: number) => {
       const [feltX, feltY] = framing.felt ?? [expansion, expansion];
       tableFrame.scale.set(expansion, expansion, 1);
@@ -307,7 +299,7 @@ export function createComposition(
     fabricTex.repeat.set(...framing.weave);
     const centerScale = dimensions.centerWidth / 5.65;
     centerGroup.scale.set(centerScale, centerScale, 1);
-    // 河を囲む線は、河の外の端（河の段が増えれば外へ）のすぐ外に、2 本を RIVER_FRAME.width だけ離して引く。
+    // 河を囲む線は、河の 3 段目の外の端のすぐ外に、2 本を RIVER_FRAME.width だけ離して引く。
     riverFrame.forEach((line, i) => {
       const r = dimensions.riverOuter + RIVER_FRAME.gap + i * RIVER_FRAME.width;
       line.scale.set(r, r, 1);
@@ -680,7 +672,6 @@ export function createComposition(
     cameraEnvelope,
     handEnvelope,
     rowWidth,
-    riverRows,
     fit(width, height, form, playbackHeight, scale, hud = null, sides = null) {
       const hudKey = hud ? `${hud.left},${hud.width},${hud.height}` : "",
         sidesKey = sides ? `${sides.left},${sides.right},${sides.tag}` : "";

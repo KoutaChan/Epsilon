@@ -24,6 +24,12 @@ export const SEATS = ["south", "east", "north", "west"];
 export const EPSILON = 1e-9;
 
 /**
+ * 河を囲む線の内に収まる、いちばん長い河の牌の数。3 段目が 1 段の 6 枚より 4 枚長く、最後の牌が横向きの立直の宣言牌でも、
+ * 河の外の端の内に収まる。
+ */
+export const LONG_RIVER = RIVER_ROWS * RIVER_ROW_TILES + 4;
+
+/**
  * 牌の並べ方（desktop・portrait）と画面の見せ方から、画面の形を返す。sidebar は、AI の候補と再生の操作を卓の外の欄
  * （横長の画面では卓の右、縦の画面では卓の下）に置く Sidebar の見せ方か。
  */
@@ -244,7 +250,7 @@ export const MELD_ROWS = [
   ],
 ];
 
-function makeComposition(rowWidth = PLAYER_ROW_WIDTH, riverRows = RIVER_ROWS) {
+function makeComposition(rowWidth = PLAYER_ROW_WIDTH) {
   const resources = createResources(),
     material = resources.keep(new THREE.MeshBasicMaterial());
   const table = {
@@ -263,7 +269,7 @@ function makeComposition(rowWidth = PLAYER_ROW_WIDTH, riverRows = RIVER_ROWS) {
   };
   table.camera.up.set(0, 0, 1);
   table.handCamera.up.set(0, 0, 1);
-  const composition = createComposition(table, rowWidth, riverRows);
+  const composition = createComposition(table, rowWidth);
   return {
     table,
     composition,
@@ -319,11 +325,8 @@ function makeComposition(rowWidth = PLAYER_ROW_WIDTH, riverRows = RIVER_ROWS) {
   };
 }
 
-export function makeTileProjectionFixture(
-  rowWidth = PLAYER_ROW_WIDTH,
-  riverRows = RIVER_ROWS,
-) {
-  const fixture = makeComposition(rowWidth, riverRows),
+export function makeTileProjectionFixture(rowWidth = PLAYER_ROW_WIDTH) {
+  const fixture = makeComposition(rowWidth),
     previousDocument = globalThis.document;
   // 形のテストでは影の画像の canvas だけを用意し、GPU では描かない。
   globalThis.document = {
@@ -336,15 +339,13 @@ export function makeTileProjectionFixture(
     fixture.table,
     { get: () => fixture.table.materials.ivory },
     rowWidth,
-    riverRows,
   );
   // 形のテストでは、画面に合わせて削らない卓の寸法の範囲に置く（削る形は slots で渡す）。
   const layer = {
     update: (frame, slots) =>
       tiles.update(
         frame,
-        slots ??
-          tableDimensions(LAYOUT_OF[frame.form], riverRows).opponentSlots,
+        slots ?? tableDimensions(LAYOUT_OF[frame.form]).opponentSlots,
       ),
   };
   return {

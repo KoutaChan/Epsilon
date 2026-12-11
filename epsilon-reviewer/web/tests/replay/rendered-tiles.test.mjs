@@ -6,6 +6,7 @@ import {
   SEAT_SLOTS,
   seatAt,
 } from "../../src/features/replay/model/seats.ts";
+import { FRAMINGS } from "../../src/features/replay/table/renderer/framing.ts";
 import {
   CENTER_CANVAS_SIZE,
   CENTER_DISPLAY_SIZE,
@@ -22,18 +23,27 @@ import {
   measurePlayerRowWidth,
   opponentRowSlot,
   layoutOwnRow,
+  nukiTilePosition,
   placeOpponentRow,
   PLAYER_ROW_CENTER,
   PLAYER_ROW_WIDTH,
   playerRowSpan,
+  RIVER_FRAME,
 } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   local,
+  screenBounds,
   tableDimensions,
 } from "../../src/features/replay/table/renderer/projection.ts";
+import {
+  createHandLights,
+  createTableLights,
+} from "../../src/features/replay/table/renderer/lights.ts";
+import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
 import { discard, meld } from "./fixtures.mjs";
 import {
   EPSILON,
+  LONG_RIVER,
   MELD_ROWS,
   SCREEN_SIZES,
   SEATS,
@@ -122,6 +132,90 @@ test("rivers carry the riichi marker past called tiles without changing replay d
               `${context}: discard ${index} overlaps the previous tile`,
             );
           }
+        }
+      }
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
+/** 卓の上の点 p を、席 seat から見た座標（x は右、y は奥）に直す。 */
+function seatView(seat, p) {
+  const angle = local(seat, 0, 0).angle;
+  return {
+    x: p.x * Math.cos(angle) + p.y * Math.sin(angle),
+    y: p.y * Math.cos(angle) - p.x * Math.sin(angle),
+  };
+}
+
+test("the third river row takes every tile from the thirteenth on: the nineteenth and twentieth tiles lie at the seventh and eighth places of the third row, a riichi tile in the third row moves the later tiles of that row by a third of a tile, and a riichi tile in an earlier row leaves the third row in place", () => {
+  const plain = discard("3s"),
+    riichi = discard("4s", { riichi: true });
+  const fixture = makeTileProjectionFixture();
+  try {
+    for (const mode of ["desktop", "portrait"]) {
+      const d = tableDimensions(mode),
+        w = d.riverWidth;
+      for (const sideways of [-1, 7, 12, 14, 19]) {
+        const river = Object.freeze(
+          Array.from({ length: 20 }, (_, index) =>
+            index === sideways ? riichi : plain,
+          ),
+        );
+        const snapshot = makeProjectionSnapshot([[], [], [], []], -1);
+        for (const player of snapshot.players) player.river = river;
+        fixture.layer.update({
+          snapshot,
+          event: { eventType: "dahai", actor: 0 },
+          viewSeat: 0,
+          reveal: true,
+          form: formOf(mode),
+          animateDraw: false,
+        });
+        // 横向きの牌が置かれた段（どの段にも無ければ -1）。
+        const turnedRow =
+          sideways < 0 ? -1 : Math.min(Math.floor(sideways / 6), 2);
+        for (const seat of SEATS) {
+          const label = `${mode}: ${seat}: riichi tile ${sideways}`;
+          const tiles = fixture.table.pieces.children
+            .filter(
+              (group) =>
+                group.isGroup &&
+                group.userData.kind === "river" &&
+                group.userData.seat === seat,
+            )
+            .map((group) => seatView(seat, group.position));
+          assert.equal(tiles.length, 20, label);
+          for (const [index, { x, y }] of tiles.entries()) {
+            // 1 段目と 2 段目は 6 枚ずつ、13 枚目から後は 3 段目。横向きの牌はその牌の幅の 1/6、同じ段の後の牌は 1/3 だけ
+            // 右へずれる。
+            const row = Math.min(Math.floor(index / 6), 2),
+              column = index - 6 * row,
+              shift =
+                index === sideways
+                  ? w / 6
+                  : row === turnedRow && index > sideways
+                    ? w / 3
+                    : 0;
+            assert.ok(
+              Math.abs(x - d.riverStart - column * d.pitchX - shift) <
+                EPSILON &&
+                Math.abs(y + d.riverRadius + row * d.pitchY) < EPSILON,
+              `${label}: discard ${index} is not at place ${column} of row ${row}`,
+            );
+          }
+          // 19 枚目と 20 枚目は、3 段目の 1 枚目（13 枚目）から 6 枚・7 枚分右の、3 段目の 7 枚目と 8 枚目。
+          if (turnedRow !== 2)
+            for (const [index, place] of [
+              [18, 6],
+              [19, 7],
+            ])
+              assert.ok(
+                Math.abs(tiles[index].x - tiles[12].x - place * d.pitchX) <
+                  EPSILON && Math.abs(tiles[index].y - tiles[12].y) < EPSILON,
+                `${label}: discard ${index} is not at place ${place} of the third row`,
+              );
         }
       }
     }
@@ -374,6 +468,205 @@ test("every other player's row keeps the opponent tile width up to four called m
   }
 });
 
+test("three players' tiles lie below, right and left of the table from every view, each seat's norths outside the river frame on its own right above the viewer's hand, and the opposite side has none", () => {
+  const fixture = makeTileProjectionFixture();
+  try {
+    fixture.fit(1366, 768, "desktop");
+    const d = tableDimensions("desktop"),
+      frame = d.riverOuter + RIVER_FRAME.gap + RIVER_FRAME.width;
+    for (const viewSeat of [0, 1, 2]) {
+      // 画面の位置（下・右・上・左）ごとの席。見ている席から自家・下家・空き・上家。
+      const seated = [viewSeat, (viewSeat + 1) % 3, null, (viewSeat + 2) % 3];
+      const snapshot = makeProjectionSnapshot([[], [], []], -1);
+      // 席ごとに河と抜いた北の枚数を変えて、どの席の牌かを見分ける。
+      for (const [seat, player] of snapshot.players.entries()) {
+        player.river = player.river.slice(0, seat + 1);
+        player.nuki = seat + 2;
+      }
+      const built = fixture.layer.update({
+        snapshot,
+        event: { eventType: "dahai", actor: 0 },
+        viewSeat,
+        reveal: true,
+        form: "modern",
+        animateDraw: false,
+      });
+      const drawn = [
+        ...fixture.table.pieces.children,
+        ...fixture.table.handGroup.children,
+      ].filter((group) => group.isGroup);
+      const count = (slot, kind) =>
+        drawn.filter(
+          (group) =>
+            group.userData.seat === slot && group.userData.kind === kind,
+        ).length;
+      for (const [position, seat] of seated.entries())
+        assert.deepEqual(
+          [
+            count(SEAT_SLOTS[position], "river"),
+            count(SEAT_SLOTS[position], "hand"),
+          ],
+          seat === null ? [0, 0] : [seat + 1, 13],
+          `view ${viewSeat}, ${SEAT_SLOTS[position]}`,
+        );
+      for (const [position, seat] of seated.entries()) {
+        const slot = SEAT_SLOTS[position],
+          label = `view ${viewSeat}, ${slot}`,
+          angle = local(slot, 0, 0).angle;
+        // 北の中心を、その席から見た座標（x は右、y は奥）に直す。
+        const norths = drawn
+          .filter(
+            (group) =>
+              group.userData.seat === slot && group.userData.kind === "nuki",
+          )
+          .map(({ position: p }) => ({
+            x: p.x * Math.cos(angle) + p.y * Math.sin(angle),
+            y: p.y * Math.cos(angle) - p.x * Math.sin(angle),
+          }));
+        assert.equal(norths.length, seat === null ? 0 : seat + 2, label);
+        if (seat === null) continue;
+        // どの北も席の側の線より席に近く、1 枚目は右の線より右にあり、残りはその左に並ぶ。
+        for (const { x, y } of norths) {
+          assert.ok(y + (2 / 3) * d.riverWidth < -frame, label);
+          assert.ok(x > 0, label);
+        }
+        assert.ok(
+          Math.max(...norths.map(({ x }) => x)) - d.riverWidth / 2 > frame,
+          label,
+        );
+      }
+      // 北は卓のカメラを合わせる箱の外にあるので、どの横長の画面でも、画面の内で、手前の手牌の箱より上に映ることを見る。
+      const northGroups = drawn.filter(
+        (group) => group.userData.kind === "nuki",
+      );
+      for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+        if (mode !== "desktop") continue;
+        fixture.fit(width, height, mode, sidebar);
+        const handTop = screenBounds(
+          [fixture.composition.handEnvelope],
+          fixture.table.handCamera,
+          width,
+          height,
+        ).y;
+        for (const group of northGroups) {
+          const box = screenBounds(
+              [group],
+              fixture.table.camera,
+              width,
+              height,
+            ),
+            label = `view ${viewSeat}, ${group.userData.seat}, ${width}x${height}${sidebar ? " sidebar" : ""}`;
+          assert.ok(box.x >= 0 && box.x + box.w <= width, label);
+          assert.ok(box.y >= 0 && box.y + box.h < handTop, label);
+        }
+      }
+      fixture.fit(1366, 768, "desktop");
+      // もしもで押す河の牌は、見ている席によらず席の番号で指す。
+      assert.deepEqual(
+        built.river.map((piece) => piece.seat).sort(),
+        [0, 1, 1, 2, 2, 2],
+      );
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test("three players' norths never touch a river of up to twenty-two tiles: on portrait tables they follow the tiles of a third row longer than six, and on landscape tables they stay where they are, outside the river frame", () => {
+  const plain = discard("3s"),
+    riichi = discard("4s", { riichi: true });
+  const fixture = makeTileProjectionFixture();
+  try {
+    for (const mode of ["portrait", "desktop"]) {
+      const d = tableDimensions(mode),
+        // 縦の画面の北は線の内で河から牌の幅の 1/3 は離れ、横長の画面の北は河との間に線を 2 本挟む。
+        gap =
+          mode === "portrait"
+            ? d.riverWidth / 3
+            : RIVER_FRAME.gap + RIVER_FRAME.width;
+      for (let riverTiles = 13; riverTiles <= LONG_RIVER; riverTiles++)
+        for (let nuki = 1; nuki <= 4; nuki++) {
+          // 縦の画面の隅に収まるのは、3 段目の伸びた牌と北を合わせて 4 枚分まで。
+          const longer = Math.max(0, riverTiles - 18);
+          if (mode === "portrait" && longer + nuki > 4) continue;
+          const label = `${mode}, ${riverTiles} river tiles, ${nuki} norths`;
+          // 3 段目の 1 枚目を立直の宣言牌にして、3 段目の後の牌を右へずらす。
+          const river = Object.freeze(
+            Array.from({ length: riverTiles }, (_, index) =>
+              index === 12 ? riichi : plain,
+            ),
+          );
+          const snapshot = makeProjectionSnapshot([[], [], []], -1);
+          for (const player of snapshot.players) {
+            player.river = river;
+            player.nuki = nuki;
+          }
+          fixture.layer.update({
+            snapshot,
+            event: { eventType: "dahai", actor: 0 },
+            viewSeat: 0,
+            reveal: true,
+            form: formOf(mode),
+            animateDraw: false,
+          });
+          const groups = fixture.table.pieces.children.filter(
+            (group) => group.isGroup,
+          );
+          const of = (kind) =>
+            groups
+              .filter((group) => group.userData.kind === kind)
+              .map((group) => ({
+                seat: group.userData.seat,
+                box: new THREE.Box3().setFromObject(group),
+                at: seatView(group.userData.seat, group.position),
+              }));
+          const rivers = of("river"),
+            norths = of("nuki");
+          assert.equal(norths.length, 3 * nuki, label);
+          // どの北も、どの席の河の牌からも gap は離れる。
+          for (const north of norths)
+            for (const tile of rivers)
+              assert.equal(
+                north.box
+                  .clone()
+                  .expandByScalar(gap / 2)
+                  .intersectsBox(tile.box.clone().expandByScalar(gap / 2)),
+                false,
+                `${label}: a ${north.seat} north comes nearer than ${gap.toFixed(3)} to a ${tile.seat} river tile`,
+              );
+          for (const seat of ["south", "east", "west"]) {
+            const own = norths.filter((north) => north.seat === seat),
+              third = rivers.filter(
+                (tile) =>
+                  tile.seat === seat &&
+                  Math.abs(tile.at.y + d.riverRadius + 2 * d.pitchY) < EPSILON,
+              );
+            if (mode === "portrait")
+              // 縦の画面では、北は 3 段目と同じ奥行きで、3 段目の最後の牌より右にある。
+              for (const north of own)
+                assert.ok(
+                  Math.abs(north.at.y - third[0].at.y) < EPSILON &&
+                    north.at.x > Math.max(...third.map((tile) => tile.at.x)),
+                  `${label}: a ${seat} north is not after the third row`,
+                );
+            // 横長の画面では、北は河の長さによらず同じ所にある。
+            else
+              for (const [index, north] of own.entries()) {
+                const usual = nukiTilePosition(index, 0, d);
+                assert.ok(
+                  Math.abs(north.at.x - usual.x) < EPSILON &&
+                    Math.abs(north.at.y - usual.y) < EPSILON,
+                  `${label}: a ${seat} north moved with the river`,
+                );
+              }
+          }
+        }
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
 test("only the seats whose player, last-discard mark or view changed are rebuilt", () => {
   const fixture = makeTileProjectionFixture();
   try {
@@ -446,6 +739,7 @@ test("the riichi slot of each seat lies between its score and the edge of the di
     slotBottom = RIICHI_SLOT.y + RIICHI_SLOT.height;
   assert.equal(RIICHI_SLOT.x + RIICHI_SLOT.width / 2, 0);
   assert.equal(SCORE_BOX.x + SCORE_BOX.width / 2, 0);
+  assert.ok(RIICHI_SLOT.width < SCORE_BOX.width);
   assert.ok(RIICHI_SLOT.y >= SCORE_BOX.y + SCORE_BOX.height + margin);
   assert.ok(slotBottom <= edge - margin);
   // 席から見て左の角にはその席の風の印があり、右の角には右隣の席の風の印が 90° 回って来る。
@@ -453,12 +747,18 @@ test("the riichi slot of each seat lies between its score and the edge of the di
   assert.ok(slotRight <= WIND_BOX.y - margin);
   // 隣の席の置き場は 90° 回って、席から見た横の RIICHI_SLOT.y より外に来る。
   assert.ok(slotRight <= RIICHI_SLOT.y - margin);
-  // 棒は置き場の真ん中に置き、枠との間を空ける。
+  // 置き場は、両端が半円の細長い溝。
+  assert.equal(RIICHI_SLOT.corner, RIICHI_SLOT.height / 2);
+  // 棒は置き場の真ん中に置く。置き場をほぼ埋め、棒の角は両端の半円の内側に収まる。
   const ends = RIICHI_STICK.x - RIICHI_SLOT.x,
     sides = RIICHI_STICK.y - RIICHI_SLOT.y;
   assert.equal(slotRight - (RIICHI_STICK.x + RIICHI_STICK.width), ends);
   assert.equal(slotBottom - (RIICHI_STICK.y + RIICHI_STICK.height), sides);
-  assert.ok(ends >= margin && sides >= margin);
+  assert.ok(sides > 0 && sides < RIICHI_STICK.height / 4);
+  assert.ok(
+    Math.hypot(RIICHI_SLOT.corner - ends, RIICHI_STICK.height / 2) <
+      RIICHI_SLOT.corner,
+  );
   assert.ok(RIICHI_STICK.dot < RIICHI_STICK.height);
 });
 
@@ -498,8 +798,13 @@ test("each riichi seat alone has a stick lying on the centre display in the midd
       );
       const length = RIICHI_STICK.width * pixel;
       const stickWidth = RIICHI_STICK.height * pixel;
-      // 棒と置き場の枠の間に空ける余白。
-      const margin = 10 * pixel;
+      // 棒と置き場の縁の間に空ける余白。棒は置き場をほぼ埋める。
+      const margin = 2 * pixel;
+      // 棒は、上の面がカメラから遠い側へずれて見える分の半分だけ、カメラの側（卓の座標の y の負の側）に置く。
+      const nearer =
+        RIICHI_STICK.thickness /
+        Math.tan((FRAMINGS[formOf(mode, sidebar)].elevation * Math.PI) / 180) /
+        2;
       for (const seatCount of [3, 4])
         for (let riichi = 0; riichi < 1 << seatCount; riichi++)
           for (let viewSeat = 0; viewSeat < seatCount; viewSeat++) {
@@ -555,9 +860,21 @@ test("each riichi seat alone has a stick lying on the centre display in the midd
               ].map(([x, y]) => seatFrame(stick.userData.stick, x, y));
               const along = corners.map((corner) => corner.along);
               const out = corners.map((corner) => corner.out);
+              const shift = seatFrame(stick.userData.stick, 0, -nearer);
               assert.ok(
-                Math.abs(Math.min(...along) + Math.max(...along)) < tolerance,
+                Math.abs(
+                  Math.min(...along) + Math.max(...along) - 2 * shift.along,
+                ) < tolerance,
                 `${context}: the stick is not centred under its score`,
+              );
+              assert.ok(
+                Math.abs(
+                  Math.min(...out) +
+                    Math.max(...out) -
+                    (slotTop + slotBottom) -
+                    2 * shift.out,
+                ) < tolerance,
+                `${context}: the stick is not in the middle of its slot`,
               );
               assert.ok(
                 Math.abs(Math.max(...along) - Math.min(...along) - length) <
@@ -623,8 +940,10 @@ test("seen from the camera, each riichi stick stays inside its slot", () => {
       const { pixel, slotTop, slotBottom, slotSide } = stickSlot(
         center.scale.x,
       );
-      // 棒の厚みで、棒の上の面は表示の面の上ではカメラから遠い側へずれて見える。そのずれを含めて、枠との間に空ける余白。
-      const margin = 4 * pixel;
+      // 棒の厚みで、棒の上の面は表示の面の上ではカメラから遠い側へずれて見える。棒はそのずれの半分だけカメラの側に
+      // 置いてあるので、見える棒は置き場のほぼ真ん中に収まる（遠近で、奥の席の棒ほどずれが少し大きい）。そのずれを
+      // 含めて、置き場の縁との間に空ける余白。
+      const margin = 1.5 * pixel;
       for (const seatCount of [3, 4]) {
         const snapshot = makeProjectionSnapshot(
           Array.from({ length: seatCount }, () => []),
@@ -689,6 +1008,11 @@ test("the red dot of each riichi stick is seen from the camera past the discards
       const top = CENTER_DISPLAY_Z + RIICHI_STICK.thickness;
       const radius = (RIICHI_STICK.dot / 2) * pixel;
       const middle = (RIICHI_STICK.y + RIICHI_STICK.height / 2) * pixel;
+      // 棒は、上の面がカメラから遠い側へずれて見える分の半分だけ、カメラの側（卓の座標の y の負の側）に置く。
+      const nearer =
+        RIICHI_STICK.thickness /
+        Math.tan((FRAMINGS[formOf(mode, sidebar)].elevation * Math.PI) / 180) /
+        2;
       for (const seatCount of [3, 4]) {
         const snapshot = makeProjectionSnapshot(
           Array.from({ length: seatCount }, () => []),
@@ -722,7 +1046,7 @@ test("the red dot of each riichi stick is seen from the camera past the discards
               0,
               -(middle + side * radius),
             );
-            target.set(point.x, point.y, top);
+            target.set(point.x, point.y - nearer, top);
             raycaster.set(
               camera.position,
               target.sub(camera.position).normalize(),
@@ -740,6 +1064,96 @@ test("the red dot of each riichi stick is seen from the camera past the discards
             );
           }
       }
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test("the table and the hand are lit evenly from the left and the right, the table's shadows fall short and straight toward the viewer and the hand's shadows cover its row", () => {
+  const resources = createResources();
+  try {
+    const table = createTableLights(resources.keep),
+      hand = createHandLights(resources.keep);
+    for (const [name, lights] of [
+      ["table", table],
+      ["hand", hand],
+    ]) {
+      const directional = lights.filter((light) => light.isDirectionalLight);
+      for (const light of directional) {
+        assert.ok(
+          directional.some(
+            (other) =>
+              other.position.x === -light.position.x &&
+              other.position.y === light.position.y &&
+              other.position.z === light.position.z &&
+              other.intensity === light.intensity &&
+              other.color.equals(light.color),
+          ),
+          `${name}: the light at ${light.position.toArray()} has no twin on the other side`,
+        );
+        if (light.castShadow)
+          assert.equal(
+            light.position.x,
+            0,
+            `${name}: the shadows lean to a side`,
+          );
+      }
+      for (const light of lights.filter((light) => light.isHemisphereLight))
+        assert.deepEqual(light.position.toArray(), [0, 0, 1]);
+    }
+    const [key] = table.filter((light) => light.castShadow),
+      [front] = hand.filter((light) => light.castShadow);
+    assert.ok(
+      key.position.y > 0 && key.position.y < key.position.z,
+      "the table's shadows must fall toward the viewer, shorter than the tile is tall",
+    );
+    assert.ok(
+      front.position.y < 0 && front.position.z > 0,
+      "the hand must be lit from the front and above",
+    );
+    // 手牌の光は x = 0 から原点を向くので、影を作る範囲の左右は卓の x と同じになる。
+    assert.ok(
+      front.shadow.camera.left <= PLAYER_ROW_CENTER - PLAYER_ROW_WIDTH / 2 &&
+        front.shadow.camera.right >= PLAYER_ROW_CENTER + PLAYER_ROW_WIDTH / 2,
+      "the hand's shadows must cover the row",
+    );
+  } finally {
+    resources.dispose();
+  }
+});
+
+test("the contact shadow of every meld tile lies under its tile, shifted toward the viewer only", () => {
+  const fixture = makeTileProjectionFixture();
+  try {
+    const [width, height, mode, sidebar] = SCREEN_SIZES[0];
+    fixture.fit(width, height, mode, sidebar);
+    for (const melds of MELD_ROWS) {
+      buildFrame(
+        fixture,
+        mode,
+        Array.from({ length: 4 }, () => melds),
+        0,
+        0,
+        true,
+        false,
+      );
+      let seen = 0;
+      for (const parent of [fixture.table.handGroup, fixture.table.pieces])
+        for (const [index, group] of parent.children.entries()) {
+          if (group.userData.kind !== "meld") continue;
+          const contact = parent.children[index + 1];
+          assert.ok(contact.isMesh, "a meld tile has no contact shadow");
+          assert.equal(contact.position.x, group.position.x);
+          assert.ok(contact.position.y < group.position.y);
+          assert.ok(contact.position.z < group.position.z);
+          assert.equal(contact.rotation.z, group.rotation.z);
+          seen++;
+        }
+      assert.equal(
+        seen,
+        4 * melds.reduce((sum, meld) => sum + meld.tiles.length, 0),
+      );
     }
   } finally {
     fixture.dispose();

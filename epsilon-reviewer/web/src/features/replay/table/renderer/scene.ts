@@ -10,8 +10,16 @@ import {
 } from "./tableMetrics.ts";
 import * as THREE from "three";
 import { createResources, type Resources } from "./resources.ts";
+import { createTableRim } from "./tableRim.ts";
+import { createHandLights, createTableLights } from "./lights.ts";
 import type { TableFrame } from "./types.ts";
 import { displaySeats, seatAt, seatOffset } from "../../model/seats.ts";
+
+// リーチ棒の置き場の溝の色。rim は溝の手前の縁に当たる光、wall は奥の壁の陰、floor は溝の底。
+const GROOVE = { rim: "#6f7b88", wall: "#222a34", floor: "#353f4b" } as const;
+// 手前の縁の光の線の幅と、溝の口から見える奥の壁の幅（canvas の px）。
+const GROOVE_RIM = 1.5;
+const GROOVE_WALL = 4;
 
 export interface TableMaterials {
   readonly ivory: THREE.MeshPhysicalMaterial;
@@ -81,22 +89,7 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
     handGroup = new THREE.Group();
   handScene.add(handGroup);
   handCamera.up.set(0, 0, 1);
-  const handLight = new THREE.DirectionalLight(0xfff8ed, 2.5);
-  handLight.position.set(-9, -8, 18);
-  handLight.castShadow = true;
-  keep(handLight.shadow);
-  handLight.shadow.mapSize.set(1024, 1024);
-  Object.assign(handLight.shadow.camera, {
-    left: -11,
-    right: 11,
-    top: 7,
-    bottom: -7,
-    near: 1,
-    far: 40,
-  });
-  handLight.shadow.normalBias = 0.018;
-  handLight.shadow.bias = -0.0001;
-  handScene.add(handLight);
+  handScene.add(...createHandLights(keep));
   const contact = new THREE.Mesh(
     keep(new THREE.PlaneGeometry(40, 12)),
     keep(new THREE.ShadowMaterial({ opacity: 0.26 })),
@@ -104,32 +97,7 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
   contact.position.set(0, -3, 0.07);
   contact.receiveShadow = true;
   handScene.add(contact);
-  const handHemi = new THREE.HemisphereLight(0xf2f8ff, 0x30455a, 2.5);
-  handHemi.position.set(0, 0, 1);
-  handScene.add(handHemi);
-  const hemi = new THREE.HemisphereLight(0xf0f7ff, 0x283d53, 2.6);
-  hemi.position.set(0, 0, 1);
-  scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xfff8e9, 2.6);
-  key.position.set(-16, 7, 38);
-  key.castShadow = true;
-  keep(key.shadow);
-  key.shadow.mapSize.set(2048, 2048);
-  Object.assign(key.shadow.camera, {
-    left: -22,
-    right: 22,
-    top: 22,
-    bottom: -22,
-    near: 1,
-    far: 85,
-  });
-  key.shadow.bias = -0.0001;
-  key.shadow.normalBias = 0.017;
-  key.shadow.radius = 2;
-  scene.add(key);
-  const fill = new THREE.DirectionalLight(0xbad9ff, 0.9);
-  fill.position.set(14, -15, 22);
-  scene.add(fill);
+  scene.add(...createTableLights(keep));
   const materials: TableMaterials = {
     ivory: keep(
       new THREE.MeshPhysicalMaterial({
@@ -252,63 +220,9 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
     0,
     -0.025,
   );
-  // 卓の枠。卓面を囲む正方形で、4 つの辺に同じ縁と細い線を付ける。
-  const tableFrame = new THREE.Group();
+  // 卓の枠。卓面を囲む正方形で、縁と細い線が角でも切れずに 1 周する。
+  const tableFrame = createTableRim(resources, materials);
   table.add(tableFrame);
-  mesh(30.7, 30.7, 1.2, 0.65, 0.18, materials.rail, 0, 0, -1.15, tableFrame);
-  mesh(28.6, 28.6, 0.17, 0.5, 0.05, materials.black, 0, 0, -0.12, tableFrame);
-  for (const side of [-1, 1]) {
-    const rail = side * 14.85,
-      trim = side * 14.2;
-    mesh(
-      1.32,
-      28.5,
-      0.52,
-      0.35,
-      0.13,
-      materials.rail,
-      rail,
-      0,
-      -0.05,
-      tableFrame,
-    );
-    mesh(
-      28.5,
-      1.32,
-      0.52,
-      0.35,
-      0.13,
-      materials.rail,
-      0,
-      rail,
-      -0.05,
-      tableFrame,
-    );
-    mesh(
-      0.075,
-      27.9,
-      0.07,
-      0.035,
-      0.014,
-      materials.trim,
-      trim,
-      0,
-      0.12,
-      tableFrame,
-    );
-    mesh(
-      27.9,
-      0.075,
-      0.07,
-      0.035,
-      0.014,
-      materials.trim,
-      0,
-      trim,
-      0.12,
-      tableFrame,
-    );
-  }
   const seamMat = keep(
     new THREE.LineBasicMaterial({
       color: 0x4d7599,
@@ -348,6 +262,26 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
   );
   display.position.z = CENTER_DISPLAY_Z;
   centerGroup.add(display);
+  // 角を丸めた四角の道を、外へ grow だけ広げて（負なら内へ狭めて）作る。
+  function rounded(
+    box: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      corner: number;
+    },
+    grow: number,
+  ) {
+    dc.beginPath();
+    dc.roundRect(
+      box.x - grow,
+      box.y - grow,
+      box.width + 2 * grow,
+      box.height + 2 * grow,
+      box.corner + grow,
+    );
+  }
   function paintDisplay({
     snapshot,
     dealer,
@@ -384,20 +318,29 @@ export function createTableScene(renderer: THREE.WebGLRenderer): TableScene {
       dc.fillStyle = "#f3d35e";
       dc.font = "bold 76px monospace";
       dc.fillText(String(player.score), 0, SCORE_BOX.y + SCORE_BOX.height - 10);
-      // リーチ棒の置き場。表示の面より少し暗い色で、浅いくぼみに見せる。
-      dc.fillStyle = "#353f4b";
-      dc.strokeStyle = "#2a323d";
-      dc.lineWidth = 2;
-      dc.beginPath();
-      dc.roundRect(
-        RIICHI_SLOT.x,
-        RIICHI_SLOT.y,
-        RIICHI_SLOT.width,
-        RIICHI_SLOT.height,
-        RIICHI_SLOT.corner,
-      );
+      // リーチ棒の置き場。表示の面に彫った溝に見せる。底は面より少し暗いだけにして、棒の無い間は面になじませる。
+      // 溝は、カメラから見下ろした形に描く。溝の口を奥の壁の色で塗り、その中に底をカメラの側へずらして重ねるので、
+      // 奥の縁に沿って壁が細く残る。手前の縁には、口より少し広い形をカメラの側へずらして下に敷き、光の当たる細い線を
+      // 出す。far は、画面の上（カメラから遠い側）の向きを、この席に合わせて回した座標で表したもの。
+      const farX = Math.round(Math.sin((i * Math.PI) / 2)),
+        farY = -Math.round(Math.cos((i * Math.PI) / 2));
+      const nearer = (by: number) => ({
+        ...RIICHI_SLOT,
+        x: RIICHI_SLOT.x - farX * by,
+        y: RIICHI_SLOT.y - farY * by,
+      });
+      dc.fillStyle = GROOVE.rim;
+      rounded(nearer(GROOVE_RIM), GROOVE_RIM);
       dc.fill();
-      dc.stroke();
+      dc.fillStyle = GROOVE.wall;
+      rounded(RIICHI_SLOT, 0);
+      dc.fill();
+      dc.save();
+      dc.clip();
+      dc.fillStyle = GROOVE.floor;
+      rounded(nearer(GROOVE_WALL), 0);
+      dc.fill();
+      dc.restore();
       dc.restore();
     });
     dc.fillStyle = "#222c39";

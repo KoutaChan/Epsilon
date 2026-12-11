@@ -3,6 +3,7 @@ import type { Layout } from "../../screen/screenForm.ts";
 import {
   ADDED_KAN_REACH,
   CALLED_ROW_WIDTH,
+  RIVER_ROW_TILES,
   RIVER_ROWS,
   type RowSlot,
 } from "./tileLayout.ts";
@@ -19,8 +20,6 @@ const point = new THREE.Vector3();
 const eye = new THREE.Vector3();
 
 export interface TableDimensions {
-  /** 河の段の数。 */
-  readonly riverRows: number;
   /**
    * 卓の寸法の基準にする牌の幅。中央の表示の大きさ、河の外の端、他家の列の置き場所と牌の幅、自分の手牌の大きさは、
    * この牌で決める。横長の画面では、中央の表示と河を、卓の真ん中を中心に縮める。
@@ -38,6 +37,10 @@ export interface TableDimensions {
    * この所で決める。縦の画面では河の外の端と同じ。
    */
   readonly tableRiverOuter: number;
+  /**
+   * 河の段の 1 枚目の牌の中心（席から見た x）。段の 6 枚を、中央の表示の幅の真ん中に置く。立直の宣言牌を横に置いた
+   * 段だけ、その分が右へ伸びる。3 段目は 13 枚目から後を全部並べるので、19 枚目からは右へ伸びる。
+   */
   readonly riverStart: number;
   /**
    * 他家の列の牌の幅。副露 4 つの列（CALLED_ROW_WIDTH）が、この幅のままどの席の範囲（opponentSlots）にも入る幅で、
@@ -120,15 +123,8 @@ function opponentSlots(
   };
 }
 
-/**
- * 卓の上の河と他家の列の寸法。
- *
- * @param riverRows 河の段の数
- */
-export function tableDimensions(
-  mode: Layout,
-  riverRows = RIVER_ROWS,
-): TableDimensions {
+/** 卓の上の河と他家の列の寸法。 */
+export function tableDimensions(mode: Layout): TableDimensions {
   const tableTile = TABLE_TILE,
     share = mode === "desktop" ? DESKTOP_RIVER_SHARE : RIVER_SHARE,
     // 中央の表示と河を、RIVER_SHARE の形から縮める比。
@@ -139,18 +135,14 @@ export function tableDimensions(
   // 縮める前の中央の表示の幅。
   const baseCenter = 6 * tableTile,
     centerWidth = baseCenter * shrink;
-  // 河の 4 段目より先の奥行き。河の外の端と他家の列を、この分だけ外へ出す。
-  const extra = (riverRows - RIVER_ROWS) * pitchY,
-    // 基準の牌の河（縮める前の中央の表示のすぐ外から 3 段）の外の端。他家の列はこの外に置く。
-    baseOuter =
+  // 基準の牌の河（縮める前の中央の表示のすぐ外から 3 段）の外の端。他家の列はこの外に置く。
+  const baseOuter =
       baseCenter / 2 +
       0.3 +
       (tableTile * 4) / 3 +
-      (RIVER_ROWS - 1) * TABLE_PITCH.y +
-      extra,
-    riverOuter = (baseOuter - extra) * shrink + extra,
-    riverRadius =
-      riverOuter - extra - (riverWidth * 2) / 3 - (RIVER_ROWS - 1) * pitchY;
+      (RIVER_ROWS - 1) * TABLE_PITCH.y,
+    riverOuter = baseOuter * shrink,
+    riverRadius = riverOuter - (riverWidth * 2) / 3 - (RIVER_ROWS - 1) * pitchY;
   // 加槓で足した牌も基準の牌の河の外の端から RIVER_GAP は離す。横長の画面では、副露の無い列をそこから
   // DESKTOP_CLEARANCE だけ余分に離す。
   const radius = (scale: number) =>
@@ -180,7 +172,6 @@ export function tableDimensions(
       fitted * (mode === "desktop" ? DESKTOP_OPPONENT_SHARE : 1),
     opponentRadius = radius(fitted);
   return {
-    riverRows,
     tableTile,
     riverWidth,
     pitchX,
@@ -189,7 +180,7 @@ export function tableDimensions(
     riverRadius,
     riverOuter,
     tableRiverOuter: baseOuter,
-    riverStart: centerWidth / 2 - riverWidth / 2 - 5 * pitchX,
+    riverStart: (-(RIVER_ROW_TILES - 1) / 2) * pitchX,
     opponentScale,
     opponentRadius,
     opponentSlots: opponentSlots(baseOuter, opponentRadius, opponentScale),

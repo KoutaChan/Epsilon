@@ -30,13 +30,18 @@ import {
   PLAYER_ROW_CENTER,
   placedRowExtent,
   placeOpponentRow,
-  RIVER_ROW_TILES,
+  riverSlot,
   type RowSlot,
 } from "./tileLayout.ts";
 import type { SeatSlot, TableHost } from "./types.ts";
 
 /** 1 人が抜ける北の数の上限（北の牌の数）。 */
 const NUKI_LIMIT = 4;
+/**
+ * 名札が避ける、1 人の河に並ぶ牌の数。3 段目に 12 枚（1 段の 2 倍）並ぶ所まで避ける。流局まで行く局でも、1 人の河は
+ * 20 枚ほどまでで、これより長くなることはまず無い。
+ */
+const LONGEST_RIVER = 24;
 /** 名札が避ける、他家の副露の無い列を置くいつもの所を、いくつの矩形に区切るか。 */
 const USUAL_PIECES = 12;
 /** 名札を列の外側の辺に沿ってずらす 1 歩（部品の縮尺が 1 のときの px）。 */
@@ -111,7 +116,7 @@ export function createLabels(
   composition: Composition,
 ): Labels {
   const { camera, handCamera } = tableScene;
-  const { handEnvelope, riverRows, rowWidth } = composition;
+  const { handEnvelope, rowWidth } = composition;
   const { board, device, dora: doraElement, playerLabels } = host;
   const vector = new THREE.Vector3();
   let width = 0,
@@ -202,7 +207,7 @@ export function createLabels(
    * @param own 手前の手牌の牌の範囲
    */
   function tileAreas(own: ScreenRect): ScreenRect[] {
-    const dimensions = tableDimensions(LAYOUT_OF[form], riverRows),
+    const dimensions = tableDimensions(LAYOUT_OF[form]),
       areas: ScreenRect[] = [own],
       seated = (seat: SeatSlot) => !playerLabels[seat].hidden,
       threePlayers = !PLACEMENT_ORDER.every(seated);
@@ -235,7 +240,8 @@ export function createLabels(
     )) {
       // 立直の宣言牌を横に置いた段では、その牌と後の牌が牌の幅の 1/3 だけ段の先へ伸びる。どの牌が横になっても
       // 避けられるよう、どの牌も幅を 4/3 倍にし、段の先へ幅の 1/6 ずらした箱で取る。
-      for (let i = 0; i < riverRows * RIVER_ROW_TILES; i++)
+      for (let i = 0; i < LONGEST_RIVER; i++) {
+        const { row, column } = riverSlot(i);
         areas.push(
           projectedBox(
             (dimensions.riverWidth * 4) / 3,
@@ -243,17 +249,18 @@ export function createLabels(
             TILE_DEPTH,
             seat,
             dimensions.riverStart +
-              (i % RIVER_ROW_TILES) * dimensions.pitchX +
+              column * dimensions.pitchX +
               dimensions.riverWidth / 6,
-            -dimensions.riverRadius -
-              Math.floor(i / RIVER_ROW_TILES) * dimensions.pitchY,
+            -dimensions.riverRadius - row * dimensions.pitchY,
             TILE_BASE_Z,
           ),
         );
-      // 三人打ちでは、抜いた北の置き場も、北が全部抜かれたときの範囲で避ける。
+      }
+      // 三人打ちでは、抜いた北の置き場も、北が全部抜かれたときの範囲で避ける。河の 3 段目が伸びて北が右へずれた所は、
+      // 上の河の牌の箱が覆う。
       if (threePlayers)
         for (let i = 0; i < NUKI_LIMIT; i++) {
-          const nuki = nukiTilePosition(i, dimensions);
+          const nuki = nukiTilePosition(i, 0, dimensions);
           areas.push(
             projectedBox(
               dimensions.riverWidth,
@@ -299,7 +306,7 @@ export function createLabels(
         y: own.y + own.h + gap + tag.riichi,
         ...size,
       });
-    const dimensions = tableDimensions(LAYOUT_OF[form], riverRows),
+    const dimensions = tableDimensions(LAYOUT_OF[form]),
       s = dimensions.opponentScale,
       R = dimensions.opponentRadius,
       slot = rowSlots![seat],

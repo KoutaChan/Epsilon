@@ -15,7 +15,6 @@ import type { RecentReplayEvent } from "../model/recentEvents.ts";
 import {
   createStateReader,
   maximumPlayerRowWidth,
-  maximumRiverLength,
   type StateReader,
 } from "../model/stateReader.ts";
 import type {
@@ -32,7 +31,7 @@ import type {
   ReplayStep,
   Snapshot,
 } from "../model/types.ts";
-import { playerRowSpan, riverRowCount } from "../table/renderer/tileLayout.ts";
+import { playerRowSpan } from "../table/renderer/tileLayout.ts";
 
 const AUTOPLAY_INTERVAL_MS = 850;
 
@@ -60,8 +59,6 @@ export interface Playback extends PlaybackState, PositionView {
   readonly positions: readonly ReplayPosition[];
   /** 対局全体で、席の列が最も広くなるときの幅。カメラを固定するのに使う。 */
   readonly rowWidth: number;
-  /** 対局全体で、河が最も長くなるときの段の数。カメラを固定するのに使う。 */
-  readonly riverRows: number;
   readonly last: number;
   readonly canPrevious: boolean;
   readonly canNext: boolean;
@@ -91,10 +88,6 @@ export function usePlayback(
   const reader = useMemo(() => createStateReader(model), [model]);
   const rowWidth = useMemo(
     () => maximumPlayerRowWidth(model, playerRowSpan),
-    [model],
-  );
-  const riverRows = useMemo(
-    () => riverRowCount(maximumRiverLength(model)),
     [model],
   );
   const { roundIndex, stepIndex, seat } = state;
@@ -131,7 +124,6 @@ export function usePlayback(
     nextRound,
     positions,
     rowWidth,
-    riverRows,
     last,
     canPrevious: roundIndex > 0 || stepIndex > 0,
     canNext,

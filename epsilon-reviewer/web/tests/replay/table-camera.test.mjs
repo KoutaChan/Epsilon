@@ -6,8 +6,10 @@ import { TAG_ROOM } from "../../src/features/replay/table/renderer/nameTags.ts";
 import {
   playerRowSpan,
   RIVER_ROW_TILES,
+  RIVER_ROWS,
 } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
+  local,
   projectPoint,
   screenBounds,
   tableDimensions,
@@ -22,11 +24,18 @@ import {
   FELT_CORNER,
   FELT_SIZE,
 } from "../../src/features/replay/table/renderer/tableMetrics.ts";
+import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
+import {
+  createTableRim,
+  TABLE_RAIL,
+  TABLE_TRIM,
+} from "../../src/features/replay/table/renderer/tableRim.ts";
 import { positionDrawArrival } from "../../src/features/replay/table/renderer/tiles.ts";
 import { meld } from "./fixtures.mjs";
 import {
   DESKTOP_BAR,
   EPSILON,
+  LONG_RIVER,
   PORTRAIT_BAR,
   SCREEN_SIZES,
   VARIANTS,
@@ -217,6 +226,68 @@ test("changing meld counts, viewpoint and reveal settings keeps both camera proj
               "a replay update moved a camera",
             );
           }
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test("a river of twenty tiles keeps the table of three river rows: the cameras, the felt, the centre display and the river frame stay as they are, and every river tile lies at the depth of one of the three rows", () => {
+  const fixture = makeTileProjectionFixture();
+  try {
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
+      const {
+        camera,
+        handCamera,
+        tableFrame,
+        feltSurface,
+        centerGroup,
+        riverFrame,
+        pieces,
+      } = fixture.table;
+      const table = () => [
+        ...[camera, handCamera].flatMap((c) => [
+          ...c.matrixWorld.elements,
+          ...c.projectionMatrix.elements,
+        ]),
+        ...[tableFrame, feltSurface, centerGroup, ...riverFrame].flatMap((o) =>
+          o.scale.toArray(),
+        ),
+      ];
+      const original = table(),
+        d = tableDimensions(mode);
+      for (const riverTiles of [12, 18, 19, 20]) {
+        const label = `${width}x${height} ${mode}, ${riverTiles} river tiles`;
+        buildFrame(
+          fixture,
+          mode,
+          [[], [], [], []],
+          0,
+          0,
+          true,
+          false,
+          riverTiles,
+        );
+        fixture.fit(width, height, mode, sidebar);
+        assert.deepEqual(table(), original, `${label}: the table changed`);
+        const river = pieces.children.filter(
+          (g) => g.isGroup && g.userData.kind === "river",
+        );
+        assert.equal(river.length, 4 * riverTiles, label);
+        for (const group of river) {
+          // 牌の中心を、その席から見た奥行きに直す。
+          const angle = local(group.userData.seat, 0, 0).angle,
+            depth =
+              group.position.x * Math.sin(angle) -
+              group.position.y * Math.cos(angle),
+            row = (depth - d.riverRadius) / d.pitchY;
+          assert.ok(
+            [0, 1, 2].some((r) => Math.abs(row - r) < 1e-9),
+            `${label}: a ${group.userData.seat} river tile lies ${row.toFixed(3)} rows out`,
+          );
+        }
+      }
     }
   } finally {
     fixture.dispose();
@@ -697,19 +768,16 @@ test("on landscape tables both ends of the foreground row stay at least half a f
   }
 });
 
-test("the desktop hand stays right below the table, which ends where the side rows may reach, with the near river beyond it, also in tall windows and with a fourth river row", () => {
+test("the desktop hand stays right below the table, which ends where the side rows may reach, with the near river beyond it, also in tall windows and with a long river", () => {
   const rows = [
     [],
     [makeMeld("PON", 0)],
     [makeMeld("PON", 0), makeMeld("CHI", 0), makeMeld("PON", 1)],
     Array.from({ length: 4 }, () => makeMeld("DAIMINKAN", 3)),
   ];
-  for (const riverRows of [3, 4])
+  for (const riverTiles of [RIVER_ROWS * RIVER_ROW_TILES, LONG_RIVER])
     for (const melds of rows) {
-      const fixture = makeTileProjectionFixture(
-        playerRowSpan(melds),
-        riverRows,
-      );
+      const fixture = makeTileProjectionFixture(playerRowSpan(melds));
       try {
         for (const [width, height, sidebar] of [
           [1920, 1080],
@@ -733,10 +801,10 @@ test("the desktop hand stays right below the table, which ends where the side ro
             3,
             true,
             false,
-            riverRows * RIVER_ROW_TILES,
+            riverTiles,
           );
           const { camera, handCamera, pieces, handGroup } = fixture.table,
-            label = `${width}x${height}, ${riverRows} river rows, ${melds.length} melds`;
+            label = `${width}x${height}, ${riverTiles} river tiles, ${melds.length} melds`;
           const bottom = (groups) =>
             Math.max(
               ...groups.map((group) => {
@@ -748,7 +816,7 @@ test("the desktop hand stays right below the table, which ends where the side ro
             river = tiles.filter(
               (g) => g.userData.kind === "river" && g.userData.seat === "south",
             );
-          assert.equal(river.length, riverRows * RIVER_ROW_TILES);
+          assert.equal(river.length, riverTiles);
           const handTop = Math.min(
             ...handGroup.children
               .filter((g) => g.isGroup)
@@ -774,16 +842,13 @@ test("the desktop hand stays right below the table, which ends where the side ro
     }
 });
 
-test("the two lines on the felt circle every river row and stay inside the other players' rows, also with a fourth river row and four called melds", () => {
-  for (const riverRows of [3, 4])
+test("the two lines on the felt circle every river tile and stay inside the other players' rows, also with a river of twenty-two tiles and four called melds", () => {
+  for (const riverTiles of [RIVER_ROWS * RIVER_ROW_TILES, LONG_RIVER])
     for (const melds of [
       [],
       Array.from({ length: 4 }, () => makeMeld("DAIMINKAN", 3)),
     ]) {
-      const fixture = makeTileProjectionFixture(
-        playerRowSpan(melds),
-        riverRows,
-      );
+      const fixture = makeTileProjectionFixture(playerRowSpan(melds));
       try {
         for (const [width, height, mode, sidebar] of [
           [1920, 1080, "desktop", true],
@@ -800,12 +865,12 @@ test("the two lines on the felt circle every river row and stay inside the other
             1,
             false,
             false,
-            riverRows * RIVER_ROW_TILES,
+            riverTiles,
           );
           const [inner, outer] = fixture.table.riverFrame.map(
               (line) => line.scale.x,
             ),
-            label = `${width}x${height} ${mode}, ${riverRows} river rows, ${melds.length} melds`;
+            label = `${width}x${height} ${mode}, ${riverTiles} river tiles, ${melds.length} melds`;
           assert.ok(inner < outer, `${label}: the lines are in order`);
           for (const group of fixture.table.pieces.children.filter(
             (g) => g.isGroup,
@@ -1014,5 +1079,137 @@ test("a landscape-oriented table is a square with two tile depths of felt beyond
     }
   } finally {
     fixture.dispose();
+  }
+});
+
+test("the rail and its trim line close around the felt as rings, level across the corners and with no base showing past the rail", () => {
+  const resources = createResources(),
+    material = () =>
+      resources.keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })),
+    rim = createTableRim(resources, {
+      rail: material(),
+      trim: material(),
+      black: material(),
+    });
+  try {
+    rim.updateWorldMatrix(true, true);
+    const raycaster = new THREE.Raycaster(),
+      // 形の頂点は単精度なので、長さはこの幅で比べる。
+      slack = 1e-4;
+    const firstHit = (origin, direction) => {
+      raycaster.set(origin, direction);
+      return raycaster.intersectObject(rim, true)[0] ?? null;
+    };
+    const half = FELT_SIZE / 2,
+      inner = half - FELT_CORNER;
+    const onFelt = ({ x, y }) => {
+      const px = Math.abs(x),
+        py = Math.abs(y);
+      return (
+        px <= half &&
+        py <= half &&
+        (px <= inner ||
+          py <= inner ||
+          Math.hypot(px - inner, py - inner) <= FELT_CORNER)
+      );
+    };
+    // 卓の中心から水平にどの向きへ進んでも、縁の穴の壁と細い線に当たる。当たる所は、辺の真ん中の壁より外へ出ず、
+    // 卓面の上にも掛からない。
+    for (const [ring, name] of [
+      [TABLE_RAIL, "rail"],
+      [TABLE_TRIM, "trim line"],
+    ])
+      for (let degree = 0; degree < 360; degree += 0.5) {
+        const angle = (degree * Math.PI) / 180,
+          hit = firstHit(
+            new THREE.Vector3(0, 0, ring.z + ring.depth / 2),
+            new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0),
+          );
+        assert.ok(hit, `the ${name} is open at ${degree} degrees`);
+        const reach = Math.max(Math.abs(hit.point.x), Math.abs(hit.point.y));
+        assert.ok(
+          reach <= ring.hole / 2 + slack,
+          `the ${name} opens outward at ${degree} degrees`,
+        );
+        assert.ok(
+          !onFelt(hit.point),
+          `the ${name} covers the felt at ${degree} degrees`,
+        );
+      }
+    const down = new THREE.Vector3(0, 0, -1),
+      top = TABLE_RAIL.z + TABLE_RAIL.depth,
+      // 縁の帯の真ん中を通る正方形の、中心から辺までの長さ。
+      middle = (TABLE_RAIL.size + TABLE_RAIL.hole) / 4;
+    // 真上から見ると、縁の上の面は、帯の真ん中を 1 周たどっても角でも同じ高さでつながっている。
+    for (let along = -middle; along <= middle + slack; along += middle / 64)
+      for (const [x, y] of [
+        [along, -middle],
+        [along, middle],
+        [-middle, along],
+        [middle, along],
+      ]) {
+        const hit = firstHit(new THREE.Vector3(x, y, 10), down);
+        assert.ok(
+          hit && Math.abs(hit.point.z - top) < slack,
+          `the top of the rail is broken at ${x}, ${y}`,
+        );
+      }
+    // 4 つの角のどこを真上から見ても、縁の穴より外に、縁より低い土台は見えない。
+    const from = TABLE_RAIL.hole / 2 + TABLE_RAIL.bevel + 0.01,
+      to = TABLE_RAIL.size / 2 + 0.2;
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (let x = from; x < to; x += 0.06)
+          for (let y = from; y < to; y += 0.06) {
+            const hit = firstHit(new THREE.Vector3(sx * x, sy * y, 10), down);
+            assert.ok(
+              !hit || hit.point.z >= top - TABLE_RAIL.bevel - slack,
+              `the base shows past the rail at ${sx * x}, ${sy * y}`,
+            );
+          }
+  } finally {
+    resources.dispose();
+  }
+});
+
+test("between the felt and the trim line only the black bed shows, with no other face at its height", () => {
+  const resources = createResources(),
+    material = () =>
+      resources.keep(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })),
+    black = material(),
+    rim = createTableRim(resources, {
+      rail: material(),
+      trim: material(),
+      black,
+    });
+  try {
+    rim.updateWorldMatrix(true, true);
+    const raycaster = new THREE.Raycaster(),
+      down = new THREE.Vector3(0, 0, -1),
+      // 卓面のふちと細い線の真ん中を通る正方形の、中心から辺までの長さ。
+      seam = (FELT_SIZE + TABLE_TRIM.hole) / 4,
+      // 辺のまっすぐな所の、真ん中から端までの長さ。
+      straight = FELT_SIZE / 2 - FELT_CORNER;
+    for (let along = -straight; along <= straight; along += straight / 8)
+      for (const [x, y] of [
+        [along, -seam],
+        [along, seam],
+        [-seam, along],
+        [seam, along],
+      ]) {
+        raycaster.set(new THREE.Vector3(x, y, 10), down);
+        const [bed, below] = raycaster.intersectObject(rim, true);
+        assert.ok(
+          bed?.object.material === black,
+          `something other than the black bed shows at ${x}, ${y}`,
+        );
+        // 同じ高さに別の面があると、どちらが映るかが画素ごとに変わってちらつく。
+        assert.ok(
+          !below || bed.point.z - below.point.z >= 0.03,
+          `another face lies at the height of the black bed at ${x}, ${y}`,
+        );
+      }
+  } finally {
+    resources.dispose();
   }
 });

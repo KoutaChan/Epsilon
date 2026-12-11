@@ -10,6 +10,7 @@ import {
   handTargets,
   riverTargets,
   sameTargets,
+  scoreTargets,
 } from "../../src/features/replay/table/renderer/targets.ts";
 import { meld } from "./fixtures.mjs";
 import {
@@ -514,6 +515,43 @@ test("hand targets pick the same tile as a ray from the hand camera", () => {
       fixture.dispose();
     }
   }
+});
+
+test("the score targets name the seat on each side from every view and three players leave the opposite side without one", () => {
+  const display = new THREE.Mesh(new THREE.PlaneGeometry(5, 5)),
+    camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+  // 真上から見るので、表示の辺の向きが画面の向きになる。
+  camera.position.set(0, 0, 10);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const side = ({ points }) => {
+    const x = points.reduce((sum, point) => sum + point[0], 0) / 4 - 400,
+      y = points.reduce((sum, point) => sum + point[1], 0) / 4 - 400;
+    return Math.abs(x) > Math.abs(y)
+      ? x > 0
+        ? "right"
+        : "left"
+      : y > 0
+        ? "below"
+        : "above";
+  };
+  const sides = (viewSeat, seats) =>
+    scoreTargets(display, camera, 800, 800, viewSeat, seats).map((target) => [
+      target.seat,
+      side(target),
+    ]);
+  assert.deepEqual(sides(1, 4), [
+    [1, "below"],
+    [2, "right"],
+    [3, "above"],
+    [0, "left"],
+  ]);
+  for (const viewSeat of [0, 1, 2])
+    assert.deepEqual(sides(viewSeat, 3), [
+      [viewSeat, "below"],
+      [(viewSeat + 1) % 3, "right"],
+      [(viewSeat + 2) % 3, "left"],
+    ]);
 });
 
 test("the viewer's hand pieces carry display positions with the draw last, and targets compare by value", () => {

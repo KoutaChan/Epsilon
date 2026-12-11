@@ -20,16 +20,8 @@ export function useTableRenderer(
   { snapshot, targets }: { snapshot: Snapshot; targets: boolean },
 ) {
   const { t } = useLanguage();
-  const {
-    dispatch,
-    rowWidth,
-    riverRows,
-    round,
-    event,
-    seat,
-    reveal,
-    animateDraw,
-  } = playback;
+  const { dispatch, rowWidth, round, event, seat, reveal, animateDraw } =
+    playback;
   const [error, setError] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [tableTargets, setTableTargets] = useState<TableTargets | null>(null);
@@ -43,12 +35,10 @@ export function useTableRenderer(
       dispatch({ type: "pause" });
     };
     try {
-      renderer.current = createTableRenderer(
-        tableHost(elements),
-        rowWidth,
-        riverRows,
-        { onError: failed, onTargets: setTableTargets },
-      );
+      renderer.current = createTableRenderer(tableHost(elements), rowWidth, {
+        onError: failed,
+        onTargets: setTableTargets,
+      });
     } catch (cause) {
       failed(cause);
     }
@@ -57,7 +47,7 @@ export function useTableRenderer(
       renderer.current = null;
       setTableTargets(null);
     };
-  }, [elements, generation, dispatch, rowWidth, riverRows]);
+  }, [elements, generation, dispatch, rowWidth]);
   const labels = useMemo(
     () => ({
       remaining: t("replay.remaining"),

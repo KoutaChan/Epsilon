@@ -4,7 +4,7 @@ import type { SeatSlot } from "./types.ts";
 
 export const PLAYER_ROW_WIDTH = 23;
 export const PLAYER_ROW_CENTER = 0.24;
-/** 河の 1 段に並べる牌の数と、河の段の数の下限。 */
+/** 河の 1 段に並べる牌の数と、河の段の数。13 枚目から後は、何枚になっても 3 段目に右へ並べる。 */
 export const RIVER_ROW_TILES = 6;
 export const RIVER_ROWS = 3;
 const HAND_PITCH = 1.012;
@@ -15,8 +15,15 @@ const MELD_GAP = 0.45;
 const ADDED_KAN_OFFSET = 1 + TILE_GAP;
 /** 列の真ん中の線から、加槓で足した牌の卓の中央の側の端までの長さ（牌の幅が 1）。列でいちばん卓の中央へ出る所。 */
 export const ADDED_KAN_REACH = ADDED_KAN_OFFSET + 1 / 2;
-/** 河の右端の横向きの牌の分に足す、抜いた北までの間隔（河の牌の幅を 1 とした比）。 */
+/**
+ * 河を囲む線の、河の外の端からの間（gap）と、2 本の線の間（width）。どちらも卓の上の長さで、合わせて河と他家の列の
+ * 間（RIVER_GAP）に収まる。
+ */
+export const RIVER_FRAME = { gap: 0.1, width: 0.12 } as const;
+/** 河を囲む線の内に置く北の、河の右端の横向きの牌の分に足す間隔（河の牌の幅を 1 とした比）。 */
 const NUKI_GAP = 0.5;
+/** 河を囲む線の外に置く北を、外の線と、列の加槓で足した牌から、少なくとも離す距離（卓の上の長さ）。 */
+const NUKI_CLEARANCE = 0.12;
 
 export interface MeldPlacement {
   readonly meld: Meld;
@@ -43,24 +50,52 @@ export function concealedTileX(
 }
 
 /**
- * 抜いた北の index 枚目（0 から）の中心。席から見た座標（x は右、y は奥）で返す。北は副露・手牌の列とは別に卓の上に置き、その席の
- * 河と下家の河の間の隅に、河の 3 段目と同じ奥行きで、河の牌の間隔で右へ並べる。河の右端からは、横向きの立直の宣言牌の分と間隔を
- * 空ける。
+ * 抜いた北の index 枚目（0 から）の中心。席から見た座標（x は右、y は奥）で返す。北は副露・手牌の列とは別に卓の上に置く。
+ *
+ * 河を囲む線と列の間に牌を縦に置ける卓（横長の画面）では、線の外に置く。1 枚目は線の右の角の外（右の線より右で、席の側の
+ * 線より席に近い所）に置き、2 枚目からは席の側の線に沿って、河の牌の間隔で左へ並べる。どの牌も、線から同じだけ離す。
+ *
+ * 置けない卓（縦の画面）では、線の内の、その席の河と下家の河の間の隅に、河の 3 段目と同じ奥行きで、河の牌の間隔で右へ
+ * 並べる。3 段目の右の端からは、横向きの立直の宣言牌の分と間隔を空ける。3 段目が RIVER_ROW_TILES 枚より長くなったら、
+ * 北もその分だけ右へずらし、伸びた牌の後ろに続ける。
+ *
+ * @param riverTiles その席の河に並ぶ牌の数（鳴かれた牌は数えない）
  */
 export function nukiTilePosition(
   index: number,
-  river: Pick<
+  riverTiles: number,
+  table: Pick<
     TableDimensions,
-    "riverStart" | "pitchX" | "pitchY" | "riverWidth" | "riverRadius"
+    | "riverStart"
+    | "pitchX"
+    | "pitchY"
+    | "riverWidth"
+    | "riverRadius"
+    | "riverOuter"
+    | "opponentRadius"
+    | "opponentScale"
   >,
 ): { x: number; y: number } {
-  const riverRight = river.riverStart + 5 * river.pitchX + river.riverWidth / 2;
+  const depth = (4 / 3) * table.riverWidth,
+    // 河を囲む外の線と、列でいちばん卓の中央へ出る所（加槓で足した牌の端）。
+    frame = table.riverOuter + RIVER_FRAME.gap + RIVER_FRAME.width,
+    rows = table.opponentRadius - ADDED_KAN_REACH * table.opponentScale;
+  if (rows - frame >= depth + 2 * NUKI_CLEARANCE)
+    return {
+      x: frame + NUKI_CLEARANCE + table.riverWidth / 2 - index * table.pitchX,
+      y: -(frame + NUKI_CLEARANCE + depth / 2),
+    };
+  // 3 段目の右の端の牌。3 段目が 6 枚に足りなければ、6 枚目の所。
+  const tiles = Math.max(riverTiles, RIVER_ROWS * RIVER_ROW_TILES),
+    last = riverSlot(tiles - 1),
+    riverRight =
+      table.riverStart + last.column * table.pitchX + table.riverWidth / 2;
   return {
     x:
       riverRight +
-      river.riverWidth * (1 / 3 + NUKI_GAP + 1 / 2) +
-      index * river.pitchX,
-    y: -river.riverRadius - 2 * river.pitchY,
+      table.riverWidth * (1 / 3 + NUKI_GAP + 1 / 2) +
+      index * table.pitchX,
+    y: -table.riverRadius - last.row * table.pitchY,
   };
 }
 
@@ -77,9 +112,16 @@ function meldWidth(meld: Meld): number {
   return width;
 }
 
-/** 河に並ぶ牌の数から、河の段の数を返す。 */
-export function riverRowCount(tiles: number): number {
-  return Math.max(RIVER_ROWS, Math.ceil(tiles / RIVER_ROW_TILES));
+/**
+ * 河に並ぶ index 枚目（0 から数え、鳴かれた牌は数えない）の牌の段（0 から、卓の中央の側が 0）と、段の中の位置（0 から、
+ * 左の端が 0）。1 段目と 2 段目には RIVER_ROW_TILES 枚ずつ並べ、13 枚目から後は全部 3 段目に並べる。
+ */
+export function riverSlot(index: number): {
+  readonly row: number;
+  readonly column: number;
+} {
+  const row = Math.min(Math.floor(index / RIVER_ROW_TILES), RIVER_ROWS - 1);
+  return { row, column: index - row * RIVER_ROW_TILES };
 }
 
 /** 副露の幅が meldWidths の列の幅。手牌は副露 1 つにつき 3 枚減り、ツモ牌の入る所は副露の数によらず空ける。 */

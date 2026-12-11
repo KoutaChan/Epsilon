@@ -43,6 +43,7 @@ import {
   DESKTOP_BAR,
   EPSILON,
   formOf,
+  hudSides,
   LONG_RIVER,
   makeMeld,
   makeProjectionSnapshot,
@@ -495,12 +496,15 @@ test("no tile of the other players' rows enters the dora display, with or withou
 
 test("no tile of the other players' rows enters the what-if panel where it opens on the table, with or without four called melds", () => {
   const pons = Array.from({ length: 4 }, () => makeMeld("PON", 0));
-  // もしもの欄を卓の右上に開く画面の大きさと見せ方。Sidebar では、卓は枠から右の欄を引いた残りに収まる。
+  // もしもの欄を卓の右上に開く画面の大きさと見せ方。Sidebar では、卓は枠から右の欄を引いた残りに収まる。16:9 より
+  // 横長の画面では、欄は枠の右に余る幅の分だけ卓の右の端より右に開く。
   const screens = [
     ...[
       [1280, 720],
       [1366, 768],
       [1920, 1080],
+      [1920, 936],
+      [2560, 1080],
     ].flatMap((size) => [
       [...size, "sidebar"],
       [...size, "modern"],
@@ -530,11 +534,11 @@ test("no tile of the other players' rows enters the what-if panel where it opens
           width = frame.width - (form === "sidebar" ? sidebarWidth(frame) : 0),
           { height } = frame;
         assert.ok(isOnTable(place), `${label}: the panel opens off the table`);
-        // ドラ表示の幅と枠の端からの間は画面の形が決める値、高さは 1920×1080 のドラ表示と同じ比にする。
+        // ドラ表示の幅と画面の端からの間は画面の形が決める値、高さは 1920×1080 のドラ表示と同じ比にする。
         const variables = screenVariables({ form, frame }),
-          inset = parseFloat(variables["--em-hud-inset"]),
+          sides = hudSides(variables),
           hud = {
-            left: inset,
+            left: sides.doraLeft,
             width: parseFloat(variables["--em-dora-width"]),
             height: 104 * scale,
           };
@@ -557,11 +561,11 @@ test("no tile of the other players' rows enters the what-if panel where it opens
           },
           anchors.slots,
         );
-        // 欄は、ドラ表示と同じ高さの所に、卓の右の端からドラ表示と同じだけ離して開く。
+        // 欄は、ドラ表示と同じ高さの所に、卓の絵の右の端からドラ表示と同じだけ離して開く。
         const small = place === "tableSmall",
           left =
             width -
-            inset -
+            sides.panelRight -
             Math.max(
               hud.width,
               small ? SMALL_SCENARIO_PANEL.minWidth : SCENARIO_PANEL.minWidth,

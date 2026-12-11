@@ -3,10 +3,16 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   BAR_WIDTHS,
+  isOnTable,
   MINIMUM_UI_SCALE,
   SCENARIO_PANEL,
+  scenarioPlace,
+  screenForm,
+  screenFrame,
+  sidebarWidth,
   SMALL_SCENARIO_PANEL,
 } from "../../src/features/replay/screen/screenForm.ts";
+import { screenVariables } from "../../src/features/replay/screen/screenStyle.ts";
 import {
   chooseSpot,
   fitCandidates,
@@ -18,6 +24,7 @@ import {
 } from "../../src/features/replay/table/renderer/nameTags.ts";
 import {
   DESKTOP_BAR,
+  hudSides,
   PORTRAIT_BAR,
   SCENARIO_BUTTONS,
   SCENARIO_PANEL_STYLE,
@@ -167,6 +174,42 @@ test("the room the name tags leave for the what-if panel is the size the stylesh
     Math.abs(SCENARIO_PANEL_STYLE.height - SCENARIO_PANEL.height) < 1e-9,
     `the stylesheet makes the panel ${SCENARIO_PANEL_STYLE.height}px tall`,
   );
+});
+
+test("the what-if panel on the table keeps as far from the right edge of the drawn table as the dora display keeps from the left edge of the screen", () => {
+  // 16:9 の画面と、枠の左右か上に余りのある画面。
+  for (const [width, height] of [
+    [1920, 1080],
+    [1920, 936],
+    [1366, 768],
+    [2560, 1080],
+    [1536, 730],
+    [1600, 400],
+    [1280, 1200],
+  ])
+    for (const style of ["sidebar", "modern"]) {
+      const viewport = { width, height },
+        form = screenForm(viewport, style),
+        frame = screenFrame(viewport, form);
+      if (!isOnTable(scenarioPlace(frame, form))) continue;
+      const label = `${width}x${height} ${form}`,
+        variables = screenVariables({ form, frame }),
+        inset = parseFloat(variables["--em-hud-inset"]),
+        { doraLeft, panelRight } = hudSides(variables);
+      // 卓は枠の左の端から、Sidebar では欄の左に枠の右の余りを空けた所まで、Modern では枠の右の端まで。卓の絵は、左は
+      // 画面の左の端まで、右は Sidebar では欄の左の端まで、Modern では画面の右の端まで続く。
+      const sidebar = form === "sidebar" ? sidebarWidth(frame) : 0,
+        boardRight = frame.left + frame.width - sidebar,
+        drawnRight = width - sidebar;
+      assert.ok(
+        Math.abs(frame.left + doraLeft - inset) < 1e-9,
+        `${label}: the dora display is ${frame.left + doraLeft}px from the left edge of the screen`,
+      );
+      assert.ok(
+        Math.abs(drawnRight - (boardRight - panelRight) - inset) < 1e-9,
+        `${label}: the panel is ${drawnRight - (boardRight - panelRight)}px from the right edge of the drawn table`,
+      );
+    }
 });
 
 test("the small what-if panel is the size the name tags leave room for and the what-if buttons stay finger-sized in every place", () => {

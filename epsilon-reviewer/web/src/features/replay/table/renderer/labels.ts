@@ -408,9 +408,16 @@ export function createLabels(
     const dora = domBox(doraElement);
     blocked.push(dora);
     if (isOnTable(scenarioPlace)) {
-      // もしもの欄は、ドラ表示と同じ高さの所に、卓の右の端から --em-hud-inset（ドラ表示を画面の枠の左の端から離す
-      // 長さ）だけ離して開く。ドラ表示の小さい枠では、欄のほうが大きい。
-      const inset = parseFloat(device.style.getPropertyValue("--em-hud-inset")),
+      // もしもの欄は、ドラ表示と同じ高さの所に、卓の絵の右の端から --em-hud-inset（ドラ表示を画面の左の端から離す
+      // 長さ）だけ離して開く。卓の絵は、枠の右に余る幅（Sidebar では --em-frame-gap、Modern では --em-frame-right）の
+      // 分だけ卓の右の端の先まで続く。ドラ表示の小さい枠では、欄のほうが大きい。
+      const length = (name: string) =>
+          parseFloat(device.style.getPropertyValue(name)),
+        inset = length("--em-hud-inset"),
+        right =
+          width +
+          (length("--em-frame-right") || 0) +
+          (length("--em-frame-gap") || 0),
         small = scenarioPlace === "tableSmall",
         w = Math.max(
           dora.w,
@@ -424,7 +431,7 @@ export function createLabels(
               : Math.max(SCENARIO_PANEL.minimumScale, uiScale)),
         );
       blocked.push({
-        x: width - (Number.isNaN(inset) ? dora.x : inset) - w,
+        x: right - (Number.isNaN(inset) ? dora.x : inset) - w,
         y: dora.y,
         w,
         h,

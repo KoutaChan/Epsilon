@@ -189,6 +189,33 @@ export const SCENARIO_PANEL_STYLE = {
   ),
 };
 
+/**
+ * CSS の長さ（px の数と var() を calc() で足し引きした式）を、.em-device に書く CSS 変数 variables で求めた値（px）。
+ * variables に無い変数は、var() に書いた既定の値で求める。
+ */
+function resolveLength(value, variables) {
+  const expression = value
+    .replace(
+      /var\((--[\w-]+)(?:,\s*([^()]+))?\)/g,
+      (_, name, fallback) => variables[name] ?? fallback,
+    )
+    .replaceAll("calc(", "(")
+    .replaceAll("px", "");
+  assert.match(expression, /^[\d.\s()+*/-]+$/, `Cannot resolve ${value}`);
+  return Function(`return ${expression};`)();
+}
+
+const doraHud = rule(".em-dora-hud");
+
+/**
+ * ドラ表示の左の端の、卓の左の端からの位置と、卓の右上に開くもしもの欄の右の端の、卓の右の端からの位置（px）。
+ * stylesheet の値を、.em-device に書く CSS 変数 variables で求める。
+ */
+export const hudSides = (variables) => ({
+  doraLeft: resolveLength(doraHud.left, variables),
+  panelRight: resolveLength(panel.right, variables),
+});
+
 const smallPanel = rule('.em-scenario-panel[data-place="tableSmall"]');
 
 /** 小さい枠で卓の右上に開く小さいもしもの欄の、幅の下限（px）と、欄の中の縮尺。 */

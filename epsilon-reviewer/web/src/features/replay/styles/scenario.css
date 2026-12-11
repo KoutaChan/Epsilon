@@ -161,13 +161,19 @@
     0 0 12px 3px #a3dff1aa;
 }
 
-/* もしも: 右上の操作。ドラ表示（.em-dora-hud）と左右対称に置き、幅と背景もそろえる。中身が変わっても大きさは変えない。 */
+/* もしも: 右上の操作。ドラ表示（.em-dora-hud）と左右対称に置き、幅と背景もそろえる。ドラ表示が画面の左の端から離れる
+   のと同じだけ、卓の絵の右の端（Sidebar では欄の左の端、Modern では画面の右の端）から離す。枠の右に余る幅（Sidebar
+   では卓と欄の間、Modern では枠と画面の右の端の間）は卓の絵が続くので、その幅の分だけ枠の右の端より右に置く。中身が
+   変わっても大きさは変えない。 */
 #epsilon-review-material .em-scenario-panel {
   --w: calc(1px * max(0.85, var(--em-pc-ui-scale)));
   position: absolute;
   z-index: 6;
   top: var(--em-hud-top, 16px);
-  right: var(--em-hud-inset, 16px);
+  right: calc(
+    var(--em-hud-inset, 16px) - var(--em-frame-right, 0px) -
+      var(--em-frame-gap, 0px)
+  );
   display: grid;
   gap: calc(6 * var(--w));
   width: var(--em-dora-width, 166px);

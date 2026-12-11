@@ -29,12 +29,13 @@ import {
 import {
   CALLED_ROW_WIDTH,
   concealedTileX,
-  layoutOwnRow,
   layoutPlayerRow,
   measurePlayerRowWidth,
   nukiTilePosition,
   opponentRowSlot,
+  ownHandLeft,
   placeOpponentRow,
+  placeOwnMelds,
   PLAYER_ROW_CENTER,
   PLAYER_ROW_WIDTH,
   playerRowSpan,
@@ -265,7 +266,7 @@ test("initial tile positions along every seat start at the seat's usual left sta
                 const d = tableDimensions(mode),
                   handLeft =
                     relativeSeat === 0
-                      ? layoutOwnRow([], rowWidth).handLeft
+                      ? ownHandLeft(rowWidth)
                       : placeOpponentRow(
                           [],
                           opponentRowSlot(seat, d.opponentSlots, d, []),
@@ -294,7 +295,7 @@ test("initial tile positions along every seat start at the seat's usual left sta
   }
 });
 
-test("viewed melds share the hand camera and scale with only added kans extending inward", () => {
+test("the viewed player's melds leave the hand row for their places in the table's near right corner, and the other players' melds share their row's scale with only added kans extending inward", () => {
   const fixture = makeTileProjectionFixture();
   try {
     for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
@@ -311,36 +312,36 @@ test("viewed melds share the hand camera and scale with only added kans extendin
         );
         const front = fixture.table.handGroup.children.filter((g) => g.isGroup);
         const hand = front.filter((g) => g.userData.kind === "hand");
-        const exposed = front.filter((g) => g.userData.kind === "meld");
         assert.equal(hand.length, 14 - 3 * melds.length);
+        assert.equal(front.length, hand.length, "the hand row holds no meld");
+        const tableTiles = fixture.table.pieces.children.filter(
+          (g) => g.isGroup,
+        );
+        const exposed = tableTiles.filter(
+          (g) => g.userData.seat === "south" && g.userData.kind === "meld",
+        );
         assert.equal(
           exposed.length,
           melds.reduce((sum, meld) => sum + meld.tiles.length, 0),
         );
-        const placements = layoutPlayerRow(melds).melds;
+        // 自家の副露は、卓のカメラで見る卓の上の、角の決まった所に置く。
+        const own = placeOwnMelds(
+          melds,
+          tableDimensions(mode),
+          fixture.anchors().handLine,
+          PLAYER_ROW_WIDTH,
+        );
         for (const [index, group] of exposed.entries()) {
-          assert.equal(group.userData.foreground, true);
-          assert.equal(group.userData.seat, "south");
-          assert.deepEqual(
-            group.scale.toArray(),
-            hand[0].scale.toArray(),
-            "meld tiles must use the same physical scale as the hand",
-          );
-          assert.equal(
-            group.position.y,
-            hand[0].position.y + placements[index].y,
-            "only the added tile may occupy the adjacent foreground row",
-          );
+          assert.equal(group.userData.foreground, false);
+          assert.deepEqual(group.scale.toArray(), [
+            own.scale,
+            own.scale,
+            own.scale,
+          ]);
+          assert.equal(group.position.x, own.melds[index].x);
+          assert.equal(group.position.y, own.melds[index].y);
         }
-        const tableTiles = fixture.table.pieces.children.filter(
-          (g) => g.isGroup,
-        );
-        assert.ok(
-          tableTiles.every(
-            (g) => g.userData.seat !== "south" || g.userData.kind === "river",
-          ),
-          "the viewed player must not retain a detached table meld row",
-        );
+        const placements = layoutPlayerRow(melds).melds;
         for (const seat of ["east", "north", "west"]) {
           const row = tableTiles.filter(
             (g) => g.userData.seat === seat && g.userData.kind !== "river",

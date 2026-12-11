@@ -213,7 +213,7 @@ export function createTableRenderer(
       );
       return;
     }
-    const frame = tiles.update(current, anchors!.slots);
+    const frame = tiles.update(current, anchors!.slots, anchors!.handLine);
     tileFrame = frame;
     if (frame.rebuilt) {
       // 前のツモ牌がまだ届く途中なら、届いた位置に置く。その席を作り直したなら、その牌はもう消えている。

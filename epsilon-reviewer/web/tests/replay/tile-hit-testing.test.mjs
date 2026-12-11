@@ -86,10 +86,11 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
           true,
           false,
         );
+        // 自家の副露も、他家の副露と同じく卓のカメラで見る卓の上に置く。
+        const parent = fixture.table.pieces,
+          camera = fixture.table.camera;
         const previous = new Map(
           SEATS.map((seat) => {
-            const parent =
-              seat === "south" ? fixture.table.handGroup : fixture.table.pieces;
             const tiles = parent.children.filter(
               (group) =>
                 group.isGroup &&
@@ -116,13 +117,6 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
           false,
         );
         for (const seat of SEATS) {
-          const foreground = seat === "south";
-          const parent = foreground
-            ? fixture.table.handGroup
-            : fixture.table.pieces;
-          const camera = foreground
-            ? fixture.table.handCamera
-            : fixture.table.camera;
           parent.updateWorldMatrix(true, true);
           const renderedTiles = parent.children.filter(
             (group) => group.isGroup,
@@ -218,7 +212,7 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
   }
 });
 
-test("foreground meld faces stay readable beside standing hand tiles including rotated calls and added kans", () => {
+test("the viewer's meld faces in the table's near right corner stay readable beside the standing hand tiles, including rotated calls and added kans", () => {
   const fixture = makeTileProjectionFixture();
   try {
     for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
@@ -237,17 +231,23 @@ test("foreground meld faces stay readable beside standing hand tiles including r
           true,
           false,
         );
-        const front = fixture.table.handGroup.children.filter((g) => g.isGroup);
-        const hand = front.find((g) => g.userData.kind === "hand");
+        const hand = fixture.table.handGroup.children.find(
+          (g) => g.isGroup && g.userData.kind === "hand",
+        );
         const handArea = polygonArea(
           glyphPoints(hand, fixture.table.handCamera, width, height),
         );
-        const exposed = front.filter((g) => g.userData.kind === "meld");
+        const exposed = fixture.table.pieces.children.filter(
+          (g) =>
+            g.isGroup &&
+            g.userData.seat === "south" &&
+            g.userData.kind === "meld",
+        );
         let hidden = 0;
         for (const group of exposed) {
           const points = glyphPoints(
             group,
-            fixture.table.handCamera,
+            fixture.table.camera,
             width,
             height,
           );

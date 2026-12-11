@@ -17,6 +17,7 @@ import {
   DRAW_LIFT,
   FELT_CORNER,
   FELT_SIZE,
+  HAND_FACE_LIFT,
   HAND_TILE_REACH,
   TILE_BASE_Z,
   TILE_DEPTH,
@@ -30,6 +31,7 @@ import {
   PLAYER_ROW_WIDTH,
   RIVER_FRAME,
   RIVER_ROWS,
+  type HandLine,
   type RowSlot,
 } from "./tileLayout.ts";
 import type { SeatSlot } from "./types.ts";
@@ -49,6 +51,8 @@ export interface Anchors {
    * 副露の無い列を真ん中に置く所の手前まで。
    */
   readonly slots: Readonly<Record<OpponentSlot, RowSlot>>;
+  /** 手前の手牌の牌面の下の辺と同じ画面の高さに映る卓面の線。自家の副露は、この線の上の卓の右手前の角に置く。 */
+  readonly handLine: HandLine;
 }
 
 /** ドラ表示（供託・本場を含む）の画面の上の大きさ（卓の左上から、px）。上端は収め方が決める。 */
@@ -139,9 +143,9 @@ const HAND_DEPTH = 10;
  */
 const OPPOSITE_TO_HAND = 0.42;
 /**
- * 横長の画面で、手前の列の両端（左は手牌の始まり、右は副露まで入る列の終わり）を、上家と下家の列の真ん中の線を
- * 手前の手牌の上の端の高さまで延ばした所から、手前の牌この枚数ぶん内に置く。手前の牌は、この幅に収まる大きさまでに
- * 抑えるので、手前の手牌が上家と下家の列の続きに並んで見えない。
+ * 横長の画面で、手前の列の両端（左は手牌の始まり、右は対局でいちばん長い列を置く幅の終わり）を、上家と下家の列の
+ * 真ん中の線を手前の手牌の上の端の高さまで延ばした所から、手前の牌この枚数ぶん内に置く。手前の牌は、この幅に
+ * 収まる大きさまでに抑えるので、手前の手牌が上家と下家の列の続きに並んで見えない。
  */
 const SIDE_ROW_CLEARANCE = 0.5;
 /**
@@ -512,10 +516,11 @@ export function createComposition(
         handDistance *= projectedWidth / handWidth;
         hb = setHand();
       }
-      // 手前の牌の下に underHand を残す。牌の下の端（立てた手牌の下の辺か、表に寝かせた副露の牌の手前の辺の、手前に
-      // 出るほう）から手牌を囲む箱の下の端までの余白で足りない分を、画面の下に空ける。
+      // 手前の牌の下に underHand を残す。牌の下の端（立てた手牌の牌を囲む箱の手前の下の辺で、牌面の下の辺の真下の卓面。
+      // 卓の角に置く自家の副露は、牌面の下の辺までに映る）から手牌を囲む箱の下の端までの余白で足りない分を、画面の下に
+      // 空ける。
       const tileBottom = tileFoot
-        .set(PLAYER_ROW_CENTER, -Math.max(HAND_TILE_REACH, 2 / 3), TILE_BASE_Z)
+        .set(PLAYER_ROW_CENTER, -HAND_TILE_REACH, TILE_BASE_Z)
         .project(handCamera).y;
       bottom = Math.max(
         framing.bottom * scale,
@@ -582,6 +587,7 @@ export function createComposition(
       (2 * handShift) / width,
     );
     return {
+      handLine: handLineOf(),
       handTop,
       playbackTop:
         framing.bar.below === "hand"
@@ -592,6 +598,36 @@ export function createComposition(
       slots: hud
         ? clipSlots(dimensions, width, height, keepOut(hud, hudTop))
         : dimensions.opponentSlots,
+    };
+  }
+
+  /**
+   * 卓と手牌のカメラを合わせた後の、手前の手牌の牌面の下の辺と同じ画面の高さに映る卓面（牌の底の高さ）の線。卓のカメラは
+   * 左右に傾けないので、画面の横の線は卓面の x の向きの線に映る。線の上の x と手牌の列の x は、どちらも画面の x に 1 次で
+   * 映るので、その対応を倍率と足す数で返す。
+   */
+  function handLineOf(): HandLine {
+    const footZ = TILE_BASE_Z + HAND_FACE_LIFT,
+      foot = tileFoot
+        .set(PLAYER_ROW_CENTER, -HAND_TILE_REACH, footZ)
+        .project(handCamera);
+    const ray = corner
+      .set(0, foot.y, 0.5)
+      .unproject(camera)
+      .sub(camera.position);
+    const line =
+      camera.position.y + (ray.y * (TILE_BASE_Z - camera.position.z)) / ray.z;
+    const onTable = (x: number) =>
+        keepPoint.set(x, line, TILE_BASE_Z).project(camera).x,
+      onRow = (x: number) =>
+        keepPoint.set(x, -HAND_TILE_REACH, footZ).project(handCamera).x;
+    const table0 = onTable(0),
+      row0 = onRow(0),
+      rowUnit = onRow(1) - row0;
+    return {
+      line,
+      rowScale: (onTable(1) - table0) / rowUnit,
+      rowOffset: (table0 - row0) / rowUnit,
     };
   }
 

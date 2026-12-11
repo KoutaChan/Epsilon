@@ -11,6 +11,11 @@ const handTilt = (HAND_TILE_TILT * Math.PI) / 180;
 /** 手前の手牌の牌が、置いた点から手前へ出る長さ（牌の幅が 1）。起こした牌の、牌面の下の辺までの距離。 */
 export const HAND_TILE_REACH =
   (2 / 3) * Math.cos(handTilt) + (TILE_DEPTH / 2) * Math.sin(handTilt);
+/**
+ * 手前の手牌の牌の、牌面の下の辺の牌の底からの高さ（牌の幅が 1）。牌を起こすので、牌面の下の辺は卓面から浮く。手牌を
+ * 映すカメラでは、この辺が手牌の牌のいちばん下に映る。
+ */
+export const HAND_FACE_LIFT = TILE_DEPTH * Math.cos(handTilt);
 /** 中央の表示の面の 1 辺と、卓面を原点とした面の高さ。 */
 export const CENTER_DISPLAY_SIZE = 5.25;
 export const CENTER_DISPLAY_Z = 0.557;

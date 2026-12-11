@@ -29,8 +29,8 @@ import {
 import type { TableScene } from "./scene.ts";
 import { HAND_TILE_REACH, TILE_BASE_Z, TILE_DEPTH } from "./tableMetrics.ts";
 import {
-  layoutOwnRow,
   nukiTilePosition,
+  ownHandLeft,
   placedRowExtent,
   placeOpponentRow,
   PLAYER_ROW_CENTER,
@@ -172,24 +172,19 @@ export function createLabels(
   const usualRow = (seat: OpponentSlot, scale: number) =>
     placedRowExtent(placeOpponentRow([], rowSlots![seat], scale), []);
   /**
-   * 手前の手牌の牌の範囲。左の端は手牌の最初の牌の左の端、下の端は牌の下の端（立てた手牌の下の辺か、表に寝かせた
-   * 副露の牌の手前の辺の、手前に出るほう）。
+   * 手前の手牌の牌の範囲。左の端は手牌の最初の牌の左の端、下の端は立てた手牌の牌を囲む箱の手前の下の辺（牌面の下の辺の
+   * 真下の卓面。卓の右手前の角に置く自家の副露は、牌面の下の辺までに映る）。
    */
   function ownTiles(): ScreenRect & { readonly start: number } {
     const envelope = screenBounds([handEnvelope], handCamera, width, height),
-      reach = -Math.max(HAND_TILE_REACH, 2 / 3),
       foot = projectPoint(
-        vector.set(PLAYER_ROW_CENTER, reach, TILE_BASE_Z),
+        vector.set(PLAYER_ROW_CENTER, -HAND_TILE_REACH, TILE_BASE_Z),
         handCamera,
         width,
         height,
       ),
       start = projectPoint(
-        vector.set(
-          layoutOwnRow([], rowWidth).handLeft - 0.5,
-          reach,
-          TILE_BASE_Z,
-        ),
+        vector.set(ownHandLeft(rowWidth) - 0.5, -HAND_TILE_REACH, TILE_BASE_Z),
         handCamera,
         width,
         height,

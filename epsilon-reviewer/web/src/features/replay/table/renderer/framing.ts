@@ -32,7 +32,7 @@ export interface Framing {
   /** 手前の手牌の列に使える幅。 */
   handWidth(width: number): number;
   /**
-   * 手前の手牌と副露の列の左の端を、画面の左の端からこれより内に置く。列は画面の左右の真ん中に置き、左の端がこれより
+   * 手前の手牌の列の左の端を、画面の左の端からこれより内に置く。列は画面の左右の真ん中に置き、左の端がこれより
    * 外に出るときだけ、その分を右へずらす。
    */
   readonly handInset: number;
@@ -142,7 +142,7 @@ export const FRAMINGS: Readonly<Record<ScreenForm, Framing>> = {
   },
   modern: {
     ...DESKTOP,
-    // 上家の牌を候補欄に入れず、右も同じだけ空けて卓を真ん中に置く。手前の手牌と副露の列は、候補欄に入るときだけ
+    // 上家の牌を候補欄に入れず、右も同じだけ空けて卓を真ん中に置く。手前の手牌の列は、候補欄に入るときだけ
     // 右へずらし、画面の右の端の手前までに収める。
     side: MODERN_SIDE,
     handWidth: (width) => width - MODERN_SIDE - width * 0.05,

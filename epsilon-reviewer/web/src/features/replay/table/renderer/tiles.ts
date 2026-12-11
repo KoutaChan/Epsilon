@@ -25,13 +25,15 @@ import {
 import type { TileTextures } from "./textures.ts";
 import {
   concealedTileX,
-  layoutOwnRow,
   nukiTilePosition,
   opponentRowSlot,
+  ownHandLeft,
   placeOpponentRow,
+  placeOwnMelds,
   PLAYER_ROW_WIDTH,
   riverSlot,
-  type PlacedRow,
+  type HandLine,
+  type MeldPlacement,
   type RowSlot,
 } from "./tileLayout.ts";
 import type { SeatSlot, TableFrame } from "./types.ts";
@@ -95,6 +97,8 @@ interface SeatTiles {
   readonly marked: boolean;
   /** 他家の列を置いた範囲。自家の列は null。 */
   readonly slot: RowSlot | null;
+  /** 自家の副露を置いた、手牌の牌面の下の辺の線。他家の列は null。 */
+  readonly handLine: HandLine | null;
   readonly objects: readonly THREE.Object3D[];
   readonly arrival: THREE.Group | null;
   readonly river: readonly RiverPiece[];
@@ -113,6 +117,11 @@ export function positionDrawArrival(group: THREE.Object3D, remaining: number) {
   group.position.y = baseY - (foreground ? offset : 0);
   group.position.z = baseZ + (foreground ? 0 : offset);
 }
+
+/**
+ * 卓の右手前の角に置いた自家の副露の、接地の影が牌の手前の辺から手前へ出る長さと、左右へ出る長さ（牌の幅が 1）。
+ */
+const OWN_MELD_SHADOW = { front: 0.2, side: 0.06 } as const;
 
 // 手牌は解析結果の時点で理牌してある。局面の配列はそのまま使い、コピーも並べ替えもしない。
 export function createTileLayer(
@@ -164,6 +173,15 @@ export function createTileLayer(
       map: contactTexture,
       transparent: true,
       opacity: 0.38,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  const groundMaterial = keep(
+    new THREE.MeshBasicMaterial({
+      map: contactTexture,
+      transparent: true,
+      opacity: 0.85,
       depthWrite: false,
       toneMapped: false,
     }),
@@ -318,6 +336,7 @@ export function createTileLayer(
     frame: TableFrame,
     dimensions: TableDimensions,
     slot: RowSlot | null,
+    handLine: HandLine,
   ): SeatTiles {
     const { event, reveal, animateDraw } = frame;
     const seat = SEAT_SLOTS[relativeSeat]!,
@@ -326,22 +345,23 @@ export function createTileLayer(
     const river: RiverPiece[] = [];
     const hand: HandPiece[] = [];
     let arrival: THREE.Group | null = null;
-    // 自家の列は手牌のカメラで、対局でいちばん長い列を置く幅に置く。他家の列は卓の上の席の範囲に置く。
-    const placed: PlacedRow = slot
+    // 自家の手牌は手牌のカメラで、対局でいちばん長い列を置く幅の左の端から並べる。他家の列は卓の上の席の範囲に置く。
+    const placed = slot
       ? placeOpponentRow(player.melds, slot, dimensions.opponentScale)
-      : { row: layoutOwnRow(player.melds, rowWidth), scale: 1, x: (x) => x };
-    const { row, scale } = placed;
+      : null;
+    const handLeft = placed ? placed.row.handLeft : ownHandLeft(rowWidth),
+      scale = placed ? placed.scale : 1;
     const count = player.hand.length + (player.draw ? 1 : 0);
     for (let i = 0; i < count; i++) {
       const drawnTile = i === player.hand.length;
       const concealed = !foreground && !reveal;
-      const x = concealedTileX(i, drawnTile, row.handLeft);
+      const x = concealedTileX(i, drawnTile, handLeft);
       const group = tile(
         {
           value: concealed ? BACK : drawnTile ? player.draw! : player.hand[i]!,
-          ...(foreground
-            ? { x, y: 0 }
-            : local(seat, placed.x(x), -dimensions.opponentRadius)),
+          ...(placed
+            ? local(seat, placed.x(x), -dimensions.opponentRadius)
+            : { x, y: 0 }),
           seat,
           foreground,
           standing: foreground || concealed,
@@ -422,31 +442,105 @@ export function createTileLayer(
       group.scale.set(dimensions.riverWidth, dimensions.riverWidth, 1);
     }
 
-    // 自家も他家も、手牌と同じ列・縮尺・カメラで副露を描く。
-    for (const placement of row.melds) {
-      const { meld, index, x, y, sideways } = placement;
-      const position = foreground
-        ? { x, y, angle: 0 }
-        : local(seat, placed.x(x), -dimensions.opponentRadius + y * scale);
-      const group = tile(
-        {
-          value: meldFace(meld, index),
-          ...position,
-          angle: position.angle + (sideways ? Math.PI / 2 : 0),
+    // 他家の副露は手牌と同じ列・縮尺で、自家の副露は手牌の列から外して卓の右手前の角に、どちらも卓のカメラで描く。
+    if (placed)
+      for (const placement of placed.row.melds)
+        meldTile(
+          placement,
           seat,
-          foreground,
-          kind: "meld",
-        },
-        objects,
-      );
-      group.scale.setScalar(scale);
-      const contact = new THREE.Mesh(contactGeometry, contactMaterial);
-      contact.rotation.z = group.rotation.z;
-      contact.position.set(position.x, position.y - 0.035, 0.075);
-      contact.scale.set(scale, scale, 1);
-      place(foreground ? handGroup : pieces, contact, objects);
+          placed.x(placement.x),
+          -dimensions.opponentRadius + placement.y * scale,
+          scale,
+          objects,
+        );
+    else {
+      const own = placeOwnMelds(player.melds, dimensions, handLine, rowWidth);
+      groundShadows(own.melds, own.scale, objects);
+      for (const placement of own.melds)
+        meldTile(placement, seat, placement.x, placement.y, own.scale, objects);
     }
-    return { player, marked, slot, objects, arrival, river, hand };
+    return {
+      player,
+      marked,
+      slot,
+      handLine: placed ? null : handLine,
+      objects,
+      arrival,
+      river,
+      hand,
+    };
+  }
+
+  /** 副露の牌 1 枚を、席 seat から見た卓の上の所 x・y に牌の幅 scale で置き、牌の下に接地の影を敷く。 */
+  function meldTile(
+    { meld, index, sideways }: MeldPlacement,
+    seat: SeatSlot,
+    x: number,
+    y: number,
+    scale: number,
+    objects: THREE.Object3D[],
+  ) {
+    const position = local(seat, x, y);
+    const group = tile(
+      {
+        value: meldFace(meld, index),
+        ...position,
+        angle: position.angle + (sideways ? Math.PI / 2 : 0),
+        seat,
+        kind: "meld",
+      },
+      objects,
+    );
+    group.scale.setScalar(scale);
+    const contact = new THREE.Mesh(contactGeometry, contactMaterial);
+    contact.rotation.z = group.rotation.z;
+    contact.position.set(position.x, position.y - 0.035, 0.075);
+    contact.scale.set(scale, scale, 1);
+    place(pieces, contact, objects);
+  }
+
+  /**
+   * 卓の右手前の角に置いた自家の副露ごとに、暗い卓面でも置いた牌に見えるよう、牌の下から手前へ少し出る接地の影を敷く。
+   * 加槓で足した牌は鳴いた牌の奥へ出るので、副露の影に含めず（含めると、縦の牌の奥の卓面まで影が広がる）、その牌だけの
+   * 影を敷く。
+   */
+  function groundShadows(
+    melds: readonly MeldPlacement[],
+    scale: number,
+    objects: THREE.Object3D[],
+  ) {
+    const extents = new Map<
+      object,
+      { left: number; right: number; front: number; back: number }
+    >();
+    for (const placement of melds) {
+      const { meld, x, y, added, sideways } = placement;
+      const key = added ? placement : meld,
+        halfWidth = (sideways ? 2 / 3 : 1 / 2) * scale,
+        halfDepth = (sideways ? 1 / 2 : 2 / 3) * scale,
+        extent = extents.get(key);
+      extents.set(key, {
+        left: Math.min(extent?.left ?? Infinity, x - halfWidth),
+        right: Math.max(extent?.right ?? -Infinity, x + halfWidth),
+        front: Math.min(extent?.front ?? Infinity, y - halfDepth),
+        back: Math.max(extent?.back ?? -Infinity, y + halfDepth),
+      });
+    }
+    // 影の画像は牌の形を 1.14 × 1.48 の板にぼかしたものなので、副露の形に合わせて引き伸ばす。
+    for (const { left, right, front, back } of extents.values()) {
+      const shadow = new THREE.Mesh(contactGeometry, groundMaterial);
+      shadow.scale.set(
+        (right - left + 2 * OWN_MELD_SHADOW.side * scale) / 1.14,
+        (back - front + OWN_MELD_SHADOW.front * scale) / 1.48,
+        1,
+      );
+      shadow.position.set(
+        (left + right) / 2,
+        (front - OWN_MELD_SHADOW.front * scale + back) / 2,
+        0.075,
+      );
+      place(pieces, shadow, objects);
+    }
   }
 
   function remove(entry: SeatTiles) {
@@ -458,10 +552,12 @@ export function createTileLayer(
    * 見せるか・配置のどれかが変わったときは、全ての席を作り直す。
    *
    * @param slots 画面に合わせた他家の席ごとの範囲（収め方が決める）
+   * @param handLine 手牌の牌面の下の辺の線（収め方が決める）。線が変われば自家の席を作り直す
    */
   function update(
     frame: TableFrame,
     slots: Readonly<Record<OpponentSlot, RowSlot>>,
+    handLine: HandLine,
   ): TileFrame {
     const { snapshot, event, viewSeat, reveal } = frame;
     const layout = LAYOUT_OF[frame.form];
@@ -491,7 +587,8 @@ export function createTileLayer(
         slot =
           seat === "south"
             ? null
-            : opponentRowSlot(seat, slots, dimensions, eastMelds);
+            : opponentRowSlot(seat, slots, dimensions, eastMelds),
+        line = seat === "south" ? handLine : null;
       const current = seats[relativeSeat];
       if (
         !all &&
@@ -499,7 +596,10 @@ export function createTileLayer(
         current.player === player &&
         current.marked === marked &&
         current.slot?.left === slot?.left &&
-        current.slot?.right === slot?.right
+        current.slot?.right === slot?.right &&
+        current.handLine?.line === line?.line &&
+        current.handLine?.rowScale === line?.rowScale &&
+        current.handLine?.rowOffset === line?.rowOffset
       )
         continue;
       if (current) remove(current);
@@ -511,6 +611,7 @@ export function createTileLayer(
         frame,
         dimensions,
         slot,
+        handLine,
       );
       seats[relativeSeat] = next;
       rebuilt = true;

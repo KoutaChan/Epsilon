@@ -145,9 +145,15 @@ test("foreground hands and melds avoid rivers, other players and controls throug
               drawnSeat,
               reveal,
             );
-            const tableTiles = fixture.table.pieces.children.filter(
-              (g) => g.isGroup,
-            );
+            // 自家の副露は卓の上でも、手牌と同じ高さの卓の角に置く手前の牌として見る。
+            const pieces = fixture.table.pieces.children.filter(
+                (g) => g.isGroup,
+              ),
+              ownMelds = pieces.filter(
+                (g) =>
+                  g.userData.seat === "south" && g.userData.kind === "meld",
+              ),
+              tableTiles = pieces.filter((g) => !ownMelds.includes(g));
             for (const remaining of [0, 1]) {
               positionDrawArrival(arrival, remaining);
               const tableBoxes = tableTiles.map((g) =>
@@ -159,11 +165,17 @@ test("foreground hands and melds avoid rivers, other players and controls throug
                   false,
                   `${width}x${height}: controls cover a table tile`,
                 );
-              const frontBoxes = fixture.table.handGroup.children
-                .filter((g) => g.isGroup)
-                .map((g) =>
-                  screenBounds([g], fixture.table.handCamera, width, height),
-                );
+              const handBoxes = fixture.table.handGroup.children
+                  .filter((g) => g.isGroup)
+                  .map((g) =>
+                    screenBounds([g], fixture.table.handCamera, width, height),
+                  ),
+                frontBoxes = [
+                  ...handBoxes,
+                  ...ownMelds.map((g) =>
+                    screenBounds([g], fixture.table.camera, width, height),
+                  ),
+                ];
               for (const box of frontBoxes) {
                 assert.ok(
                   box.x >= -EPSILON &&
@@ -185,7 +197,7 @@ test("foreground hands and melds avoid rivers, other players and controls throug
                   );
               }
               const gap =
-                Math.min(...frontBoxes.map((b) => b.y)) -
+                Math.min(...handBoxes.map((b) => b.y)) -
                 Math.max(...tableBoxes.map((b) => b.y + b.h));
               assert.ok(
                 gap >= 6,
@@ -372,12 +384,25 @@ test("the Sidebar leaves room for the own name tag below the foreground tiles, a
           true,
           false,
         );
-        const tiles = fixture.table.handGroup.children
-          .filter((g) => g.isGroup)
-          .map((g) =>
-            screenBounds([g], fixture.table.handCamera, width, height),
-          );
-        const tileBottom = Math.max(...tiles.map((box) => box.y + box.h)),
+        // 手前の牌は、手牌と、卓の右手前の角に置く自家の副露。
+        const { camera, handCamera, handGroup, pieces } = fixture.table,
+          bottomOf = (group, view) => {
+            const box = screenBounds([group], view, width, height);
+            return box.y + box.h;
+          };
+        const tileBottom = Math.max(
+            ...handGroup.children
+              .filter((g) => g.isGroup)
+              .map((g) => bottomOf(g, handCamera)),
+            ...pieces.children
+              .filter(
+                (g) =>
+                  g.isGroup &&
+                  g.userData.seat === "south" &&
+                  g.userData.kind === "meld",
+              )
+              .map((g) => bottomOf(g, camera)),
+          ),
           label = `${width}x${height}, ${form}, ${melds.length} melds`;
         // Sidebar の自家の名札は、手前の牌の下に、その上の「リーチ」の文字ごと入る。
         if (sidebar) {
@@ -395,7 +420,7 @@ test("the Sidebar leaves room for the own name tag below the foreground tiles, a
         // Modern の操作バーは、手前の手牌の囲みから縮尺どおりの間だけ離す。
         const row = screenBounds(
           [fixture.composition.handEnvelope],
-          fixture.table.handCamera,
+          handCamera,
           width,
           height,
         );
@@ -923,7 +948,12 @@ test("the desktop hand stays right below the table, which ends where the side ro
                 return box.y + box.h;
               }),
             );
-          const tiles = pieces.children.filter((g) => g.isGroup),
+          // 卓の牌。自家の副露は、手牌と同じ高さの卓の角に置く手前の牌なので除く。
+          const tiles = pieces.children.filter(
+              (g) =>
+                g.isGroup &&
+                !(g.userData.seat === "south" && g.userData.kind === "meld"),
+            ),
             river = tiles.filter(
               (g) => g.userData.kind === "river" && g.userData.seat === "south",
             );

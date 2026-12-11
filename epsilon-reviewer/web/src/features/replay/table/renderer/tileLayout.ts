@@ -29,7 +29,10 @@ export interface MeldPlacement {
   readonly meld: Meld;
   readonly index: number;
   readonly x: number;
-  /** 卓の中央の側へのずれ。ずれるのは加槓で足した牌だけで、ほかの牌は 0。 */
+  /**
+   * 列の線から卓の中央の側へのずれ。ずれるのは加槓で足した牌と、手前の辺をそろえて並べる副露（卓の角に置く自家の副露）の
+   * 横向きの牌で、ほかの牌は 0。
+   */
   readonly y: number;
   readonly added: boolean;
   readonly sideways: boolean;
@@ -156,6 +159,44 @@ export function playerRowSpan(melds: readonly Meld[]): number {
   return measurePlayerRowWidth(melds) + PLAYER_ROW_MARGIN;
 }
 
+/**
+ * 副露 melds を、右の端 right から左へ並べる（最初の副露がいちばん右）。副露の中の牌の順は変えない。加槓で足した牌は
+ * 鳴いた横向きの牌の奥に置き、両方の牌面が見えるようにする。frontAligned なら、横向きの牌の手前の辺を縦の牌の手前の辺に
+ * そろえる。そうでなければ、横向きの牌も縦の牌と同じ線を真ん中にする。
+ */
+function placeMelds(
+  melds: readonly Meld[],
+  right: number,
+  frontAligned: boolean,
+): MeldPlacement[] {
+  const sidewaysY = frontAligned ? -(2 / 3 - 1 / 2) : 0;
+  const placements: MeldPlacement[] = [];
+  let end = right;
+  for (const meld of melds) {
+    const start = end - meldWidth(meld);
+    let offset = 0,
+      calledX = 0;
+    for (let index = 0; index < meld.tiles.length; index++) {
+      const added = meld.type === "KAKAN" && index === meld.addedIndex;
+      const sideways = index === meld.calledIndex || added;
+      const tileWidth = meldTileWidth(meld, index);
+      const x = added ? calledX : start + offset + tileWidth / 2;
+      if (index === meld.calledIndex) calledX = x;
+      placements.push({
+        meld,
+        index,
+        x,
+        y: (sideways ? sidewaysY : 0) + (added ? ADDED_KAN_OFFSET : 0),
+        added,
+        sideways,
+      });
+      if (!added) offset += tileWidth + TILE_GAP;
+    }
+    end = start - MELD_GAP;
+  }
+  return placements;
+}
+
 // 最初の副露は対局を通して同じ右端に置き、後の副露はその左へ足していく。副露の中の牌の順は変えない。
 export function layoutPlayerRow(
   melds: readonly Meld[],
@@ -166,31 +207,11 @@ export function layoutPlayerRow(
   const right = PLAYER_ROW_CENTER + rowWidth / 2;
   // 手牌はツモ枠を含めて中央に置く。副露に重なるときだけ、重なる分を左へずらす。
   const left = Math.min(PLAYER_ROW_CENTER - handWidth / 2, right - width);
-  const placements: MeldPlacement[] = [];
-  let end = right;
-  for (const meld of melds) {
-    const start = end - meldWidth(meld);
-    let offset = 0,
-      calledX = 0;
-    for (let index = 0; index < meld.tiles.length; index++) {
-      const added = meld.type === "KAKAN" && index === meld.addedIndex;
-      const tileWidth = meldTileWidth(meld, index);
-      const x = added ? calledX : start + offset + tileWidth / 2;
-      if (index === meld.calledIndex) calledX = x;
-      // 加槓で足した牌は鳴いた横向きの牌の奥に置き、両方の牌面が見えるようにする。
-      placements.push({
-        meld,
-        index,
-        x,
-        y: added ? ADDED_KAN_OFFSET : 0,
-        added,
-        sideways: index === meld.calledIndex || added,
-      });
-      if (!added) offset += tileWidth + TILE_GAP;
-    }
-    end = start - MELD_GAP;
-  }
-  return { handLeft: left + 0.5, melds: placements, width };
+  return {
+    handLeft: left + 0.5,
+    melds: placeMelds(melds, right, false),
+    width,
+  };
 }
 
 /** 列を卓に置く形。 */
@@ -242,18 +263,77 @@ export function placeOpponentRow(
 }
 
 /**
- * 自家の副露 melds の列を、幅 rowWidth（対局でいちばん長い列を置く幅）の中に置く。手牌と副露は間を詰めて 1 つの列にし、
- * 手牌の左の端を幅の左の端（余白 PLAYER_ROW_MARGIN の半分の内）に置く。
+ * 自家の手牌の列の、いちばん左の手牌の中心。手牌は、幅 rowWidth（対局でいちばん長い列を置く幅）の左の端（余白
+ * PLAYER_ROW_MARGIN の半分の内）から並べる。副露は列に入れず、卓の右手前の角に置く（placeOwnMelds）。
  */
-export function layoutOwnRow(
+export function ownHandLeft(rowWidth: number): number {
+  return PLAYER_ROW_CENTER - rowWidth / 2 + PLAYER_ROW_MARGIN / 2 + 1 / 2;
+}
+
+/**
+ * 手前の手牌の牌面の下の辺と同じ画面の高さに映る卓面（牌の底の高さ）の線。line はその線の卓の上の y（自家の席から見た
+ * 奥行き）。線の上の x は、画面で同じ x に映る手牌の列の x（rowScale × x + rowOffset）に直る。
+ */
+export interface HandLine {
+  readonly line: number;
+  readonly rowScale: number;
+  readonly rowOffset: number;
+}
+
+/** 卓に置いた自家の副露。牌の x・y は自家の席から見た卓の上の所で、scale はその牌の幅。 */
+export interface OwnMelds {
+  readonly melds: readonly MeldPlacement[];
+  readonly scale: number;
+}
+
+/**
+ * 卓の右手前の角に置く自家の副露の、右の端と下家の列の線（列の卓の中央の側の端）の間（他家の列の牌の幅が 1）と、
+ * 手牌のツモ牌の入る所の右の端との間（手牌の牌の幅が 1）。
+ */
+const OWN_MELD_GAPS = { side: 0.5, hand: 0.5 } as const;
+
+/**
+ * 自家の副露を手牌の列から外し、卓の右手前の角の、手牌と同じ高さに映る卓面に、他家の列と同じく卓のカメラで見る形で
+ * 並べる。縦の牌の手前の辺を線 hand.line に置き、横向きの牌の手前の辺もそろえる。最初の副露をいちばん右にして左へ
+ * 並べ、右の端は下家の列の線から離した所。加槓で足した牌は、他家の列と同じく、鳴いた横向きの牌のすぐ奥の卓面に置く。
+ * 牌の幅は他家の列と同じで、手牌のツモ牌の入る所から間を空ける。
+ *
+ * 角に入りきらない画面（卓が画面の幅より狭く映る縦の画面）では、入る所まで右の端を延ばす。延ばすのは、自家の列を置く
+ * 幅の右の端（副露を手牌の列に並べたときの右の端）まで。そこまで延ばしても入らなければ、手前の辺はそのままで縮める。
+ *
+ * @param rowWidth 自家の列を置く幅（対局でいちばん長い列を置く幅）。自家の副露を手牌の列に並べたときの幅
+ *   （playerRowSpan）より狭くしない
+ */
+export function placeOwnMelds(
   melds: readonly Meld[],
+  table: Pick<TableDimensions, "opponentRadius" | "opponentScale">,
+  hand: HandLine,
   rowWidth: number,
-): PlayerRow {
-  const left = PLAYER_ROW_CENTER - rowWidth / 2 + PLAYER_ROW_MARGIN / 2;
-  return layoutPlayerRow(
-    melds,
-    2 * (left + measurePlayerRowWidth(melds) - PLAYER_ROW_CENTER),
-  );
+): OwnMelds {
+  const s = table.opponentScale,
+    onLine = (rowX: number) => (rowX - hand.rowOffset) / hand.rowScale,
+    corner = table.opponentRadius - (2 / 3 + OWN_MELD_GAPS.side) * s,
+    // 手牌のツモ牌の入る所の右の端から間を空けた所と、自家の列を置く幅の右の端を、卓の線の上の x に直す。
+    left = onLine(
+      concealedTileX(13 - 3 * melds.length, true, ownHandLeft(rowWidth)) +
+        1 / 2 +
+        OWN_MELD_GAPS.hand,
+    ),
+    rowRight = onLine(PLAYER_ROW_CENTER + rowWidth / 2 - PLAYER_ROW_MARGIN / 2),
+    width =
+      melds.reduce((sum, meld) => sum + meldWidth(meld), 0) +
+      Math.max(0, melds.length - 1) * MELD_GAP,
+    right = Math.max(corner, Math.min(left + width * s, rowRight)),
+    scale = width > 0 ? Math.min(s, (right - left) / width) : s,
+    line = hand.line + (2 / 3) * scale;
+  return {
+    melds: placeMelds(melds, 0, true).map((placement) => ({
+      ...placement,
+      x: right + placement.x * scale,
+      y: line + placement.y * scale,
+    })),
+    scale,
+  };
 }
 
 /**

@@ -310,10 +310,18 @@ function makeComposition(rowWidth = PLAYER_ROW_WIDTH) {
   };
   table.camera.up.set(0, 0, 1);
   table.handCamera.up.set(0, 0, 1);
-  const composition = createComposition(table, rowWidth);
+  // 最後に合わせたときの各部の位置を残す。テストは composition.fit を直に呼ぶこともある。
+  const fitted = createComposition(table, rowWidth);
+  let anchors = null;
+  const composition = {
+    ...fitted,
+    fit: (...args) => (anchors = fitted.fit(...args)),
+  };
   return {
     table,
     composition,
+    /** 最後に合わせたときの各部の位置（composition の Anchors）。まだ合わせていなければ null。 */
+    anchors: () => anchors,
     /**
      * カメラを合わせて、操作バーの画面上の矩形を返す。sidebar は、横長の画面で AI の候補と操作バーを卓の右の欄に置く
      * Sidebar の見せ方か。そのときの操作バーは卓の外にあるので、卓の右の外の大きさ 0 の矩形を返す。横長の形の
@@ -381,13 +389,17 @@ export function makeTileProjectionFixture(rowWidth = PLAYER_ROW_WIDTH) {
     { get: () => fixture.table.materials.ivory },
     rowWidth,
   );
-  // 形のテストでは、画面に合わせて削らない卓の寸法の範囲に置く（削る形は slots で渡す）。
+  // 形のテストでは、画面に合わせて削らない卓の寸法の範囲に置く（削る形は slots で渡す）。自家の副露を置く手牌の牌面の
+  // 下の辺の線は、最後に合わせたカメラのもの。まだ合わせていなければ、横長の Sidebar の 1920×1080 に合わせる。
   const layer = {
-    update: (frame, slots) =>
-      tiles.update(
+    update(frame, slots) {
+      if (!fixture.anchors()) fixture.fit(1920, 1080, "desktop", true);
+      return tiles.update(
         frame,
         slots ?? tableDimensions(LAYOUT_OF[frame.form]).opponentSlots,
-      ),
+        fixture.anchors().handLine,
+      );
+    },
   };
   return {
     ...fixture,

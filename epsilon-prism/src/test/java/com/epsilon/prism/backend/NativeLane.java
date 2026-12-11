@@ -64,12 +64,6 @@ public final class NativeLane implements AutoCloseable {
     }
   }
 
-  /** GPU の標準のストリームに提出する計画を開き、ネットワークの重みを公開する。 */
-  public static NativeLane onDefaultStream(
-      PrismNetwork network, Device device, BatchPlan.Capacity capacity, long generation) {
-    return open(network, device, null, 0, capacity, generation);
-  }
-
   private static NativeLane open(
       PrismNetwork network,
       Device device,

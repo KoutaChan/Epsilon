@@ -81,16 +81,6 @@ final class RelationClass {
 
   private RelationClass() {}
 
-  /**
-   * 牌の関係の種類が、関係のバイアスの表で引く行を返す。
-   *
-   * @param id 牌の関係の種類の番号
-   * @return 表の行
-   */
-  static int tileRow(int id) {
-    return id < FIRST_HALF ? ENTRIES + id + 1 : 2 * ENTRIES + id - (FIRST_HALF - 1);
-  }
-
   /** 自前のカーネルに渡す入力の並び。推論で WeightLayout が WeightPack のヘッダーに書く値と同じ。 */
   private static RelationCodes.Layout layout(InputFormat format) {
     return new RelationCodes.Layout(

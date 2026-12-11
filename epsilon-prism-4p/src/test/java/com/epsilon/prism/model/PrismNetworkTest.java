@@ -94,13 +94,6 @@ public class PrismNetworkTest {
       parameter.set(values);
     }
 
-    void unitWeight(String suffix, int index) {
-      NDArray parameter = parameter(suffix);
-      float[] values = new float[Math.toIntExact(parameter.size())];
-      values[index] = 1f;
-      parameter.set(values);
-    }
-
     @Override
     public void close() {
       manager.close();

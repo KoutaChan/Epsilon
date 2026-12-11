@@ -21,6 +21,7 @@ import {
   local,
   projectPoint,
   screenBounds,
+  screenExtent,
   tableDimensions,
   type OpponentSlot,
   type ScreenRect,
@@ -151,25 +152,20 @@ export function createLabels(
     y: number,
     z: number,
   ): ScreenRect {
-    let left = Infinity,
-      top = Infinity,
-      right = -Infinity,
-      bottom = -Infinity;
-    for (const dx of [-w / 2, w / 2])
-      for (const dy of [-h / 2, h / 2])
-        for (const dz of [0, d]) {
-          const q = local(seat, x + dx, y + dy);
-          const p = projectPoint(
-            vector.set(q.x, q.y, z + dz),
-            camera,
-            width,
-            height,
-          );
-          left = Math.min(left, p.x);
-          right = Math.max(right, p.x);
-          top = Math.min(top, p.y);
-          bottom = Math.max(bottom, p.y);
-        }
+    function* corners() {
+      for (const dx of [-w / 2, w / 2])
+        for (const dy of [-h / 2, h / 2])
+          for (const dz of [0, d]) {
+            const q = local(seat, x + dx, y + dy);
+            yield projectPoint(
+              vector.set(q.x, q.y, z + dz),
+              camera,
+              width,
+              height,
+            );
+          }
+    }
+    const { left, top, right, bottom } = screenExtent(corners());
     return { x: left, y: top, w: right - left, h: bottom - top };
   }
   /** 他家の席の、副露の無い列をいつもの所に置いたときの範囲（席から見た x）。 */

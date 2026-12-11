@@ -16,6 +16,20 @@ import com.epsilon.prism.input.InputSchema.OpenSuit;
 /** 各列が共有する、1 回の判断の公開情報と手牌の解析結果。 */
 final class RowFacts {
   private static final int NONE = -1;
+
+  /** 副露の欄で、面子の種類（チー・ポン・槓）に使う下位のビットの数。抜き北の枚数はその上のビットに置く。 */
+  static final int MELD_KIND_BITS = 3;
+
+  /**
+   * 副露の欄の値の上限を返す。面子の種類のビットが全て立ち、抜きドラのあるルールでは抜き北が全て抜かれたときの値。
+   *
+   * @param nuki 抜きドラのあるルールなら true
+   */
+  static int maxMeldValue(boolean nuki) {
+    int kinds = (1 << MELD_KIND_BITS) - 1;
+    return nuki ? Tiles.COPIES << MELD_KIND_BITS | kinds : kinds;
+  }
+
   Observation observation;
   final Variant variant;
   final int seatCount;
@@ -265,7 +279,7 @@ final class RowFacts {
       for (int token = 0; token < tileCount; token++) {
         int kind = physicalOf[token];
         int value = (int) ((chi >>> kind & 1) | (pon >>> kind & 1) << 1 | (kan >>> kind & 1) << 2);
-        if (nuki && kind == Tiles.PEI) value |= observation.nuki(seat) << 3;
+        if (nuki && kind == Tiles.PEI) value |= observation.nuki(seat) << MELD_KIND_BITS;
         column.count(token, seat, value);
       }
     }

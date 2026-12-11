@@ -179,12 +179,7 @@ public record Teacher(
     if (agariOrder == AgariOrder.Mode.CERTIFIED) {
       throw new IllegalStateException("Certified agari order requires a row certification");
     }
-    float[] raw = row.values();
-    Cohort cohort = cohorts == null ? null : cohorts.apply(id);
-    double weight = cohort == null ? anchorWeight : cohort.anchorWeight();
-    float[] values = corrected(row, cohort);
-    if (row.thinned()) return thinned(row, id, o, values, weight);
-    return mixed(row, id, o, raw, values, weight);
+    return values(row, id, o, null);
   }
 
   /** {@link #values(Row, int, Observation)} で、O を読まない行の教師を返す。 */

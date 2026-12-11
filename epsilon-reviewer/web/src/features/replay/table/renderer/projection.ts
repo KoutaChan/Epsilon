@@ -75,6 +75,30 @@ export interface ScreenRect {
   readonly w: number;
   readonly h: number;
 }
+/** 卓の左上から測った、画面上の範囲の 4 辺（CSS の px）。 */
+export interface ScreenExtent {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** 画面の点を全て囲む、いちばん小さい範囲を返す。点は 1 つずつ読み、読んだ後に持たない。 */
+export function screenExtent(
+  points: Iterable<{ readonly x: number; readonly y: number }>,
+): ScreenExtent {
+  let left = Infinity,
+    top = Infinity,
+    right = -Infinity,
+    bottom = -Infinity;
+  for (const p of points) {
+    left = Math.min(left, p.x);
+    right = Math.max(right, p.x);
+    top = Math.min(top, p.y);
+    bottom = Math.max(bottom, p.y);
+  }
+  return { left, top, right, bottom };
+}
 
 /** 卓の寸法の基準にする牌の幅（縦の画面では他家の手牌の牌の幅）と、その牌で河を並べるときの左右・前後の間隔。 */
 const TABLE_TILE = 1.4;
@@ -95,7 +119,7 @@ const DESKTOP_CLEARANCE = 1;
 /**
  * 横長の画面で、他家の列の牌の幅に掛ける割合。列の真ん中の線は縮める前の所に残し、空いた分は河と列の間の卓面にする。
  */
-export const DESKTOP_OPPONENT_SHARE = 0.78;
+const DESKTOP_OPPONENT_SHARE = 0.78;
 /** 基準の牌の河の外の端と、他家の列の卓の中央の側の端の間に、少なくとも空ける距離。 */
 const RIVER_GAP = 0.35;
 /** 卓の角で、列の端と、隣の席の列の幅の間に空ける距離（牌の幅が 1）。 */

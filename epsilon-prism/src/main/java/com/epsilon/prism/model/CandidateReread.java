@@ -135,10 +135,7 @@ final class CandidateReread extends Module {
       Context context, NetworkInputs inputs, BatchIndex index, NDArray start, NDArray memory) {
     long transitions = inputs.transitions();
     NDManager working = context.working();
-    NDArray queries =
-        context
-            .toFloat(context.linear(context.norm(start, queryNorm, epsilon), query, queryBias))
-            .reshape(transitions, heads, PrismShape.HEAD_WIDTH);
+    NDArray queries = queries(context, start, transitions);
     // コードの表のパラメーターから作った配列はモデルのマネージャーに付くので、作るたびに作業用のマネージャーへ付け直す
     NDArray learned =
         context.own(
@@ -160,9 +157,7 @@ final class CandidateReread extends Module {
             working.zeros(new Shape(transitions, 1, packedWidth()), DataType.FLOAT32),
             working.zeros(new Shape(transitions, 1), DataType.INT32),
             EncoderLayer.SCALE);
-    return start.add(
-        context.linear(
-            context.toCompute(attended.reshape(transitions, attention)), output, outputBias));
+    return residual(context, start, attended, transitions);
   }
 
   /** 局・席・牌だけを読む形の読み直し。キーの数が行によらないので、キーを外す次元を足さない。 */
@@ -170,10 +165,7 @@ final class CandidateReread extends Module {
       Context context, NetworkInputs inputs, BatchIndex index, NDArray start, NDArray memory) {
     long transitions = inputs.transitions();
     NDManager working = context.working();
-    NDArray queries =
-        context
-            .toFloat(context.linear(context.norm(start, queryNorm, epsilon), query, queryBias))
-            .reshape(transitions, heads, PrismShape.HEAD_WIDTH);
+    NDArray queries = queries(context, start, transitions);
     NDArray table = context.own(context.fp32(codeKey).concat(context.fp32(codeValue), 1));
     NDArray codes =
         inputs
@@ -190,6 +182,18 @@ final class CandidateReread extends Module {
             working.zeros(new Shape(transitions, 1, 2L * attention), DataType.FLOAT32),
             working.zeros(new Shape(transitions, 1), DataType.INT32),
             EncoderLayer.SCALE);
+    return residual(context, start, attended, transitions);
+  }
+
+  /** 正規化した遷移の始めの値から、ヘッドごとのクエリ [遷移, ヘッド, ヘッドの幅]（FP32）を作る。 */
+  private NDArray queries(Context context, NDArray start, long transitions) {
+    return context
+        .toFloat(context.linear(context.norm(start, queryNorm, epsilon), query, queryBias))
+        .reshape(transitions, heads, PrismShape.HEAD_WIDTH);
+  }
+
+  /** Attention の出力 [遷移, ヘッド, ヘッドの幅] を射影し、遷移の始めの値に足す。 */
+  private NDArray residual(Context context, NDArray start, NDArray attended, long transitions) {
     return start.add(
         context.linear(
             context.toCompute(attended.reshape(transitions, attention)), output, outputBias));

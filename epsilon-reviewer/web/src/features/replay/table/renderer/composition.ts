@@ -5,6 +5,7 @@ import { TAG_CLEARANCE } from "./nameTags.ts";
 import {
   local,
   pointBounds,
+  screenExtent,
   tableDimensions,
   type Bounds,
   type OpponentSlot,
@@ -609,23 +610,18 @@ export function createComposition(
   ): boolean {
     const s = dimensions.opponentScale,
       R = dimensions.opponentRadius;
-    let left = Infinity,
-      top = Infinity,
-      right = -Infinity,
-      bottom = -Infinity;
-    for (const x of [from, to])
-      for (const y of [-R - tile.outer * s, -R + tile.inner * s])
-        for (const z of [
-          TILE_BASE_Z,
-          TILE_BASE_Z + tile.tall * s + tile.lift,
-        ]) {
-          const q = local(seat, x, y),
-            p = toScreen(keepPoint.set(q.x, q.y, z).project(camera));
-          left = Math.min(left, p.x);
-          right = Math.max(right, p.x);
-          top = Math.min(top, p.y);
-          bottom = Math.max(bottom, p.y);
-        }
+    function* corners() {
+      for (const x of [from, to])
+        for (const y of [-R - tile.outer * s, -R + tile.inner * s])
+          for (const z of [
+            TILE_BASE_Z,
+            TILE_BASE_Z + tile.tall * s + tile.lift,
+          ]) {
+            const q = local(seat, x, y);
+            yield toScreen(keepPoint.set(q.x, q.y, z).project(camera));
+          }
+    }
+    const { left, top, right, bottom } = screenExtent(corners());
     return (
       left < keep.x + keep.w + keep.margin &&
       right > keep.x - keep.margin &&

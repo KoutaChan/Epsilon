@@ -20,10 +20,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.Locale;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.testng.Assert;
 
 /** 両ルールの同じ固定局面で CPU の FP32 の eager と GPU の全履歴のスコアを照合する。 */
 public final class BoardTrunkScores {
+  private static final Logger log = LoggerFactory.getLogger(BoardTrunkScores.class);
 
   /**
    * 組み直すバッチの行の数。局・席・牌のトークンを 16 個ずつ受け持つブロックの最後が欠ける数と欠けない数、四人打ちでトークンが 4,096 個の
@@ -109,14 +112,15 @@ public final class BoardTrunkScores {
                 Precision.FLOAT32);
         float[] actual = hip.forward(sample.input());
         var diff = Diff.fp32(eager, actual);
-        System.out.printf(
-            Locale.ROOT,
-            "BoardParity %s rows=%d actions=%d relativeRms=%.10f maxAbs=%.8f%n",
-            variant,
-            rows,
-            actual.length,
-            diff.relativeRms(),
-            diff.maxAbs());
+        log.info(
+            String.format(
+                Locale.ROOT,
+                "BoardParity %s rows=%d actions=%d relativeRms=%.10f maxAbs=%.8f",
+                variant,
+                rows,
+                actual.length,
+                diff.relativeRms(),
+                diff.maxAbs()));
         if (timingRows > 0) measure(hip, inputs(format, positions, timingRows, capacity), variant);
         Assert.assertTrue(
             diff.relativeRms() <= 1.5 * baseline, diff.line(variant.name() + " " + shape));
@@ -137,13 +141,14 @@ public final class BoardTrunkScores {
       hip.synchronize();
       if (i >= 0) elapsed += System.nanoTime() - start;
     }
-    System.out.printf(
-        Locale.ROOT,
-        "BoardSpeed %s rows=%d iterations=%d eventsPerDecision=%.3f fullUs=%.4f%n",
-        variant,
-        rows,
-        iterations,
-        (double) host.plan().count(Axis.EVENT) / rows,
-        elapsed / (1000.0 * rows * iterations));
+    log.info(
+        String.format(
+            Locale.ROOT,
+            "BoardSpeed %s rows=%d iterations=%d eventsPerDecision=%.3f fullUs=%.4f",
+            variant,
+            rows,
+            iterations,
+            (double) host.plan().count(Axis.EVENT) / rows,
+            elapsed / (1000.0 * rows * iterations)));
   }
 }

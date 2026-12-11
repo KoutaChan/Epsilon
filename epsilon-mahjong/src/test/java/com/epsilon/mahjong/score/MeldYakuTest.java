@@ -17,6 +17,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
@@ -25,6 +27,7 @@ import org.testng.annotations.Test;
  * 残りの面子と雀頭を全て並べて採点した結果と比べる。
  */
 public class MeldYakuTest {
+  private static final Logger log = LoggerFactory.getLogger(MeldYakuTest.class);
 
   /** 役牌の役の集合。 */
   private static final long YAKUHAI =
@@ -163,17 +166,18 @@ public class MeldYakuTest {
       line.append(' ').append(yaku).append('=').append(outcomes[yaku.ordinal()][1]);
       line.append('/').append(outcomes[yaku.ordinal()][0]);
     }
-    System.out.printf(
-        Locale.ROOT,
-        "MeldYaku %s combos=%d byMelds=%s yakumanOnly=%d completions=%d seconds=%.1f"
-            + " possible/impossible:%s%n",
-        variant,
-        checked,
-        Arrays.toString(byCount),
-        yakumanOnly,
-        completions.scored,
-        (System.nanoTime() - start) / 1e9,
-        line);
+    log.info(
+        String.format(
+            Locale.ROOT,
+            "MeldYaku %s combos=%d byMelds=%s yakumanOnly=%d completions=%d seconds=%.1f"
+                + " possible/impossible:%s",
+            variant,
+            checked,
+            Arrays.toString(byCount),
+            yakumanOnly,
+            completions.scored,
+            (System.nanoTime() - start) / 1e9,
+            line));
     for (MeldYaku yaku : vocabulary.constants()) {
       assertTrue(outcomes[yaku.ordinal()][0] > 0, variant + " impossible " + yaku);
       assertTrue(outcomes[yaku.ordinal()][1] > 0, variant + " possible " + yaku);

@@ -26,9 +26,6 @@ public final class CollectionCapabilities {
       NAMED_WIDTHS.values().stream()
           .collect(Collectors.toUnmodifiableMap(Width::hidden, Function.identity()));
 
-  /** 入力の埋め込みと層 0 の射影を別々に実行するカーネルの幅。 */
-  public static final int PROJECTED_WIDTH = NAMED_WIDTHS.get("Projected").hidden();
-
   private static final Map<String, Integer> LIMITS = readLimits();
   static final int STANDARD_WIDTH =
       WIDTHS.values().stream().filter(Width::standard).mapToInt(Width::hidden).min().orElseThrow();
@@ -36,12 +33,6 @@ public final class CollectionCapabilities {
 
   /** ΣC の牌の射影の幅。 */
   public static final int COUNT_WIDTH = limit("CountWidth");
-
-  /** 入力の埋め込みと射影を別に計算する幅で、レーンに保存する射影の行数の上限。 */
-  public static int projectionRowLimit(int hidden) {
-    Width width = width(hidden);
-    return width != null && width.core() && !width.folded() ? limit("ProjectionRows") : 0;
-  }
 
   private CollectionCapabilities() {}
 

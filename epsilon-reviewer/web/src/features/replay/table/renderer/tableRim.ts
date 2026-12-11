@@ -14,6 +14,33 @@ const FELT_GAP = 0.165;
 const TRIM_WIDTH = 0.075,
   TRIM_LIP = 0.0275;
 
+/** 角の丸い正方形の箱の形。z は卓面を原点とした底の高さ。 */
+interface SquareBox {
+  readonly size: number;
+  readonly depth: number;
+  readonly corner: number;
+  readonly bevel: number;
+  readonly z: number;
+}
+
+/** 卓の土台。上の面は卓面の高さで、黒い底の上の面より低い。 */
+const TABLE_BASE = {
+  size: BASE_SIZE,
+  depth: 1.15,
+  corner: BASE_CORNER,
+  bevel: 0.18,
+  z: -1.15,
+} as const satisfies SquareBox;
+
+/** 卓面の下に敷く黒い底。卓面と縁の間には、この底だけが見える。 */
+const TABLE_BED = {
+  size: 28.6,
+  depth: 0.17,
+  corner: 0.5,
+  bevel: 0.05,
+  z: -0.12,
+} as const satisfies SquareBox;
+
 /**
  * 卓の縁。卓面を囲んで 1 周する輪で、角でも切れない。穴は卓面のふちから FELT_GAP だけ離して卓面と同じ形に開け、
  * 外は土台の外へ RAIL_OVERHANG だけ出す。角の丸みは、穴は卓面の角と、外は土台の角と中心を揃える。z は卓面を原点と
@@ -46,31 +73,21 @@ export function createTableRim(
   materials: Pick<TableMaterials, "rail" | "trim" | "black">,
 ): THREE.Group {
   const frame = new THREE.Group();
-  // 土台の上の面は黒い底の上の面より低く置き、卓面と縁の間には黒い底だけが見えるようにする。
-  resources.mesh(
-    BASE_SIZE,
-    BASE_SIZE,
-    1.15,
-    BASE_CORNER,
-    0.18,
-    materials.rail,
-    0,
-    0,
-    -1.15,
-    frame,
-  );
-  resources.mesh(
-    28.6,
-    28.6,
-    0.17,
-    0.5,
-    0.05,
-    materials.black,
-    0,
-    0,
-    -0.12,
-    frame,
-  );
+  const box = (shape: SquareBox, material: THREE.Material) =>
+    resources.mesh(
+      shape.size,
+      shape.size,
+      shape.depth,
+      shape.corner,
+      shape.bevel,
+      material,
+      0,
+      0,
+      shape.z,
+      frame,
+    );
+  box(TABLE_BASE, materials.rail);
+  box(TABLE_BED, materials.black);
   resources.ring(TABLE_RAIL, materials.rail, TABLE_RAIL.z, frame);
   resources.ring(TABLE_TRIM, materials.trim, TABLE_TRIM.z, frame);
   return frame;

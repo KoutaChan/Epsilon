@@ -531,7 +531,7 @@ public final class InputSchema {
         },
         InputFeature.BOARD_TILES),
     MELDS(
-        v -> FieldSpec.count(v.has(RuleFlag.NUKI) ? 39 : 7).times(v.seats()),
+        v -> FieldSpec.count(RowFacts.maxMeldValue(v.has(RuleFlag.NUKI))).times(v.seats()),
         RowFacts::melds,
         InputFeature.BOARD_TILES),
     GREEN(v -> FieldSpec.flag(), (r, c) -> c.flags(r, Tiles.GREEN), InputFeature.BOARD_TILES),

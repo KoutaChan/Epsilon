@@ -36,7 +36,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * まとめ直しのテスト（CPU）。周期 2・窓 2 の小さな系譜を回し、次の約束を確かめる。
+ * まとめ直しのテスト（CPU）。周期 2・たどり直すコホート 2 の小さな系譜を回し、次の約束を確かめる。
  *
  * <ul>
  *   <li>切の設定、境目でない反復、王者へ戻した反復では、反復の始めのネットワークは今までと同じ（始めのバージョンの learnFrom）。
@@ -44,7 +44,7 @@ import org.testng.annotations.Test;
  *       公開した重みとビットまで同じになる（帳簿の補正・K′・アンカー・行の選び方がその反復と同じ）。
  *   <li>帳簿の補正は、反復ごとの報告から、その反復が掛けた腕で作り直す。報告の行が無いか、根の係数のモデルが無いときは、ほかの教師に
  *       替えずに止まる。
- *   <li>窓のコホートを古い順にたどる。学習率のピークと下限は fit.consolidate.lrScale 倍（既定は 1 倍）で、最後のコホートの下限だけ、
+ *   <li>たどり直すコホートを古い順にたどる。学習率のピークと下限は fit.consolidate.lrScale 倍（既定は 1 倍）で、最後のコホートの下限だけ、
  *       そのコホートを学んだ反復の倍率まで下げる。
  *   <li>コホートの境目で止めて呼び直しても、止めずに回したものと重みがビットまで同じ。
  *   <li>境目の反復は、まとめ直したネットワークが無ければ学習の段で止まり、あればそこから学ぶ。
@@ -124,9 +124,9 @@ public class ConsolidateTest {
   }
 
   /**
-   * 周期 2・窓 2 の系譜で、まとめ直しの約束を確かめる。
+   * 周期 2・たどり直すコホート 2 の系譜で、まとめ直しの約束を確かめる。
    *
-   * @param settings 系譜の設定（3 反復、まとめ直しは周期 2・窓 2）
+   * @param settings 系譜の設定（3 反復、まとめ直しは周期 2・たどり直すコホート 2）
    * @param exact 学習がビットまで再現するデバイスか（しないデバイスでは、重みの比べを省く）
    */
   static void retraces(String[] settings, boolean exact) throws Exception {
@@ -208,7 +208,7 @@ public class ConsolidateTest {
           Arrays.equals(consolidated, weights(run.snapshot(3).resolve(Snapshot.MODEL))),
           "the consolidation learned nothing");
 
-      // 窓のコホートを古い順にたどり、学習率は lrScale 倍（既定は 1 倍）、最後のコホートの下限だけ TEMPO の倍率まで下げる
+      // たどり直すコホートを古い順にたどり、学習率は lrScale 倍（既定は 1 倍）、最後のコホートの下限だけ TEMPO の倍率まで下げる
       double scale = ((ConsolidateSettings.On) created.fit().consolidate()).lrScale();
       Consolidate.Report report =
           RecordFile.read(
@@ -296,8 +296,7 @@ public class ConsolidateTest {
   }
 
   /**
-   * run の反復を回す。GPU の窓の中で回る試験の JVM は窓の使用権の環境変数を持つので、その窓自身の要求に譲らないように、GPU を譲らない
-   * 呼び出しにする。
+   * run の反復を回す。GPU の使用権を持つ JVM で回っても、ほかのプロセスの GPU の要求に譲らない呼び出しにする。
    *
    * @param stopAfter この呼び出しで閉じる反復の数の上限（無ければ null）
    */

@@ -101,7 +101,7 @@ interface SeatTiles {
   readonly hand: readonly HandPiece[];
 }
 
-export const tileData = (group: THREE.Object3D) => group.userData as TileData;
+const tileData = (group: THREE.Object3D) => group.userData as TileData;
 
 // 中央の表示を描く canvas の 1 px の、中央の表示の座標での長さ。
 const DISPLAY_PIXEL = CENTER_DISPLAY_SIZE / CENTER_CANVAS_SIZE;

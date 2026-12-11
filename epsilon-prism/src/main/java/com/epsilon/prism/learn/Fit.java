@@ -300,18 +300,6 @@ public final class Fit {
   }
 
   /**
-   * 学習の最初から {@code steps} ステップまでに、ホストへ読み戻す損失の数を返す。GPU では {@link Learner#METRIC_EVERY} ステップに 1 回、
-   * CPU では毎ステップ読み戻す。
-   *
-   * @param steps ステップの数
-   * @param gpu GPU で学習するか
-   * @return 読み戻す損失の数
-   */
-  public static int lossSamples(int steps, boolean gpu) {
-    return gpu ? Math.ceilDiv(steps, Learner.METRIC_EVERY) : steps;
-  }
-
-  /**
    * 1 つの並べ替えの一部の行で学習する。行は渡した順のまま使い、並べ替えない。前の区切りで書き出した AdamW の状態を読み戻し、学習率は
    * 通しのステップ数の続きから決める。終わったら、次の区切りのために状態を書き出す。
    *

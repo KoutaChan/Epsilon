@@ -27,20 +27,13 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntFunction;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.testng.annotations.DataProvider;
 
 /** HIP のテストの材料。パラメーターを乱数でずらしたネットワークと、エンジンで打った半荘の判断から入力のライターで作ったバッチを用意する。 */
 public final class HipFixtures {
 
-  private static final Logger log = LoggerFactory.getLogger(HipFixtures.class);
-
   /** 長い行を探すときに打つ CALLS の半荘の、最初の乱数の種。 */
   private static final long LONG_SEARCH_FROM = 8_000;
-
-  /** 長い行を探す半荘の数の上限。 */
-  private static final int LONG_SEARCH_GAMES = 400;
 
   /** 長い行とみなす公開イベントの数の下限。T = 39 + イベント数 > 128 になるので、全トークンと固定トークンの Attention は 10 ウェーブ構成のカーネルを通る。 */
   private static final int LONG_ROW_EVENTS = 90;
@@ -274,47 +267,6 @@ public final class HipFixtures {
   }
 
   /**
-   * 公開イベントの多い行を集める。{@link #LONG_SEARCH_FROM} から順に CALLS の半荘を打ち、公開イベントが {@link #LONG_ROW_EVENTS} 以上の
-   * 判断を持つ半荘を 2 つ見つける。それぞれの半荘から、いちばん長い判断を 1 つ取る。見つけた種はログに書く。
-   *
-   * @return 半荘の順に並べた O のワード列
-   * @throws IllegalStateException 探す範囲に長い半荘が 2 つないとき
-   */
-  static List<long[]> longRows() {
-    Capture capture = new Capture();
-    List<long[]> rows = new ArrayList<>();
-    for (long seed = LONG_SEARCH_FROM;
-        rows.size() < 2 && seed < LONG_SEARCH_FROM + LONG_SEARCH_GAMES;
-        seed++) {
-      long[][] longest = {null};
-      int[] events = {-1};
-      new TableWalk(TENHOU_4P, TableWalk.Policy.CALLS)
-          .run(
-              seed,
-              1,
-              (engine, slot) -> {
-                Observation o = capture.observe(engine, slot);
-                if (o.publicEvents() > events[0]) {
-                  events[0] = o.publicEvents();
-                  longest[0] = capture.words();
-                }
-              });
-      if (events[0] >= LONG_ROW_EVENTS) {
-        rows.add(longest[0]);
-        log.info("PRISM-HIP-FIXTURE long row: CALLS game {} has {} public events", seed, events[0]);
-      }
-    }
-    if (rows.size() < 2) {
-      throw new IllegalStateException(
-          "no two CALLS games with "
-              + LONG_ROW_EVENTS
-              + " public events from seed "
-              + LONG_SEARCH_FROM);
-    }
-    return rows;
-  }
-
-  /**
    * 公開イベントが {@link #LONG_ROW_EVENTS} 以上の判断を集める。{@link #LONG_SEARCH_FROM} から順に CALLS の半荘を打ち、半荘ごとに
    * イベントの多い順に {@link #LONG_PER_GAME} 個まで取る。
    *
@@ -360,13 +312,6 @@ public final class HipFixtures {
               + LONG_ROW_EVENTS
               + " public events");
     }
-    return rows;
-  }
-
-  /** 長い行のテストで使うバッチの行。普通の行 2 つの後に {@link #longRows()} の行を続ける（長い行のイベントのトークンはバッチの途中から始まる）。 */
-  public static List<long[]> longMixedRows() {
-    List<long[]> rows = new ArrayList<>(mixedRows(2, 900));
-    rows.addAll(longRows());
     return rows;
   }
 

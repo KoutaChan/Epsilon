@@ -8,6 +8,7 @@ import {
 import { readCandidates } from "../model/candidates.ts";
 import {
   playbackReducer,
+  playbackStart,
   type PlaybackAction,
   type PlaybackState,
 } from "../model/playback.ts";
@@ -63,8 +64,11 @@ export interface Playback extends PlaybackState, PositionView {
   readonly canPrevious: boolean;
   readonly canNext: boolean;
   readonly canPlay: boolean;
+  /** 局と対局の結果の画面の間も、再生の操作を出して使える形か。 */
+  readonly controlsOnResults: boolean;
   readonly dispatch: Dispatch<PlaybackAction>;
   move(delta: number): void;
+  /** 再生と一時停止を切り替える。controlsOnResults なら、局の精算の位置からは次の局の初めへ進んで再生する。 */
   togglePlay(): void;
 }
 
@@ -72,6 +76,7 @@ export function usePlayback(
   model: ReplayModel,
   timelines: Timelines,
   initialSeat: number,
+  controlsOnResults: boolean,
 ): Playback {
   const [state, dispatch] = useReducer(
     playbackReducer,
@@ -105,8 +110,8 @@ export function usePlayback(
     [timelines],
   );
   const togglePlay = useCallback(
-    () => dispatch({ type: "play", timelines }),
-    [timelines],
+    () => dispatch({ type: "play", timelines, fromResults: controlsOnResults }),
+    [timelines, controlsOnResults],
   );
   useEffect(() => {
     if (!state.playing) return;
@@ -127,7 +132,10 @@ export function usePlayback(
     last,
     canPrevious: roundIndex > 0 || stepIndex > 0,
     canNext,
-    canPlay: view.stage === "table" && canNext,
+    canPlay:
+      playbackStart(timelines, roundIndex, stepIndex, controlsOnResults) !==
+      null,
+    controlsOnResults,
     dispatch,
     move,
     togglePlay,

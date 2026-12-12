@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
-import { playbackReducer } from "../../src/features/replay/model/playback.ts";
+import {
+  playbackReducer,
+  playbackStart,
+} from "../../src/features/replay/model/playback.ts";
 import { buildTimelines } from "../../src/features/replay/model/timeline.ts";
+import { usePlayback } from "../../src/features/replay/playback/usePlayback.ts";
+import { usePlaybackMenu } from "../../src/features/replay/playback/usePlaybackMenu.ts";
 import { event, hora, resultDocument, round } from "./fixtures.mjs";
+import { mountHook } from "./hooks.mjs";
 
 const initial = {
   roundIndex: 0,
@@ -28,15 +34,14 @@ function makeRound(kinds) {
     ),
   );
 }
-const timelines = buildTimelines(
-  decodeResult(
-    resultDocument([
-      makeRound(["start_kyoku", "tsumo", "dahai", "hora", "end_kyoku"]),
-      makeRound(["start_kyoku", "tsumo", "dahai", "ryukyoku", "end_kyoku"]),
-      makeRound(["start_kyoku", "tsumo", "hora", "end_kyoku", "end_game"]),
-    ]),
-  ),
+const model = decodeResult(
+  resultDocument([
+    makeRound(["start_kyoku", "tsumo", "dahai", "hora", "end_kyoku"]),
+    makeRound(["start_kyoku", "tsumo", "dahai", "ryukyoku", "end_kyoku"]),
+    makeRound(["start_kyoku", "tsumo", "hora", "end_kyoku", "end_game"]),
+  ]),
 );
+const timelines = buildTimelines(model);
 const step = (state, delta, automatic = false) =>
   playbackReducer(state, { type: "step", delta, timelines, automatic });
 
@@ -118,6 +123,105 @@ test("the final round settlement leads to a distinct match result and supports r
   );
   assert.deepEqual(location(step(matchResult, -1)), location(finalSettlement));
   assert.deepEqual(location(step(step(matchResult, -1), -1)), [2, 1, "table"]);
+});
+
+test("playback started from a settlement whose result screen keeps the controls continues from the next round", () => {
+  const play = (state) =>
+    playbackReducer(state, { type: "play", timelines, fromResults: true });
+  const settlement = {
+    ...initial,
+    stepIndex: 3,
+    reveal: false,
+    animateDraw: true,
+  };
+  const playing = play(settlement);
+  assert.deepEqual(location(playing), [1, 0, "table"]);
+  assert.equal(playing.playing, true);
+  assert.equal(playing.animateDraw, false);
+  assert.equal(playing.seat, 2);
+  assert.equal(playing.reveal, false);
+  const nextDraw = step(playing, 1, true);
+  assert.deepEqual(location(nextDraw), [1, 1, "table"]);
+  assert.equal(nextDraw.playing, true);
+  const paused = play(playing);
+  assert.deepEqual(location(paused), location(playing));
+  assert.equal(paused.playing, false);
+  // 卓の位置では、今の位置から始める。
+  const table = play({ ...initial, stepIndex: 1, animateDraw: true });
+  assert.deepEqual(location(table), [0, 1, "table"]);
+  assert.equal(table.playing, true);
+  assert.equal(table.animateDraw, true);
+  assert.deepEqual(playbackStart(timelines, 0, 3, true), {
+    roundIndex: 1,
+    stepIndex: 0,
+  });
+  assert.equal(playbackStart(timelines, 0, 3), null);
+  // 最後の局の精算の次は対局の結果で、対局の結果の先には何も無いので、どちらからも始めない。
+  for (const stepIndex of [2, 3]) {
+    const result = { ...initial, roundIndex: 2, stepIndex };
+    assert.equal(playbackStart(timelines, 2, stepIndex, true), null);
+    assert.deepEqual(play(result), result);
+  }
+});
+
+test("the play button works on a settlement only when the result screen keeps the controls", async (t) => {
+  const hook = await mountHook(
+    (controlsOnResults) => usePlayback(model, timelines, 2, controlsOnResults),
+    true,
+  );
+  t.after(hook.unmount);
+  await hook.act(() =>
+    hook.current.dispatch({ type: "jump", roundIndex: 0, stepIndex: 3 }),
+  );
+  assert.equal(hook.current.stage, "round-result");
+  assert.equal(hook.current.canPlay, true);
+  await hook.render(false);
+  assert.equal(hook.current.controlsOnResults, false);
+  assert.equal(hook.current.canPlay, false);
+  await hook.act(() => hook.current.togglePlay());
+  assert.deepEqual(location(hook.current), [0, 3, "round-result"]);
+  assert.equal(hook.current.playing, false);
+  await hook.render(true);
+  await hook.act(() => hook.current.togglePlay());
+  assert.deepEqual(location(hook.current), [1, 0, "table"]);
+  assert.equal(hook.current.playing, true);
+  await hook.act(() => hook.current.togglePlay());
+  assert.equal(hook.current.playing, false);
+  await hook.act(() =>
+    hook.current.dispatch({ type: "jump", roundIndex: 2, stepIndex: 2 }),
+  );
+  assert.equal(hook.current.canPlay, false);
+  assert.equal(hook.current.canNext, true);
+});
+
+test("the playback menus stay open on result screens only when the result screen keeps the controls", async (t) => {
+  for (const controlsOnResults of [true, false]) {
+    const elements = {
+      root: { current: { addEventListener() {}, removeEventListener() {} } },
+      playback: { current: null },
+    };
+    const playback = (stage) => ({
+      stage,
+      controlsOnResults,
+      dispatch() {},
+      move() {},
+      togglePlay() {},
+    });
+    const hook = await mountHook(
+      (value) => usePlaybackMenu(elements, value),
+      playback("table"),
+    );
+    t.after(hook.unmount);
+    await hook.act(() =>
+      hook.current.toggle("round")({
+        preventDefault() {},
+        currentTarget: { focus() {} },
+      }),
+    );
+    assert.equal(hook.current.open, "round");
+    await hook.render(playback("round-result"));
+    assert.equal(hook.current.open, controlsOnResults ? "round" : null);
+  }
 });
 
 test("a full match walks forward and backward through each recorded position exactly once", () => {

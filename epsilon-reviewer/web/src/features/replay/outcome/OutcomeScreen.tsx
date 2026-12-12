@@ -13,6 +13,7 @@ import {
 import type { ReplayRound } from "../model/types.ts";
 import { usePlayerNames } from "../names/playerNames.tsx";
 import type { Playback } from "../playback/usePlayback.ts";
+import type { TableElements } from "../table/tableElements.ts";
 import { RoundScores } from "./RoundScores";
 import { WinningHandArticle } from "./WinningHand";
 
@@ -22,13 +23,18 @@ const DRAW_TITLES = {
   nagashi: "outcome.nagashiMangan",
 } as const satisfies Record<DrawSummary["kind"], MessageKey>;
 
-/** 局の精算（和了の手・点数の増減）と、対局の結果（順位）を見せる画面。 */
+/**
+ * 局の精算（和了の手・点数の増減）と、対局の結果（順位）を見せる画面。出たときと別の結果へ移ったときは、見出しへ
+ * フォーカスを移す。結果の画面の間も使える再生の操作で移り、その操作がまだ押せるときは、フォーカスをその操作に残す。
+ */
 export function OutcomeScreen({
+  elements,
   playback,
   onBack,
   backLabel,
   onShare,
 }: {
+  elements: TableElements;
   playback: Playback;
   onBack: () => void;
   backLabel: string;
@@ -72,7 +78,13 @@ export function OutcomeScreen({
         ? t(`outcome.${winners[0]!.method}`)
         : t("outcome.multipleRon", { count: winners.length });
   useLayoutEffect(() => {
-    heading.current!.focus({ preventScroll: true });
+    const focused = document.activeElement;
+    const inControls =
+      playback.controlsOnResults &&
+      focused !== null &&
+      !focused.matches(":disabled") &&
+      Boolean(elements.playback.current?.contains(focused));
+    if (!inControls) heading.current!.focus({ preventScroll: true });
     content.current!.scrollTop = 0;
   }, [stage, round.index]);
   return (

@@ -26,14 +26,15 @@ export interface PlaybackMenu {
 }
 
 /**
- * 操作バーのメニューの開閉。同時に開くのは 1 つまで。操作バーの外を押したときと、卓の画面でなくなったときに閉じる。
- * キーとホイールでの再生の操作もここで受け、メニューを開いている間は Esc で閉じるだけにする。
+ * 操作バーのメニューの開閉。同時に開くのは 1 つまで。操作バーの外を押したときと、操作バーを隠す結果の画面（解析の
+ * 欄の無い形）に移ったときに閉じる。キーとホイールでの再生の操作もここで受け、メニューを開いている間は Esc で閉じる
+ * だけにする。
  */
 export function usePlaybackMenu(
   elements: TableElements,
   playback: Playback,
 ): PlaybackMenu {
-  const { stage, dispatch } = playback;
+  const { stage, controlsOnResults, dispatch } = playback;
   const [open, setOpen] = useState<Menu | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const close = useCallback(() => {
@@ -53,8 +54,8 @@ export function usePlaybackMenu(
   );
   useDismiss(open !== null, insideBar, dismiss);
   useEffect(() => {
-    if (stage !== "table") setOpen(null);
-  }, [stage]);
+    if (stage !== "table" && !controlsOnResults) setOpen(null);
+  }, [stage, controlsOnResults]);
   const toggle = (target: Menu) => (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     dispatch({ type: "pause" });

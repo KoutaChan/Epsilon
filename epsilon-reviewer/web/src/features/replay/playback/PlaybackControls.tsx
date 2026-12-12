@@ -11,7 +11,8 @@ import { usePlaybackMenu } from "./usePlaybackMenu.ts";
 
 /**
  * 再生の操作バー。局・視点・設定の 3 つのメニューと、戻る・再生・進むボタンを並べる。jumps を渡すと、
- * 見ている席の前後の悪手と、AI の最善と違う判断へ移るボタンも並べる。
+ * 見ている席の前後の悪手と、AI の最善と違う判断へ移るボタンも並べる。局と対局の結果の画面の間は、解析の欄に置く形
+ * では卓の画面と同じに使え、卓に重ねる形では隠れるので押せなくする。
  */
 export function PlaybackControls({
   elements,
@@ -35,7 +36,7 @@ export function PlaybackControls({
       className="em-playback"
       ref={elements.playback}
       aria-label={t("replay.controls")}
-      inert={playback.stage !== "table"}
+      inert={playback.stage !== "table" && !playback.controlsOnResults}
     >
       <RoundPicker elements={elements} playback={playback} menu={menu} />
       <SeatPicker elements={elements} playback={playback} menu={menu} />

@@ -11,7 +11,10 @@ import { CandidateList } from "./CandidateList";
 import { DecisionSummary } from "./DecisionSummary";
 import { RecentEventList } from "./RecentEventList";
 
-/** 卓の外に解析の内容を並べる欄。局と対局の結果の画面の間は押せなくする。 */
+/**
+ * 卓の外に解析の内容を並べる欄。Sidebar の見せ方の解析の欄は、局と対局の結果の画面の間も卓の画面と同じに使える。
+ * 縦の画面の Modern の一覧は、結果の画面の間は隠れるので押せなくする。
+ */
 function DetailFrame({
   playback,
   scenario,
@@ -26,7 +29,7 @@ function DetailFrame({
     <aside
       className="em-review-detail"
       aria-label={t("replay.details")}
-      inert={playback.stage !== "table"}
+      inert={playback.stage !== "table" && !playback.controlsOnResults}
       data-scenario={scenario.active ? scenario.listStatus : undefined}
     >
       {children}

@@ -3,11 +3,17 @@
   :is(.em-playback, .em-review-detail, .em-dora-hud, .em-player-label) {
   visibility: hidden;
 }
-/* 解析の欄（候補・解析の指標・再生の操作）のある形では、結果の画面を卓の側にだけ重ね、欄は出したまま押せなくする。 */
+/* 解析の欄（候補・解析の指標・再生の操作）のある形では、結果の画面を卓の側にだけ重ね、欄は卓の画面と同じに出して
+   使えるようにする。欄から開いたメニューは卓の側へはみ出すので、開いている間は欄を結果の画面より手前に置く。 */
 #epsilon-review-material
   .em-device[data-panel]
   :is(.em-playback, .em-review-detail) {
   visibility: visible;
+}
+#epsilon-review-material:not([data-stage="table"])
+  .em-device[data-panel]
+  .em-review-detail:has(details[open]) {
+  z-index: 31;
 }
 /* 結果の画面は、枠の外に余る画面も覆う。中の並べ方は置き場の幅と高さで変えるので、置き場をコンテナにする。 */
 #epsilon-review-material .em-outcome {

@@ -55,7 +55,7 @@ export function Replay(props: ReplayProps) {
 
 /**
  * 再生の画面。再生の位置、もしも、画面の形、卓の描画を作り、形に合わせて卓のまわりの部品を並べる。
- * 局と対局の結果の位置では、卓の上に結果の画面を重ねる。
+ * 局と対局の結果の位置では、卓の上に結果の画面を重ねる。解析の欄のある形では、その間も欄を使える。
  */
 function ReplayScreen({
   model,
@@ -69,15 +69,15 @@ function ReplayScreen({
   const { t } = useLanguage();
   const names = usePlayerNames();
   const [elements] = useState(createTableElements);
-  const playback = usePlayback(model, timelines, initialSeat);
-  const scenario = useScenario(playback, client);
   const screen = useScreen(elements.root);
+  const { form } = screen;
+  const place = REVIEW_PLACE[form];
+  const playback = usePlayback(model, timelines, initialSeat, isPanel(place));
+  const scenario = useScenario(playback, client);
   const table = useTableRenderer(elements, playback, screen, {
     snapshot: scenario.display,
     targets: scenario.editing,
   });
-  const { form } = screen;
-  const place = REVIEW_PLACE[form];
   const controlsPlace = scenarioPlace(screen.frame, form);
   const rotateHint = useRotateHint(LAYOUT_OF[form] === "portrait");
   const jumps = useDecisionJumps(playback, timelines);
@@ -167,6 +167,7 @@ function ReplayScreen({
           )}
           {stage !== "table" && (
             <OutcomeScreen
+              elements={elements}
               playback={playback}
               onBack={onBack}
               backLabel={backLabel}

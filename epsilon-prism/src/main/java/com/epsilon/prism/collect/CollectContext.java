@@ -5,6 +5,7 @@ import com.epsilon.agent.play.Behaviour;
 import com.epsilon.agent.play.Run;
 import com.epsilon.agent.play.RunHooks;
 import com.epsilon.agent.play.TableHooks;
+import com.epsilon.agent.play.TableSettings;
 import com.epsilon.grp.Phi;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.auxiliary.HandEndFacts;
@@ -65,8 +66,6 @@ final class CollectContext implements TableHooks<PolicyRequest> {
   /** 行（{@link Row}）の受け取り先。経路ごとに {@link RowRecorder} を持ち、ラベル行と根の記録が行を作る。 */
   final RowSink rows;
 
-  final SplitTrial split;
-
   /** 局末の 3 ワードを書くエンコーダー。ドライバのスレッドだけが使う。 */
   private final OutcomeCodec outcomes;
 
@@ -82,9 +81,7 @@ final class CollectContext implements TableHooks<PolicyRequest> {
       TwinDiscard twinDiscard,
       CollectionMetrics metrics,
       StageTimer<CollectStage> timer,
-      RowSink rows,
-      SplitTrial split) {
-    this.split = split;
+      RowSink rows) {
     this.variant = variant;
     this.runSeed = runSeed;
     this.iterationSeed = iterationSeed;
@@ -96,7 +93,6 @@ final class CollectContext implements TableHooks<PolicyRequest> {
             ? null
             : switch (ledger.pointUnit()) {
               case THOUSANDS -> null;
-              case PHI, PHI_DRAWS -> new PhiStakes(phi);
               case PHI_LEAF -> new PhiStakes(phi.leaf());
             };
     this.ura = new UraValues(ura, phi, iterationSeed);
@@ -111,6 +107,13 @@ final class CollectContext implements TableHooks<PolicyRequest> {
   @Override
   public RunHooks<PolicyRequest> main(Run<PolicyRequest> run) {
     return new CollectionPath(this, run.game().wall());
+  }
+
+  @Override
+  public int mainGameLimit(TableSettings settings) {
+    return rows != null && settings.maxMainGames() > 0
+        ? settings.maxMainGames()
+        : TableHooks.super.mainGameLimit(settings);
   }
 
   /** 書き終えていない行が上限を超えたら新しい半荘を始めない。 */

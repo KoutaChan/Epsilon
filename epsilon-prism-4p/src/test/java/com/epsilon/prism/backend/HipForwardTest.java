@@ -16,6 +16,7 @@ import com.epsilon.prism.kernel.TokenGroup;
 import com.epsilon.prism.kernel.WeightField;
 import com.epsilon.prism.learn.CohortStore;
 import com.epsilon.prism.model.EagerStages;
+import com.epsilon.prism.model.ModelShapes;
 import com.epsilon.prism.model.NetworkInputs;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
@@ -24,6 +25,7 @@ import com.epsilon.prism.run.Snapshot;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,11 +36,12 @@ import java.util.Random;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testng.Assert;
+import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * 製品の入口（{@link NativeLane}）で通しの順伝播を確かめる（rocm のグループ。GPU 1 枚）。形は全てのアームで試す
+ * 製品の入口（{@link NativeLane}）で通しの順伝播を確かめる（gpu のグループ。GPU 1 枚）。形は全てのアームで試す
  * （{@link HipFixtures.Arm}、システムプロパティで絞れる）。
  *
  * <ul>
@@ -52,7 +55,7 @@ import org.testng.annotations.Test;
  *   <li>新しい重みの項目のどれかに NaN がある重みは公開できず、前の重みのまま s が変わらない
  * </ul>
  */
-@Test(groups = "rocm")
+@Test(groups = "gpu")
 public class HipForwardTest {
   private static final Logger log = LoggerFactory.getLogger(HipForwardTest.class);
 
@@ -138,7 +141,7 @@ public class HipForwardTest {
   }
 
   /** 同じ行の各合法手のビット列は、行の順序、直前のバッチの長さ、レーン（ストリーム）に依存しない。 */
-  @Test(groups = "rocm", dataProvider = "scoreShapes", dataProviderClass = HipFixtures.class)
+  @Test(groups = "gpu", dataProvider = "scoreShapes", dataProviderClass = HipFixtures.class)
   public void rebatchingKeepsRowScoresBitwise(PrismShape shape) {
     List<long[]> rows = HipReferenceTest.mixedRows(GpuCase.ROWS);
     List<long[]> shuffled = new ArrayList<>(rows);
@@ -191,15 +194,28 @@ public class HipForwardTest {
   @DataProvider
   public Object[][] v4KernelArms() {
     return new Object[][] {
-      {"V4_S", new PrismShape.V4()},
-      {"V4_M", new PrismShape.V4(384)},
-      {"V4_S_BIDIRECTIONAL", com.epsilon.prism.model.ModelShapes.bidirectional(256)},
-      {"V4_M_BIDIRECTIONAL", com.epsilon.prism.model.ModelShapes.bidirectional(384)}
+      {"V4", new PrismShape.V4()},
+      {"V4-depth-3", ModelShapes.DEEP_BOARD},
+      {"V4-hidden-384", ModelShapes.WIDE_BOARD},
     };
   }
 
-  @Test(groups = "rocm", dataProvider = "v4KernelArms")
-  public void v4KernelScoresMatchEager(String arm, PrismShape.V4 shape) throws IOException {
+  /**
+   * V4 の推論カーネルの s が、GPU の eager（BF16）の s と合う（幹の深さ 2 と 3、幅 256 と 384）。システムプロパティ
+   * prism.v4.checkpoints の下にアームの名前のチェックポイントがあれば、学習済みの重みでも比べる。
+   */
+  @Test(groups = "gpu", dataProvider = "v4KernelArms")
+  public void v4KernelScoresMatchEager(String arm, PrismShape shape) throws IOException {
+    checkV4KernelArm(arm, shape);
+  }
+
+  /** 幅 512 の推論カーネルは、静的な共有メモリが 64 KB のバックエンドだけが持つ。 */
+  @Test(groups = "rocm")
+  public void largeV4KernelScoresMatchEager() throws IOException {
+    checkV4KernelArm("V4-hidden-512", ModelShapes.LARGE_BOARD);
+  }
+
+  private static void checkV4KernelArm(String arm, PrismShape shape) throws IOException {
     List<long[]> rows = new ArrayList<>(HipFixtures.mixedRows(24, 800));
     rows.addAll(HipFixtures.longRows(2));
     try (NDManager manager = NDManager.newBaseManager(Device.cpu());
@@ -207,24 +223,11 @@ public class HipForwardTest {
       PrismNetwork random = HipFixtures.network(manager, shape, 76);
       checkV4KernelScores(arm + "/random", random, eager, rows);
       String checkpoints = System.getProperty("prism.v4.checkpoints");
-      if (checkpoints != null) {
+      if (checkpoints != null && Files.isDirectory(Path.of(checkpoints, arm))) {
         Path checkpoint = Path.of(checkpoints, arm);
         PrismNetwork trained = PrismNetwork.load(checkpoint, manager);
         Assert.assertEquals(trained.shape(), shape);
         checkV4KernelScores(arm + "/trained", trained, eager, rows);
-      }
-    }
-  }
-
-  @Test(groups = "rocm")
-  public void v4DepthThreeScoresMatchEager() {
-    List<long[]> rows = HipFixtures.longMixedRows();
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
-        NDManager eager = NDManager.newBaseManager(Device.gpu(0), "PyTorch")) {
-      for (int hidden : new int[] {256, 384}) {
-        var shape = new PrismShape.V4(hidden, 2 * hidden, 3, PrismShape.EventAttention.CAUSAL);
-        checkV4KernelScores(
-            "V4/" + hidden + "/depth3", HipFixtures.network(manager, shape, 77), eager, rows);
       }
     }
   }
@@ -314,13 +317,7 @@ public class HipForwardTest {
                     0,
                     arm.label() + " blank score " + a + " = " + s[a]);
               }
-              Runnable stale = lane.prepare(batch, NativeLane.scores(batch), null);
-              lane.publish(network, 1);
-              Assert.expectThrows(IllegalStateException.class, stale::run);
-              log.info(
-                  "PRISM-HIP-T5 blank arm {}: {} scores are +0.0f; stale generation rejected",
-                  arm.label(),
-                  s.length);
+              log.info("PRISM-HIP-T5 blank arm {}: {} scores are +0.0f", arm.label(), s.length);
             }
           }
         });
@@ -710,19 +707,20 @@ public class HipForwardTest {
   @DataProvider
   public Object[][] cohortArms() {
     List<Object[]> cases = new ArrayList<>();
-    for (ShapeArm arm : List.of(ShapeArm.V3, ShapeArm.V4_S, ShapeArm.V4_M)) {
+    for (ShapeArm arm : List.of(ShapeArm.V3, ShapeArm.V4)) {
       cases.add(new Object[] {arm, null});
     }
     String checkpoint = System.getProperty("prism.hip.checkpoint");
-    if (checkpoint != null) cases.add(new Object[] {ShapeArm.V4_S, checkpoint});
+    if (checkpoint != null) cases.add(new Object[] {ShapeArm.V4, checkpoint});
     return cases.toArray(Object[][]::new);
   }
 
-  /** コホート全体に等間隔に散らしたラベル行で、推論の入口から合法手のスコアまでを照合する。 */
-  @Test(groups = "rocm", dataProvider = "cohortArms")
+  /** コホート全体に等間隔に散らしたラベル行で、推論の入口から合法手のスコアまでを照合する。コホートを渡していなければ飛ばす。 */
+  @Test(groups = "gpu", dataProvider = "cohortArms")
   public void cohortScoresMatchEager(ShapeArm arm, String checkpoint) throws IOException {
     String directory = System.getProperty("prism.hip.cohort");
-    Assert.assertNotNull(directory, "set prism.hip.cohort to a saved cohort directory");
+    if (directory == null)
+      throw new SkipException("Set -Dprism.hip.cohort to a saved cohort directory");
     int count = checkpoint == null ? Integer.getInteger("prism.hip.parityRows", 4096) : 20_000;
     try (NDManager manager = NDManager.newBaseManager(Device.cpu());
         CohortStore cohort = new CohortStore()) {

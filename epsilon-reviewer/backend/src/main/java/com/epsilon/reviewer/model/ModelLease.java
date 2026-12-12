@@ -2,30 +2,34 @@ package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.policy.Evaluation;
-import com.epsilon.agent.policy.Series;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.reviewer.engine.format.ModelInfo;
-import com.epsilon.reviewer.engine.review.ReviewModel;
+import com.epsilon.reviewer.document.ModelInfo;
+import com.epsilon.reviewer.review.ReviewModel;
 
 /** 開いたモデルの貸し出し。評価は、モデルごとの公平なロックで 1 つずつ行う。閉じると、モデルをレジストリに返す。 */
 public final class ModelLease implements ReviewModel, AutoCloseable {
   private final ModelRegistry registry;
-  private final ModelRegistry.OpenModel model;
+  private final OpenModel model;
   private boolean closed;
 
-  ModelLease(ModelRegistry registry, ModelRegistry.OpenModel model) {
+  ModelLease(ModelRegistry registry, OpenModel model) {
     this.registry = registry;
     this.model = model;
   }
 
   public ModelInfo info() {
-    return model.entry.info();
+    return model.entry().info();
   }
 
-  /** 価値を出すのは PRISM の系列だけ。ほかの系列の評価は確率だけを持つ。 */
+  /** モデルが学んだ最終順位の報酬。モデルが報酬を示していなければ null。 */
+  public RankReward reward() {
+    return model.entry().reward();
+  }
+
   @Override
   public boolean valued() {
-    return model.entry.series() == Series.PRISM;
+    return model.entry().valued();
   }
 
   /**
@@ -35,31 +39,24 @@ public final class ModelLease implements ReviewModel, AutoCloseable {
    */
   @Override
   public double temperature() {
-    Double written = model.entry.temperature();
+    Double written = model.entry().temperature();
     if (written != null) return written;
     return model
-        .policy
-        .resultNow()
         .temperature()
         .orElseThrow(
             () ->
                 new IllegalStateException(
-                    "Model " + model.entry.key().modelId() + " has no display temperature."));
+                    "Model " + model.entry().key().modelId() + " has no display temperature."));
   }
 
   @Override
   public Variant variant() {
-    return model.entry.variant();
+    return model.entry().variant();
   }
 
   @Override
   public Evaluation evaluate(Observation observation) {
-    model.evaluation.lock();
-    try {
-      return model.policy.resultNow().evaluate(observation);
-    } finally {
-      model.evaluation.unlock();
-    }
+    return model.evaluate(observation);
   }
 
   @Override

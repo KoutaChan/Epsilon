@@ -164,7 +164,7 @@ public class SchemaTest {
   }
 
   @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
-  public void causalPublicHistoryOnlyAppendsAcrossDecisions(Variant variant) {
+  public void publicOrderFeaturesRemainStableAcrossDecisions(Variant variant) {
     var baseFormat = InputFormat.of(variant);
     var format = InputFormat.of(variant, Set.of(InputFeature.PUBLIC_ORDER_EVENTS));
     var host = HostInputs.allocate(format, RowEncoder.ONE_ROW, ByteBuffer::allocate);

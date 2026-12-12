@@ -477,16 +477,6 @@ public final class HipReference {
     }
   }
 
-  /** バックボーンの 1 層について、Attention の入力 n = ⌊(x·r)·g⌉ を x の全てのトークンで求める（NORMALIZED の領域と同じ並び）。 */
-  float[] attentionInput(float[] x, int layer) {
-    float[] out = new float[x.length];
-    for (int t = 0; t < x.length / hidden; t++) {
-      System.arraycopy(
-          normalize(x, t * hidden, WeightField.ATTENTION_NORM, layer), 0, out, t * hidden, hidden);
-    }
-    return out;
-  }
-
   /**
    * バックボーンの 1 層の Attention。全トークンの層では、全てのトークンがクエリになる。局・席・牌の層では局・席・牌だけが
    * クエリになり、局・席・牌のキーとバリューは残差の流れから射影し、イベントのキーとバリューは {@link #eventKeyValues} から読む。
@@ -571,10 +561,6 @@ public final class HipReference {
           float[] logits = new float[tokens];
           float maximum = Float.NEGATIVE_INFINITY;
           for (int j = 0; j < tokens; j++) {
-            if (options.causal() && i >= fixed && (j < fixed || j > i)) {
-              logits[j] = Float.NEGATIVE_INFINITY;
-              continue;
-            }
             int[] segments = pairs[j];
             float dot = 0f;
             for (int d = 0; d < 16; d++) {

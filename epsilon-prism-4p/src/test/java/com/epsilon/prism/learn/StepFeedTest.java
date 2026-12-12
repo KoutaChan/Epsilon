@@ -13,6 +13,7 @@ import ai.djl.training.ParameterStore;
 import ai.djl.util.Pair;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.input.BatchPlan;
 import com.epsilon.prism.model.AuxiliaryLoss;
 import com.epsilon.prism.model.Outputs;
@@ -24,6 +25,7 @@ import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.StagedBatch;
 import com.epsilon.prism.model.ValueLabel;
 import com.epsilon.prism.rows.CohortWriter;
+import com.epsilon.prism.rows.Row;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -124,6 +126,65 @@ public class StepFeedTest {
     }
     log.info("PRISM-FEED budgets={} split={}", compared, split);
     assertTrue(split > 0, "no budget split a step packed like the single-lane reference");
+  }
+
+  /**
+   * 主経路のラベル行は、判断のクラスごとの重み（{@link FitSettings#rowWeight}）を損失の重みに持つ。重みを書かないクラスの行と、重みの
+   * 無い計画の行は 1 のまま。
+   */
+  @Test(timeOut = 600_000)
+  public void mainLabelRowsCarryTheWeightOfTheirClass() throws IOException {
+    float[] weights = new float[DecisionClass.COUNT];
+    Arrays.fill(weights, 1f);
+    weights[DecisionClass.DISCARD_MID.ordinal()] = 0.25f;
+    FitPlan weighted =
+        new FitPlan(
+            new FitSettings(
+                1,
+                STEP_ROWS,
+                3e-3,
+                3e-4,
+                1f,
+                0.01,
+                0.02,
+                PairLoss.ClassWeight.INVERSE_LAMBDA,
+                AdamEpsilon.FIXED,
+                null,
+                null,
+                null,
+                weights),
+            SHAPE,
+            AuxiliaryLoss.standard(),
+            9_000,
+            5);
+    try (CohortStore store = new CohortStore()) {
+      store.addCohort(CohortWriter.directory(root, 1));
+      int[] selected = store.select(1, 1, Selection.LABELS);
+      int[] rows = Arrays.copyOf(selected, Math.min(selected.length, STEP_ROWS));
+      int light = 0;
+      for (int id : rows) {
+        Row row = store.read(id);
+        assertEquals(row.source(), Row.Source.MAIN);
+        if (row.decisionClass() == DecisionClass.DISCARD_MID) light++;
+      }
+      assertTrue(light > 0 && light < rows.length, "discard rows " + light + " of " + rows.length);
+      for (FitPlan plan : List.of(plan(9_000), weighted)) {
+        try (StepFeed feed = new StepFeed(store, plan, new boolean[1], 2)) {
+          StepFeed.Step step = feed.prepare(rows, Teacher.RAW).join();
+          int quarter = 0;
+          int whole = 0;
+          for (Microbatch part : microbatches(step)) {
+            for (ValueLabel label : part.labels()) {
+              if (label.weight() == 0.25f) quarter++;
+              else if (label.weight() == 1f) whole++;
+            }
+          }
+          assertEquals(quarter + whole, rows.length);
+          assertEquals(quarter, plan == weighted ? light : 0);
+          feed.release(step);
+        }
+      }
+    }
   }
 
   @Test(timeOut = 600_000)
@@ -333,7 +394,6 @@ public class StepFeedTest {
             1f,
             0.01,
             0.02,
-            PairLoss.Mode.PRISM,
             PairLoss.ClassWeight.INVERSE_LAMBDA,
             AdamEpsilon.FIXED),
         SHAPE,

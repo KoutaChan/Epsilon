@@ -6,8 +6,11 @@ import ai.djl.util.PairList;
 import com.epsilon.agent.observe.codec.Bfloat16;
 import com.epsilon.prism.backend.WeightLayout.Conversion;
 import com.epsilon.prism.backend.WeightLayout.Placement;
+import com.epsilon.prism.input.InputFeature;
+import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.kernel.PackedWeightLayout;
 import com.epsilon.prism.kernel.WeightField;
+import com.epsilon.prism.model.BoardLayout;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,7 +25,7 @@ import org.testng.Assert;
  * WeightPack を読み直して照合する（CPU で計算し、native は使わない）。確かめるのは次のこと。
  * 推論のパラメーターは全て、表か埋め込みのどちらかにちょうど 1 回だけ置かれている。置いた値は、変換（BF16、BF16 に丸めた FP32、FP32）の
  * とおりにビット単位で読み戻せる。形の記述にある重みは全て埋まっている。牌の関係の表は、表の入力の形式の
- * {@link com.epsilon.prism.input.TileTokens#relations()} と同じ。重み同士は重ならない。
+ * {@link InputFormat#tileRelationTable()} と同じ。重み同士は重ならない。
  */
 public final class PackReadBack {
 
@@ -109,7 +112,7 @@ public final class PackReadBack {
       }
     }
     long tiles = header.weight(WeightField.TILE_RELATION, 0);
-    int[] relations = layout.format().tileTokens().relations();
+    int[] relations = layout.format().tileRelationTable();
     Assert.assertEquals(header.elements(WeightField.TILE_RELATION, 0), relations.length);
     for (int i = 0; i < relations.length; i++) {
       Assert.assertEquals(
@@ -143,7 +146,14 @@ public final class PackReadBack {
     var segments = options.segments();
     Assert.assertNotNull(segments, "missing candidate segment table");
     var segmentLayout = segments.layout();
-    Assert.assertEquals(appended.size(), 3 + segmentLayout.spans().size());
+    int candidateTables = 3 + segmentLayout.spans().size();
+    List<Placement> board = appended.subList(candidateTables, appended.size());
+    Assert.assertEquals(
+        board.size(),
+        layout.format().has(InputFeature.BOARD_TILES)
+            ? BoardLayout.Weight.values().length
+                * BoardLayout.STAGES.total(layout.architecture().depth())
+            : 0);
 
     long first = count.offset();
     long gateElements = (long) (layout.format().keys().codes() - count.firstCode()) * count.width();
@@ -165,7 +175,22 @@ public final class PackReadBack {
           span.rows() * rowElements,
           Conversion.FP32);
     }
-    extents.add(new long[] {first, first + segmentLayout.tableRows() * rowBytes});
+    long segmentsEnd = first + segmentLayout.tableRows() * rowBytes;
+    extents.add(new long[] {first, segmentsEnd});
+
+    // 盤の段の重みは、区分の表の後ろに段の順で続く。
+    long boardStart = PackedWeightLayout.align(segmentsEnd);
+    long boardEnd = boardStart;
+    for (Placement placement : board) {
+      boardEnd =
+          assertPlacement(
+              placement,
+              values,
+              boardEnd,
+              values.get(placement.parameter()).length,
+              placement.conversion());
+    }
+    if (!board.isEmpty()) extents.add(new long[] {boardStart, boardEnd});
   }
 
   private static long assertPlacement(

@@ -4,12 +4,19 @@ import com.epsilon.agent.facts.SeatFacts;
 import com.epsilon.agent.facts.TileCounts;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.mahjong.action.Meld;
+import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.mahjong.score.MeldSets;
+import com.epsilon.mahjong.score.MeldYaku;
 import com.epsilon.mahjong.tile.Tiles;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * 席ごとの公開の事実のうち、PRISM の入力だけが使うもの（副露の色・公開の役牌の翻・副露のドラ・断么・対々・流し満貫）。順位・槓の数・門前と
- * 今の面子は {@link SeatFacts} から読む。判断ごとに 1 回読み込み、そのときメモリを確保しない。席は観測者から見た相対席。
+ * 席ごとの公開の事実のうち、PRISM の入力だけが使うもの（副露の色・公開の役牌の翻・副露のドラ・断么・対々・流し満貫・まだ作れる役）。順位・槓の
+ * 数・門前と今の面子は {@link SeatFacts} から読む。役の判定は、席の面子をまとめた {@link MeldSets} に尋ねる。判断ごとに 1 回読み込み、
+ * そのときメモリを確保しない。席は観測者から見た相対席。
+ *
+ * <p>まだ作れる役は面子だけで決まるので、席の面子が前に作ったときと同じ（数と面子の番号が同じ）なら作り直さない。
  *
  * <p>副露の色は物理の色で持ち、書くときに正規化した色に置き換える。{@link #openSuit} の値は、副露がないか色が混ざれば {@link #MIXED}、
  * 字牌だけなら {@link #HONORS}、1 つの色と字牌だけならその物理の色の番号。
@@ -22,6 +29,7 @@ public final class PublicSeatFacts {
   /** 副露が字牌だけ。 */
   public static final int HONORS = Tiles.NUMBER_SUITS;
 
+  private final MeldSets sets;
   private final int[] yakuhaiHan;
   private final int[] openSuit;
   private final int[] openDora;
@@ -29,17 +37,32 @@ public final class PublicSeatFacts {
   private final boolean[] triplets;
   private int nagashiSeats;
 
+  /** 席ごとのまだ作れる役の集合（ordinal のビット）。 */
+  private final long[] possible;
+
+  /** {@link #possible} を作ったときの、席ごとの面子の番号と数。まだ作れる役を求めないなら null。 */
+  private final int[][] possibleMelds;
+
+  private final int[] possibleMeldCounts;
+
   /**
    * 席の数だけの配列を確保して作る。
    *
-   * @param seats 席の数
+   * @param variant ルール（席の数と、使う牌の種類を決める）
+   * @param possibleYaku まだ作れる役を求めるなら true
    */
-  public PublicSeatFacts(int seats) {
+  public PublicSeatFacts(Variant variant, boolean possibleYaku) {
+    int seats = variant.seats();
+    sets = new MeldSets(variant);
     yakuhaiHan = new int[seats];
     openSuit = new int[seats];
     openDora = new int[seats];
     tanyao = new boolean[seats];
     triplets = new boolean[seats];
+    possible = new long[seats];
+    Arrays.fill(possible, sets.possible());
+    possibleMelds = possibleYaku ? new int[seats][Variant.MAX_MELDS] : null;
+    possibleMeldCounts = possibleYaku ? new int[seats] : null;
   }
 
   /**
@@ -60,21 +83,19 @@ public final class PublicSeatFacts {
 
   private void loadMelds(int seat, SeatFacts seats, TileCounts tiles, int seatWind, int roundWind) {
     int melds = seats.meldCount(seat);
-    int han = 0;
     int suits = 0;
     int dora = 0;
     boolean honors = false;
-    boolean simples = true;
-    boolean noChi = true;
+    boolean changed = possibleMelds != null && melds != possibleMeldCounts[seat];
+    sets.clear();
     for (int index = 0; index < melds; index++) {
       Meld meld = seats.meld(seat, index);
-      int base = meld.base();
-      simples &= (meld.kinds() & Tiles.TERMINALS_AND_HONORS) == 0L;
-      if (meld.type() == Meld.Type.CHI) {
-        noChi = false;
-      } else {
-        han += yakuhai(base, seatWind, roundWind);
+      sets.add(meld);
+      if (possibleMelds != null) {
+        changed |= possibleMelds[seat][index] != meld.id();
+        possibleMelds[seat][index] = meld.id();
       }
+      int base = meld.base();
       Tiles.Group group = Tiles.Group.of(base);
       if (group.suited()) {
         suits |= 1 << group.ordinal();
@@ -86,30 +107,19 @@ public final class PublicSeatFacts {
       }
       dora += meld.red() ? 1 : 0;
     }
-    yakuhaiHan[seat] = han;
+    yakuhaiHan[seat] = sets.yakuhaiHan(seatWind, roundWind);
     openDora[seat] = dora;
-    tanyao[seat] = melds > 0 && simples;
-    triplets[seat] = melds > 0 && noChi;
+    tanyao[seat] = melds > 0 && sets.possible(MeldYaku.TANYAO);
+    triplets[seat] = melds > 0 && sets.possible(MeldYaku.TOITOI);
+    if (changed) {
+      possible[seat] = sets.possible();
+      possibleMeldCounts[seat] = melds;
+    }
     if (melds == 0 || Integer.bitCount(suits) > 1) {
       openSuit[seat] = MIXED;
     } else {
       openSuit[seat] = suits == 0 && honors ? HONORS : Integer.numberOfTrailingZeros(suits);
     }
-  }
-
-  /**
-   * 牌がその席にとって役牌なら翻を返す（三元牌は 1、風は自風と場風でそれぞれ 1）。
-   *
-   * @param tile 牌の種類
-   * @param seatWind 席の自風の種類
-   * @param roundWind 場風の種類
-   * @return 翻（0〜2）
-   */
-  public static int yakuhai(int tile, int seatWind, int roundWind) {
-    if (Tiles.Group.of(tile) == Tiles.Group.DRAGON) {
-      return 1;
-    }
-    return (tile == seatWind ? 1 : 0) + (tile == roundWind ? 1 : 0);
   }
 
   /** 相対席の自風の種類（親が東）。 */
@@ -140,6 +150,17 @@ public final class PublicSeatFacts {
   /** 副露があり、全て刻子か槓子。 */
   public boolean triplets(int seat) {
     return triplets[seat];
+  }
+
+  /**
+   * 公開した面子から見て、役がまだ作れるかを返す。まだ作れる役を求める形で作ったときだけ使う。
+   *
+   * @param seat 相対席
+   * @param yaku 役
+   * @return まだ作れるなら true
+   */
+  public boolean possible(int seat, MeldYaku yaku) {
+    return (possible[seat] >>> yaku.ordinal() & 1) != 0;
   }
 
   /** 流し満貫の形が残っている（打牌が全て么九牌で、鳴かれていない）。 */

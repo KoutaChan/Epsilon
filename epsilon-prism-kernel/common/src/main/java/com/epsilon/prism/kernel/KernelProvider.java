@@ -28,6 +28,7 @@ public interface KernelProvider {
     CANDIDATE_ATTENTION,
     CANDIDATE_FFN,
     EVENT_REREAD,
+    FIXED_REREAD,
     DISCARD_VALUE,
     COMPOSE_VALUES,
     FULL_SUBMISSION,
@@ -210,6 +211,14 @@ public interface KernelProvider {
   Backend backend();
 
   int abiVersion();
+
+  /**
+   * デバイスのアーキテクチャの名前を返す。HIP は {@code gfx1100}、CUDA は計算能力から作る {@code sm_86} の形。GPU のランタイムを読み込む。
+   *
+   * @param device GPU の番号
+   * @return アーキテクチャの名前
+   */
+  String architecture(int device);
 
   /** 指定された宣言・デバイス・容量で使える演算と、実行を制限する条件を返す。 */
   Capabilities capabilities(Request request);

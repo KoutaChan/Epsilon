@@ -44,12 +44,6 @@ final class RunRecords {
     }
   }
 
-  /** 分岐か半荘が終わった。最後の判断と各観測席の参照を返す。 */
-  void finished() {
-    clear();
-    if (events != null) events.releasePrefixes();
-  }
-
   /** 判断の時点の始めに、前の時点の O を捨てる。前の時点の答えと記録は書き終えている。 */
   void clear() {
     if (batch != null) {
@@ -68,13 +62,7 @@ final class RunRecords {
    *
    * @return バッチの中の O の番号
    */
-  int capture(
-      Table.Tools tools,
-      Variant variant,
-      SeatView view,
-      Decisions decisions,
-      int slot,
-      boolean keepPrefix) {
+  int capture(Table.Tools tools, Variant variant, SeatView view, Decisions decisions, int slot) {
     long started = System.nanoTime();
     if (batch == null) {
       batch = new ObservationBatch(variant, BATCH_LONGS);
@@ -83,8 +71,6 @@ final class RunRecords {
       events = new EventRecords(variant);
     }
     int index = tools.writer.capture(view, decisions, slot, batch, events, tools.reader);
-    if (keepPrefix)
-      batch.rememberEvents(index, events.prefix(view.seat(), tools.reader.kanDoraIndicators()));
     nanos += System.nanoTime() - started;
     captures++;
     return index;

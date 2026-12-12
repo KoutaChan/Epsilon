@@ -3,7 +3,6 @@ package com.epsilon.prism.learn;
 import static com.epsilon.mahjong.rules.Variant.TENHOU_4P;
 import static com.epsilon.prism.input.InputSchema.FOUR_PLAYER;
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
@@ -29,6 +28,8 @@ import com.epsilon.agent.runtime.Precision;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.RuleWorkspace;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.prism.Limits;
 import com.epsilon.prism.Main;
 import com.epsilon.prism.TableWalk;
@@ -117,8 +118,8 @@ public class FitTest {
 
   @Test
   public void tempoAdamMatchesBiasCorrectedUnscaledReference() {
-    var learner = TestSettings.of("network.shape=V4_S", "fit.adamEpsilon=TEMPO").fit().fit(3, 1);
-    for (PrismShape shape : List.of(SHAPE, ShapeArm.V4_S.shape(), ShapeArm.V4_M.shape())) {
+    var learner = TestSettings.of("network.shape=V4", "fit.adamEpsilon=TEMPO").fit().fit(3, 1);
+    for (PrismShape shape : List.of(SHAPE, ShapeArm.V4.shape())) {
       var plan = new FitPlan(learner, shape, new AuxiliaryLoss(0, 0), BUDGET, 0);
       assertEquals(plan.shape(), shape);
     }
@@ -183,7 +184,6 @@ public class FitTest {
                 0.5f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -262,7 +262,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,
@@ -314,7 +313,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,
@@ -350,7 +348,9 @@ public class FitTest {
         PrismNetwork network = (PrismNetwork) model.getBlock();
         Path snapshot = Files.createTempDirectory(root, "fit-").resolve("snapshot");
         Snapshot.FitRecord record = new Snapshot.FitRecord(root.toString(), 1, 2, 0, plan, result);
-        Snapshot.write(snapshot, network, PolicyParams.of(3), record);
+        RankReward reward = RankUtility.TENHOU.reward(TENHOU_4P);
+        Snapshot.write(snapshot, network, reward, PolicyParams.of(3), record);
+        assertEquals(PrismNetwork.readHeader(Snapshot.model(snapshot)).reward(), reward);
         try (StepFeed feed = new StepFeed(store, plan, new boolean[1], 2);
             NDManager manager = NDManager.newBaseManager(Device.cpu())) {
           Snapshot.Loaded loaded = Snapshot.load(snapshot, manager);
@@ -385,7 +385,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -477,7 +476,6 @@ public class FitTest {
             1f,
             0.01,
             0.02,
-            PairLoss.Mode.PRISM,
             PairLoss.ClassWeight.INVERSE_LAMBDA,
             AdamEpsilon.FIXED);
     FitPlan plan = new FitPlan(settings, SHAPE, new AuxiliaryLoss(0f, 0f), BUDGET, 21);
@@ -557,7 +555,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -627,7 +624,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -657,6 +653,9 @@ public class FitTest {
               store, rows, anchor, 3, Kernels.EAGER, NetworkDevices.of(Device.cpu()), 2);
       scores.requireVersion(3);
       expectThrows(IllegalStateException.class, () -> scores.requireVersion(4));
+      assertEquals(store.cohort(rows[0]), 1);
+      assertEquals(store.cohort(rows[rows.length - 1]), 2);
+      expectThrows(IllegalArgumentException.class, () -> store.cohort(store.size()));
       expectThrows(IllegalArgumentException.class, () -> scores.scores(-1));
       Teacher teacher = new Teacher(null, scores, 0.5, 1f);
       int[] part = Arrays.copyOf(rows, 40);
@@ -777,7 +776,6 @@ public class FitTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             SHAPE,
@@ -898,18 +896,10 @@ public class FitTest {
     return max;
   }
 
-  /** 学習のカーネルが対応しない形では、製品の学習の選び方は GPU の演算を選ばない（学習は eager の演算を使う）。 */
-  @Test(dataProvider = "eagerArms", dataProviderClass = ModelShapes.class)
-  public void eagerArmsOpenNoTrainingKernels(PrismShape shape) {
-    try (Model model = Fit.blank(FOUR_PLAYER, shape, Device.cpu(), 1)) {
-      assertNull(Learner.training(Device.gpu(0), (PrismNetwork) model.getBlock(), null));
-    }
-  }
-
   @DataProvider
   public Object[][] refitArms() {
     return new Object[][] {
-      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4_S}, {ShapeArm.V4_M},
+      {ShapeArm.V2}, {ShapeArm.V3}, {ShapeArm.V4}, {ShapeArm.V4_H384},
     };
   }
 
@@ -932,8 +922,6 @@ public class FitTest {
                   "--max-rows",
                   "4",
                   "--set",
-                  "fit.loss=PAIR_STAR",
-                  "--set",
                   "fit.classWeight=UNIFORM"));
       if (arm.selectableDepth()) {
         arguments.addAll(List.of("--depth", "2"));
@@ -942,11 +930,228 @@ public class FitTest {
       Snapshot.Loaded loaded = Snapshot.load(out.resolve(FitCohorts.SNAPSHOT), manager);
       assertEquals(loaded.network().shape(), arm.shape());
       assertEquals(loaded.fit().plan().shape(), loaded.network().shape());
-      assertEquals(loaded.fit().plan().learner().loss(), PairLoss.Mode.PAIR_STAR);
       assertEquals(loaded.fit().plan().learner().classWeight(), PairLoss.ClassWeight.UNIFORM);
       assertEquals(loaded.fit().result().rows(), 4);
       assertEquals(loaded.fit().result().steps(), 1);
       assertTrue(Double.isFinite(loaded.fit().result().lastLoss()));
     }
+  }
+
+  /**
+   * fit-cohorts の RAW は、点（エポック数）ごとに途中のネットワークをバージョンの形で書く。点のステップ数は全体のステップ数と同じ式で決まり、
+   * 最後の点の重みは snapshot とビットで同じ。fit.epochs を越える点と、LINEAGE の整数でない点は拒む。
+   */
+  @Test
+  public void fitCohortsWritesTheCheckpointsOnTheWay() throws Exception {
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      Path out = Files.createTempDirectory(root, "checkpoints-");
+      String[] common = {
+        "fit-cohorts",
+        "--run",
+        root.toString(),
+        "--cohorts",
+        "1..2",
+        "--out",
+        out.toString(),
+        "--shape",
+        "V2",
+        "--depth",
+        "2",
+        "--max-rows",
+        "12",
+        "--set",
+        "fit.epochs=2"
+      };
+      String[] points = {"--checkpoints", "2", "--checkpoints", "0.5", "--checkpoints", "1"};
+      assertEquals(Main.run(concat(common, points)), 0);
+      Snapshot.Loaded last = Snapshot.load(out.resolve(FitCohorts.SNAPSHOT), manager);
+      assertEquals(last.fit().result().steps(), 6);
+      Map<String, Integer> steps = Map.of("0.5", 2, "1", 3, "2", 6);
+      for (var point : steps.entrySet()) {
+        Path checkpoint = out.resolve(FitCohorts.CHECKPOINTS).resolve(point.getKey());
+        Snapshot.Loaded loaded = Snapshot.load(checkpoint, manager);
+        assertEquals(loaded.fit().result().steps(), point.getValue(), point.getKey());
+        assertEquals(loaded.params().version(), 3);
+        assertEquals(loaded.fit().plan(), last.fit().plan());
+      }
+      byte[] finished = weights(out.resolve(FitCohorts.SNAPSHOT));
+      assertEquals(weights(out.resolve(FitCohorts.CHECKPOINTS).resolve("2")), finished);
+      assertTrue(
+          !Arrays.equals(weights(out.resolve(FitCohorts.CHECKPOINTS).resolve("0.5")), finished));
+
+      Path refused = Files.createTempDirectory(root, "checkpoints-refused-");
+      common[6] = refused.toString();
+      assertTrue(Main.run(concat(common, "--checkpoints", "3")) != 0);
+      assertTrue(Main.run(concat(common, "--checkpoints", "1", "--checkpoints", "1")) != 0);
+      assertTrue(Main.run(concat(common, "--teacher", "LINEAGE", "--checkpoints", "0.5")) != 0);
+      assertTrue(!Files.exists(refused.resolve(FitCohorts.SNAPSHOT)));
+    }
+  }
+
+  /**
+   * fit-cohorts の DISTILL は、--teacher-network の m0 の s を、範囲の全てのコホートの行の全ての手に教える（教師と生徒の形は違ってよい）。
+   * K′ はコホートを学んだ反復の報告（reports/iterations.jsonl の学習の段の tempo）から読み、報告の無いコホートでは止まる。点ごとに途中の
+   * ネットワークを書き、最後の点は snapshot と同じ。DISTILL には --teacher-network が要り、ほかの教師は受け付けない。LINEAGE の点は学んだ
+   * コホートの数で、点のバージョンは次のコホートの番号。
+   */
+  @Test(timeOut = 900_000)
+  public void fitCohortsDistillsATeacherNetworkAndReplaysWithCheckpoints() throws Exception {
+    Path run = Files.createTempDirectory("prism-distill");
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      TestSettings.create(
+          run,
+          "learner.devices=[cpu]",
+          "learner.precision=FLOAT32",
+          "learner.decodeThreads=1",
+          "fit.batch=16",
+          "fit.epochs=2",
+          "noise.ledger.mode=OFF",
+          "noise.tempo.noiseGain=NONE");
+      SyntheticCohort.write(CohortWriter.directory(run, 1), 1, first);
+      SyntheticCohort.write(CohortWriter.directory(run, 2), 2, second);
+      Path reports = Files.createDirectories(run.resolve("reports"));
+      String learned =
+          "{\"iteration\":%d,\"settingsRow\":1,\"steps\":{\"LEARN\":{\"tempo\":"
+              + "{\"gain\":%s,\"lrScale\":1.0}}}}";
+      Files.writeString(
+          reports.resolve("iterations.jsonl"),
+          String.format(learned, 1, "0.03") + "\n" + String.format(learned, 2, "0.02") + "\n");
+      Path teacher = run.resolve("teacher");
+      assertEquals(
+          Main.run(
+              new String[] {
+                "fit-cohorts",
+                "--run",
+                run.toString(),
+                "--cohorts",
+                "1..2",
+                "--out",
+                teacher.toString(),
+                "--shape",
+                "V2",
+                "--depth",
+                "2",
+                "--max-rows",
+                "8"
+              }),
+          0);
+
+      Path out = run.resolve("distill");
+      String[] distill = {
+        "fit-cohorts",
+        "--run",
+        run.toString(),
+        "--cohorts",
+        "1..2",
+        "--out",
+        out.toString(),
+        "--teacher",
+        "DISTILL",
+        "--shape",
+        "V4"
+      };
+      String network = teacher.resolve(FitCohorts.SNAPSHOT).toString();
+      assertTrue(Main.run(distill) != 0, "DISTILL needs --teacher-network");
+      assertEquals(
+          Main.run(
+              concat(
+                  distill,
+                  "--teacher-network",
+                  network,
+                  "--checkpoints",
+                  "0.5",
+                  "--checkpoints",
+                  "1",
+                  "--checkpoints",
+                  "2")),
+          0);
+      int rows = SyntheticCohort.training(first) + SyntheticCohort.training(second);
+      int steps = (int) Math.ceil(2.0 * rows / 16);
+      Snapshot.Loaded distilled = Snapshot.load(out.resolve(FitCohorts.SNAPSHOT), manager);
+      assertEquals(distilled.network().shape(), ShapeArm.V4.shape());
+      assertEquals(distilled.fit().result().rows(), rows);
+      assertEquals(distilled.fit().result().steps(), steps);
+      assertTrue(Double.isFinite(distilled.fit().result().lastLoss()));
+      for (String point : List.of("0.5", "1", "2")) {
+        Snapshot.Loaded loaded =
+            Snapshot.load(out.resolve(FitCohorts.CHECKPOINTS).resolve(point), manager);
+        assertEquals(
+            loaded.fit().result().steps(),
+            (int) Math.ceil(Double.parseDouble(point) * rows / 16),
+            point);
+      }
+      assertEquals(
+          weights(out.resolve(FitCohorts.CHECKPOINTS).resolve("2")),
+          weights(out.resolve(FitCohorts.SNAPSHOT)));
+
+      Path refused = run.resolve("refused");
+      assertTrue(
+          Main.run(
+                  new String[] {
+                    "fit-cohorts",
+                    "--run",
+                    run.toString(),
+                    "--cohorts",
+                    "1..2",
+                    "--out",
+                    refused.toString(),
+                    "--teacher-network",
+                    network
+                  })
+              != 0,
+          "RAW takes no --teacher-network");
+      Files.writeString(
+          reports.resolve("iterations.jsonl"), String.format(learned, 1, "0.03") + "\n");
+      distill[6] = refused.toString();
+      assertTrue(
+          Main.run(concat(distill, "--teacher-network", network)) != 0,
+          "cohort 2 has no iteration report");
+      assertTrue(!Files.exists(refused.resolve(FitCohorts.SNAPSHOT)));
+
+      Path replay = run.resolve("lineage");
+      assertEquals(
+          Main.run(
+              new String[] {
+                "fit-cohorts",
+                "--run",
+                run.toString(),
+                "--cohorts",
+                "1..2",
+                "--out",
+                replay.toString(),
+                "--teacher",
+                "LINEAGE",
+                "--shape",
+                "V2",
+                "--depth",
+                "2",
+                "--max-rows",
+                "8",
+                "--checkpoints",
+                "1",
+                "--checkpoints",
+                "2"
+              }),
+          0);
+      Snapshot.Loaded afterFirst =
+          Snapshot.load(replay.resolve(FitCohorts.CHECKPOINTS).resolve("1"), manager);
+      assertEquals(afterFirst.params().version(), 2);
+      assertEquals(afterFirst.fit().lastCohort(), 1);
+      assertEquals(
+          weights(replay.resolve(FitCohorts.CHECKPOINTS).resolve("2")),
+          weights(replay.resolve(FitCohorts.SNAPSHOT)));
+    } finally {
+      Snapshot.deleteTree(run);
+    }
+  }
+
+  private static String[] concat(String[] first, String... second) {
+    String[] all = Arrays.copyOf(first, first.length + second.length);
+    System.arraycopy(second, 0, all, first.length, second.length);
+    return all;
+  }
+
+  private static byte[] weights(Path snapshot) throws IOException {
+    return Files.readAllBytes(Snapshot.model(snapshot).resolve("weights.bin"));
   }
 }

@@ -139,7 +139,7 @@ public class ThreePlayerGrpRefitTest {
             "phi.grp.monitor=RECORD",
             "phi.grp.trustGames=10",
             "phi.grp.threads=1");
-    return new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed());
+    return settings.phiSetup();
   }
 
   private static void record(GrpFiles files, int t, PhiEntry entry, List<GameRecord> games)

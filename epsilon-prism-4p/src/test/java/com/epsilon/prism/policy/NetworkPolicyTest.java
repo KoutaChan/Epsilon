@@ -244,7 +244,6 @@ public class NetworkPolicyTest {
                 1f,
                 0.01,
                 0.02,
-                PairLoss.Mode.PRISM,
                 PairLoss.ClassWeight.INVERSE_LAMBDA,
                 AdamEpsilon.FIXED),
             shape,
@@ -267,6 +266,7 @@ public class NetworkPolicyTest {
       Snapshot.write(
           snapshot,
           network,
+          null,
           PolicyParams.of(1),
           new Snapshot.FitRecord(snapshot.toString(), 1, 1, 0, plan, FitResult.empty(0)));
     }

@@ -15,6 +15,7 @@ import ai.djl.util.Pair;
 import ai.djl.util.PairList;
 import com.epsilon.agent.checkpoint.CheckpointFiles;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.prism.auxiliary.TargetSchema;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
@@ -54,9 +55,17 @@ import java.util.Set;
 public final class PrismNetwork extends AbstractBlock {
   private static final Gson JSON = new Gson();
 
-  /** model.json の中身。 */
+  /**
+   * model.json の中身。
+   *
+   * @param reward 学んだ順位の報酬。書いていなければ null
+   */
   private record Metadata(
-      String architecture, String inputSchema, String headSchema, JsonObject shape) {}
+      String architecture,
+      String inputSchema,
+      String headSchema,
+      JsonObject shape,
+      RankReward reward) {}
 
   /**
    * model.json の形。型ごとの FFN を持たない形では typed を書かない。
@@ -70,20 +79,21 @@ public final class PrismNetwork extends AbstractBlock {
   private record SavedShape(int hidden, int ffn, int gate, int depth, SavedTyped typed) {
 
     static JsonObject json(PrismShape shape) {
-      return JSON.toJsonTree(
-              switch (shape) {
-                case PrismShape.V4 v4 -> v4;
-                case PrismShape.V2 v2 ->
-                    new SavedShape(v2.hidden(), v2.ffn(), v2.gate(), v2.depth(), null);
-                case PrismShape.V3 v3 ->
+      return switch (shape) {
+        case PrismShape.V4 v4 -> JSON.toJsonTree(v4).getAsJsonObject();
+        case PrismShape.V2 v2 ->
+            JSON.toJsonTree(new SavedShape(v2.hidden(), v2.ffn(), v2.gate(), v2.depth(), null))
+                .getAsJsonObject();
+        case PrismShape.V3 v3 ->
+            JSON.toJsonTree(
                     new SavedShape(
                         v3.hidden(),
                         v3.ffn(),
                         v3.gate(),
                         v3.depth(),
-                        new SavedTyped(v3.tile(), v3.context(), v3.candidate(), v3.reread()));
-              })
-          .getAsJsonObject();
+                        new SavedTyped(v3.tile(), v3.context(), v3.candidate(), v3.reread())))
+                .getAsJsonObject();
+      };
     }
 
     /**
@@ -122,8 +132,12 @@ public final class PrismNetwork extends AbstractBlock {
    */
   private record SavedTyped(int tile, int context, int candidate, boolean reread) {}
 
-  /** 保存したネットワークの入力の形式と形。 */
-  public record Header(InputFormat format, PrismShape shape) {}
+  /**
+   * 保存したネットワークの入力の形式と形。
+   *
+   * @param reward 学んだ順位の報酬。model.json に書いていなければ null
+   */
+  public record Header(InputFormat format, PrismShape shape, RankReward reward) {}
 
   private final ModelSchema.Model declaration;
   private final InputFormat format;
@@ -138,12 +152,18 @@ public final class PrismNetwork extends AbstractBlock {
   @FunctionalInterface
   private interface SecondStage {
     NDArray read(
-        Context context, NetworkInputs inputs, BatchIndex index, NDArray start, Backbone backbone);
+        Context context,
+        NetworkInputs inputs,
+        BatchIndex index,
+        NDArray start,
+        NDArray states,
+        NDArray events);
   }
 
   private final TokenEmbedding embedding;
   private final EncoderLayer[] encoders;
   private final RmsNorm finalNorm;
+  private final BoardMix[] board;
   private final CandidateLayer candidate;
 
   private final SecondStage secondStage;
@@ -173,24 +193,36 @@ public final class PrismNetwork extends AbstractBlock {
     finalNorm = addChildBlock("finalNorm", new RmsNorm((PrismShape.TokenTrunk) shape));
     CandidateLayer.Features features = shape.candidateFeatures(format);
     candidate = addChildBlock("candidate", new CandidateLayer(shape, format, features));
-    CandidateReread reread =
-        shape.reread() ? addChildBlock("reread", new CandidateReread(shape, format)) : null;
-    secondStage =
-        switch (shape.candidateStages()) {
-          case ONE -> (context, inputs, index, start, backbone) -> start;
-          case REREAD ->
-              (context, inputs, index, start, backbone) ->
-                  reread.fromEncoded(
-                      context, inputs, index, start, backbone.states(), backbone.events());
-        };
-    keepEvents =
-        shape.candidateStages() == CandidateStages.REREAD || encoders.length - allTokenLayers > 1;
+    CandidateStages stages = shape.candidateStages();
+    CandidateReread eventReread =
+        stages.events() ? addChildBlock("reread", new CandidateReread(shape, format)) : null;
+    keepEvents = stages.events() || encoders.length - allTokenLayers > 1;
     discardValue = addChildBlock("discardValue", new DiscardValue(shape, format));
     gates = addChildBlock("gates", new ValueGraphHead(shape, format));
-    reading = addChildBlock("reading", new ReadingHeads(shape, format));
+    reading =
+        shape instanceof PrismShape.V4
+            ? null
+            : addChildBlock("reading", new ReadingHeads(shape, format));
     outcome = addChildBlock("outcome", new OutcomeHeads(shape, TargetSchema.of(format.variant())));
     // 共通の重みを同じ乱数列で初期化してから、追加の重みを作る。
     if (features instanceof Module extra) addChildBlock("candidateFeatures", extra);
+    if (shape instanceof PrismShape.V4) {
+      board = new BoardMix[BoardLayout.STAGES.total(encoders.length)];
+      for (int stage = 0; stage < board.length; stage++) {
+        board[stage] = addChildBlock("board" + stage, new BoardMix(shape, stage, format.variant()));
+      }
+    } else {
+      board = new BoardMix[0];
+    }
+    // 局・席・牌だけを読む 2 段目は最後に作る。2 段目を持たない形と、ほかの重みの並びと初期値が同じになる。
+    CandidateReread reread =
+        stages == CandidateStages.FIXED_REREAD
+            ? addChildBlock("reread", new CandidateReread(shape, format))
+            : eventReread;
+    secondStage =
+        reread == null
+            ? (context, inputs, index, start, states, events) -> start
+            : reread::fromEncoded;
     declaration = ModelDeclaration.of(shape, format, inferenceParameters());
   }
 
@@ -233,7 +265,7 @@ public final class PrismNetwork extends AbstractBlock {
    *     閉じないこと）
    * @param pass 順伝播の種類
    * @return 出力
-   * @throws IllegalArgumentException 入力形式が違うとき、または記録に対応しない形に Attention の記録を渡したとき
+   * @throws IllegalArgumentException 入力形式が違うとき
    * @throws IllegalStateException 記録する Attention が、既に順伝播を 1 回記録しているとき
    */
   public Outputs forward(ParameterStore store, NetworkInputs inputs, Pass pass) {
@@ -265,10 +297,6 @@ public final class PrismNetwork extends AbstractBlock {
     }
     AttentionTape tape = pass.tape();
     if (tape != null) {
-      if (!shape.supportsAttentionTape()) {
-        throw new IllegalArgumentException(
-            "This shape does not support an attention tape: " + shape);
-      }
       tape.open(inputs.manager());
     }
     Context context =
@@ -277,21 +305,17 @@ public final class PrismNetwork extends AbstractBlock {
     BatchIndex index = inputs.index(pass);
     NDArray tokens = context.scoped(scope -> tokens(scope, inputs, index));
     NDArray codes = relationCodes(context, inputs, index, index.tokens);
-    NDArray input = context.cut(tokens);
-    NDArray entry = input;
-    NDArray mask = index.tokenMask.array();
-    for (int layer = 0; layer < allTokenLayers; layer++) {
-      tokens = encoders[layer].forward(context, entry, mask, codes, index.tokens);
-      entry = context.cut(tokens);
-    }
-    Backbone backbone = fixedLayers(context, index, entry, codes);
+    Backbone backbone =
+        board.length == 0
+            ? backbone(context, index, context.cut(tokens), codes)
+            : boardBackbone(context, inputs, index, tokens, codes);
     NDArray states = backbone.states();
     if (tape != null && !tape.backbone()) {
       states = context.cutCandidateInput(states);
     }
     NDArray decision = states.get(new NDIndex(":, {}, :", TokenType.ROUND.first(format)));
     NDArray transitions = candidate.forward(context, inputs, index, states);
-    transitions = secondStage.read(context, inputs, index, transitions, backbone);
+    transitions = secondStage.read(context, inputs, index, transitions, states, backbone.events());
     NDArray values = discardValue.forward(context, transitions, inputs.get(Tensor.DISCARD_EXACT));
     NDArray representations = context.toFloat(transitions);
     NDArray scores =
@@ -303,6 +327,64 @@ public final class PrismNetwork extends AbstractBlock {
             : auxiliary(context, index, representations, values, decision, states);
     return new Outputs(
         scores, index.legal.array(), index.rowActions, index.discardValueSlots, auxiliary);
+  }
+
+  private Backbone backbone(Context context, BatchIndex index, NDArray entry, NDArray codes) {
+    NDArray mask = index.tokenMask.array();
+    for (int layer = 0; layer < allTokenLayers; layer++) {
+      NDArray tokens = encoders[layer].forward(context, entry, mask, codes, index.tokens);
+      entry = context.cut(tokens);
+    }
+    return fixedLayers(context, index, entry, codes);
+  }
+
+  /**
+   * 盤を持つ形のバックボーン。埋め込みの後と各層の後に盤の段を通す。Attention の記録があれば、各層の入力（盤の段の出力）を葉にする。
+   * 盤の段は葉と葉の間の自動微分の木に入る。最後の層の後の盤の出力は、最後の正規化だけが読む。局・席・牌の層が 2 つ以上あれば、最初の
+   * 局・席・牌の層の入力のイベントを、後の局・席・牌の層の入力に付け直す（{@link #fixedLayers} と同じ）。
+   */
+  private Backbone boardBackbone(
+      Context context, NetworkInputs inputs, BatchIndex index, NDArray tokens, NDArray codes) {
+    NDArray sums = index.boardSums.array();
+    NDArray nukiDora = index.nukiDora == null ? null : index.nukiDora.array();
+    NDArray raw = BoardMix.raw(context, format, inputs.get(Tensor.TILE_CATEGORY), nukiDora);
+    int entry = BoardLayout.STAGES.atEntry();
+    NDArray states = context.cut(mixTiles(context, tokens, raw, sums, 0, entry));
+    NDArray mask = index.tokenMask.array();
+    NDArray events = null;
+    for (int layer = 0; layer < encoders.length; layer++) {
+      boolean fixed = layer >= allTokenLayers;
+      if (layer == allTokenLayers && keepEvents) {
+        events = events(states, index);
+      }
+      int queries = fixed ? format.fixedTokens() : index.tokens;
+      states = encoders[layer].forward(context, states, mask, codes, queries);
+      if (BoardLayout.STAGES.afterEachLayer()) {
+        states = mixTiles(context, states, null, sums, entry + layer, 1);
+      }
+      if (layer + 1 < encoders.length) {
+        if (fixed && events != null) {
+          states = NDArrays.concat(new NDList(states, events), 1);
+        }
+        states = context.cut(states);
+      }
+    }
+    states = finalNorm.apply(context, states);
+    return new Backbone(states, null);
+  }
+
+  private NDArray mixTiles(
+      Context context, NDArray tokens, NDArray raw, NDArray graph, int start, int count) {
+    int fixed = format.fixedTokens();
+    int first = fixed - format.tiles();
+    NDArray tiles = tokens.get(new NDIndex(":, {}:{}", first, fixed));
+    for (int stage = start; stage < start + count; stage++) {
+      tiles = board[stage].forward(context, tiles, raw, graph);
+    }
+    NDArray states = tokens.get(new NDIndex(":, :{}", first)).concat(tiles, 1);
+    return tokens.getShape().get(1) == fixed
+        ? states
+        : states.concat(tokens.get(new NDIndex(":, {}:", fixed)), 1);
   }
 
   /**
@@ -385,7 +467,7 @@ public final class PrismNetwork extends AbstractBlock {
       candidates = outcome.forward(context, chosen, index.candidateRows.gather(context, decision));
     }
     NDArray readings = null;
-    if (index.readingCount > 0) {
+    if (reading != null && index.readingCount > 0) {
       NDArray rows = index.readingRows.array();
       NDArray selected = NDArrays.gatherRows(states, rows);
       readings = reading.forward(context, selected);
@@ -428,20 +510,37 @@ public final class PrismNetwork extends AbstractBlock {
 
   /**
    * 重み（weights.bin）と model.json を、新しいディレクトリに書く。model.json には、ネットワークの形式（{@link PrismArchitecture}）、
-   * 入力のフィンガープリント、ヘッドのフィンガープリント、形を書く。
+   * 入力のフィンガープリント、ヘッドのフィンガープリント、形を書く。学んだ報酬は書かない。
    *
    * @param directory 書く先（まだ無いこと）
    * @throws IOException 書けないとき、または書く先が既にあるとき
    */
   public void save(Path directory) throws IOException {
+    save(directory, null);
+  }
+
+  /**
+   * 重みと model.json を、学んだ順位の報酬と一緒に新しいディレクトリに書く（{@link #save(Path)}）。ネットワークの出す値に報酬の
+   * scale を掛けると、報酬の単位の値になる。
+   *
+   * @param directory 書く先（まだ無いこと）
+   * @param reward 学んだ順位の報酬。null なら書かない
+   * @throws IOException 書けないとき、または書く先が既にあるとき
+   * @throws IllegalArgumentException 報酬の数が、入力の形式のルールの席の数と違うとき
+   */
+  public void save(Path directory, RankReward reward) throws IOException {
+    if (reward != null) {
+      reward.requireSeats(format.variant());
+    }
     CheckpointFiles.write(
         directory,
         this,
         new Metadata(
             shape.architecture().id(),
             format.fingerprint(),
-            TargetSchema.of(format.variant()).fingerprint(),
-            SavedShape.json(shape)));
+            headSchema(shape, format),
+            SavedShape.json(shape),
+            reward));
   }
 
   /**
@@ -467,7 +566,11 @@ public final class PrismNetwork extends AbstractBlock {
     return readHeader(directory).format();
   }
 
-  /** 入力形式と形を同じモデルの記述から読む。 */
+  /**
+   * 入力形式・形・学んだ報酬を、同じモデルの記述から読む。
+   *
+   * @throws IOException 読めないとき、形式かフィンガープリントが合わないとき、または報酬の数が入力の形式のルールの席の数と違うとき
+   */
   public static Header readHeader(Path directory) throws IOException {
     Metadata metadata = CheckpointFiles.readHeader(directory, Metadata.class);
     if (metadata.shape() == null || metadata.architecture() == null) {
@@ -495,10 +598,18 @@ public final class PrismNetwork extends AbstractBlock {
     if (format == null) {
       throw new IOException("PRISM input schema mismatch " + directory);
     }
-    if (!TargetSchema.of(format.variant()).fingerprint().equals(metadata.headSchema())) {
+    if (!headSchema(shape, format).equals(metadata.headSchema())) {
       throw new IOException("PRISM head schema mismatch " + directory);
     }
-    return new Header(format, shape);
+    RankReward reward = metadata.reward();
+    if (reward != null) {
+      try {
+        reward.requireSeats(format.variant());
+      } catch (IllegalArgumentException mismatch) {
+        throw new IOException("PRISM reward mismatch " + directory + ": " + mismatch.getMessage());
+      }
+    }
+    return new Header(format, shape, reward);
   }
 
   /**
@@ -541,6 +652,11 @@ public final class PrismNetwork extends AbstractBlock {
                 + directory);
       }
     }
+  }
+
+  private static String headSchema(PrismShape shape, InputFormat format) {
+    var heads = TargetSchema.of(format.variant());
+    return shape instanceof PrismShape.V4 ? heads.outcomeFingerprint() : heads.fingerprint();
   }
 
   private Set<String> auxiliaryChildren() {

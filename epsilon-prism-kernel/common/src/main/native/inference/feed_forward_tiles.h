@@ -180,8 +180,8 @@ __device__ __forceinline__ void storeTileRows(uint16_t* __restrict__ global, siz
 }
 
 // 局・席・牌のタイルのトークン [token0, token0 + rows) の共有メモリの行（Width 要素）を、行ごとに局・席・牌の順に並べた [R, F, Width] へ
-// 16 バイトずつ書く。pass ごとにウェーブが 1 トークンを受け持つので、行と位置（TokenLayout::locate の 2 つの割り算）は device::firstLane で
-// ウェーブで一様な値にして、ウェーブに 1 回だけ求める。
+// 16 バイトずつ書く。pass ごとにウェーブが 1 トークンの中だけを受け持つので、行と位置（TokenLayout::locate の 2 つの割り算）は
+// device::firstLane でウェーブで一様な値にして、ウェーブに 1 回だけ求める。
 template <int Width, int Rows, int Stride>
 __device__ __forceinline__ void storeRowMajorFixed(uint16_t* __restrict__ global, size_t limit,
                                                    const uint16_t (&lds)[Rows][Stride], const TokenLayout& layout,
@@ -197,7 +197,7 @@ __device__ __forceinline__ void storeRowMajorFixed(uint16_t* __restrict__ global
     }
   } else {
     constexpr int kVectors = Width / 8;
-    static_assert(kVectors == kWave, "the store gives each wave one token per pass");
+    static_assert(kVectors % kWave == 0, "the store keeps each wave inside one token per pass");
     const int fixed = layout.fixed();
 #pragma unroll
     for (int pass = 0; pass < Rows * kVectors / kThreads; ++pass) {

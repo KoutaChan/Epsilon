@@ -1,21 +1,23 @@
 package com.epsilon.reviewer.analysis;
 
-import com.epsilon.reviewer.engine.format.ModelInfo;
-import com.epsilon.reviewer.engine.format.ResultWriter;
-import com.epsilon.reviewer.engine.review.Analysis;
+import com.epsilon.reviewer.document.ModelInfo;
+import com.epsilon.reviewer.document.RecordSummary;
+import com.epsilon.reviewer.document.ResultWriter;
 import com.epsilon.reviewer.error.ErrorBody;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.id.JobId;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.model.ModelEntry;
 import com.epsilon.reviewer.model.ModelLease;
 import com.epsilon.reviewer.model.ModelRegistry;
 import com.epsilon.reviewer.record.PreparedRecord;
 import com.epsilon.reviewer.record.PreparedRecords;
-import com.epsilon.reviewer.store.OwnerId;
 import com.epsilon.reviewer.store.ResultDraft;
-import com.epsilon.reviewer.store.ResultId;
 import com.epsilon.reviewer.store.ResultMeta;
 import com.epsilon.reviewer.store.ResultStore;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -26,7 +28,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,7 +54,6 @@ public final class AnalysisJobs implements AutoCloseable {
     this.models = models;
     this.store = store;
     retention = Duration.ofHours(settings.keepHours());
-    AtomicInteger threads = new AtomicInteger();
     worker =
         new ThreadPoolExecutor(
             settings.workers(),
@@ -61,7 +61,7 @@ public final class AnalysisJobs implements AutoCloseable {
             0,
             TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(settings.queue()),
-            task -> new Thread(task, "reviewer-analysis-" + threads.incrementAndGet()));
+            Thread.ofPlatform().name("reviewer-analysis-", 1).factory());
   }
 
   /**
@@ -73,17 +73,17 @@ public final class AnalysisJobs implements AutoCloseable {
       OwnerId owner, PreparedRecord record, ModelEntry model) {
     if (worker.isShutdown()) throw new ReviewerException(ErrorCode.SHUTTING_DOWN);
     for (Job job : jobs.values())
-      if (job.owner.equals(owner) && !job.finished())
+      if (job.owner().equals(owner) && !job.finished())
         throw new ReviewerException(ErrorCode.ANALYSIS_ACTIVE);
     var job = new Job(owner);
-    jobs.put(job.id, job);
+    jobs.put(job.id(), job);
     try {
       worker.execute(() -> run(job, record, model));
     } catch (RejectedExecutionException failure) {
-      jobs.remove(job.id);
+      jobs.remove(job.id());
       throw new ReviewerException(ErrorCode.QUEUE_FULL);
     }
-    return new AnalysisStarted(job.id.value(), model.info());
+    return new AnalysisStarted(job.id().value(), model.info());
   }
 
   /** @throws ReviewerException ジョブが無い、オーナーが違う、または覚えておく時間を過ぎた（job_not_found） */
@@ -111,60 +111,55 @@ public final class AnalysisJobs implements AutoCloseable {
       jobs.values().forEach(Job::requestCancel);
       worker.shutdown();
     }
-    boolean interrupted = false;
-    while (!worker.isTerminated()) {
-      try {
-        worker.awaitTermination(1, TimeUnit.SECONDS);
-      } catch (InterruptedException failure) {
-        interrupted = true;
-      }
-    }
-    if (interrupted) Thread.currentThread().interrupt();
+    worker.close();
   }
 
   private Job owned(OwnerId owner, JobId id) {
     Job job = jobs.get(id);
-    if (job == null || !job.owner.equals(owner))
+    if (job == null || !job.owner().equals(owner))
       throw new ReviewerException(ErrorCode.JOB_NOT_FOUND);
     return job;
   }
 
+  /** worker で 1 つのジョブを実行し、失敗と取り消しをジョブの状態にする。牌譜は、どう終わっても解放する。 */
   private void run(Job job, PreparedRecord record, ModelEntry model) {
     try {
-      if (!job.begin()) return;
-      ResultId id = ResultId.random();
-      String createdAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
-      ModelInfo info = model.info();
-      try (ModelLease lease = models.acquire(model.key());
-          ResultDraft draft = store.draft(id)) {
-        try (var writer =
-            new ResultWriter(
-                draft.document(), id.value(), createdAt, info, record.record().summary())) {
-          Analysis.run(record.record(), lease, job, writer);
-        }
-        if (!job.save()) return;
-        draft.record(record.source());
-        store.commit(
-            draft,
-            new ResultMeta(
-                ResultWriter.FORMAT,
-                id.value(),
-                job.owner.value(),
-                createdAt,
-                info,
-                record.record().summary()));
-        job.complete(id.value());
-      }
+      if (job.begin()) analyze(job, record, model);
     } catch (CancellationException failure) {
       job.cancel();
     } catch (ReviewerException failure) {
-      LOG.warn("Analysis job {} failed: {}", job.id.value(), failure.getMessage());
+      LOG.warn("Analysis job {} failed: {}", job.id().value(), failure.getMessage());
       job.fail(ErrorBody.of(failure));
     } catch (Exception | Error failure) {
-      LOG.error("Analysis job {} failed.", job.id.value(), failure);
+      LOG.error("Analysis job {} failed.", job.id().value(), failure);
       job.fail(ErrorBody.of(ErrorCode.ANALYSIS_FAILED));
     } finally {
       records.release(record);
+    }
+  }
+
+  /**
+   * モデルを借りて文書を書き、牌譜と meta を書いて確定し、ジョブを完了にする。文書を書き終えた時に取り消されていれば、確定せずに捨てる。
+   */
+  private void analyze(Job job, PreparedRecord record, ModelEntry model) throws IOException {
+    ResultId id = ResultId.random();
+    String createdAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
+    ModelInfo info = model.info();
+    RecordSummary summary = record.record().summary();
+    try (ModelLease lease = models.acquire(model.key());
+        ResultDraft draft = store.draft(id)) {
+      try (var writer =
+          new ResultWriter(
+              draft.document(), id.value(), createdAt, info, lease.reward(), summary)) {
+        Analysis.run(record.record(), lease, job, writer);
+      }
+      if (!job.save()) return;
+      draft.record(record.source());
+      store.commit(
+          draft,
+          new ResultMeta(
+              ResultWriter.FORMAT, id.value(), job.owner().value(), createdAt, info, summary));
+      job.complete(id.value());
     }
   }
 }

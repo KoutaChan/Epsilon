@@ -21,7 +21,7 @@ static void validateDimensions(const Architecture& a) {
   }
   require(a.candidateFfn > 0 && a.candidateFfn % kFfnChunk == 0,
           "candidate ffn must be a positive multiple of " + std::to_string(kFfnChunk));
-  require(a.stages == ordinal(CandidateStages::kOne) || a.stages == ordinal(CandidateStages::kReread),
+  require(a.stages >= ordinal(CandidateStages::kOne) && a.stages <= ordinal(CandidateStages::kFixedReread),
           "unknown candidate stages " + std::to_string(a.stages));
   require(a.gate > 0 && a.gate % kGateStep == 0, "gate must be a positive multiple of " + std::to_string(kGateStep));
   require(a.gateKinds > 0 && a.gateKinds <= a.roles && a.roles <= kMaxRoles,
@@ -148,6 +148,8 @@ CandidatePackLayout describeCandidatePack(const PlanShape& shape, const WidthCap
   require(count ? capability.core : capability.standard, "unsupported candidate mode for this inference width");
   require(!options.has(PlanOptions::kCausal) || !a.reread(),
           "causal attention requires the layer-zero all-token path without reread");
+  // イベントも読む 2 段目は基本候補層と、局・席・牌だけを読む 2 段目は ΣC と K を持つ候補層と組む。
+  require(!a.reread() || segments != a.eventReread(), "unsupported second candidate stage for this candidate layer");
 
   CandidatePackLayout pack;
   const auto requireSpan = [&](int32_t offset, size_t bytes, const char* name) {
@@ -169,7 +171,7 @@ CandidatePackLayout describeCandidatePack(const PlanShape& shape, const WidthCap
             "count data requires counting");
   }
   if (segments) {
-    require(!a.reread() && options.segments.valid(a.fixed(), a.tiles), "invalid segment layout");
+    require(options.segments.valid(a.fixed(), a.tiles), "invalid segment layout");
     pack.segments = static_cast<size_t>(options.segments.tableRows) * 2 * a.attention();
     requireSpan(options.segmentsOffset, pack.segmentsBytes(), "segment weights are outside the plan capacity");
   } else {
@@ -183,6 +185,24 @@ CandidatePackLayout describeCandidatePack(const PlanShape& shape, const WidthCap
             static_cast<size_t>(options.segmentsOffset) + pack.segmentsBytes() <=
                 static_cast<size_t>(options.countOffset),
         "candidate weight ranges overlap");
+  }
+  if (shape.hasBoard()) {
+    const auto& s = shape.board;
+    require(segments && !options.has(PlanOptions::kCausal) && a.allTokenLayers() == 1 &&
+                (s.boards == s.entries || !a.typed(a.depth - 1)),
+            "unsupported board encoder layout");
+    int meldKinds = 0;
+    for (int kind = 0; kind < board::kMeldKinds; ++kind) meldKinds += (s.meldKinds >> kind) & 1;
+    require(s.meldKinds >= 0 && s.meldKinds < (1 << board::kMeldKinds) &&
+                s.rawChannels == board::kMeldChannel + a.seats * meldKinds && s.channels > s.rawChannels &&
+                s.channels <= kMaxBoardChannels && s.channels % 16 == 0 && s.groups > 0 && s.groups < 31 &&
+                s.entries > 0 && s.entries <= kMaxDepth && (s.boards == s.entries || s.boards == s.entries + a.depth),
+            "invalid board stages");
+    require(a.tiles <= 64 && s.nuki >= -1 && s.nuki < a.tiles &&
+                shape.memberships.size() == static_cast<size_t>(a.tiles) * a.tiles,
+            "invalid board tile layout");
+    for (int bits : shape.memberships)
+      require(bits >= 0 && (static_cast<unsigned>(bits) >> s.groups) == 0, "invalid board membership");
   }
   return pack;
 }
@@ -212,13 +232,22 @@ ExecutionPlan::ExecutionPlan(const PlanShape& shape, const WidthCapability& capa
   const int copiedLayers = depth - firstFixed - 1;
   const bool pages = layers.front().mask == schema::Mask::PUBLIC_PREFIX && firstFixed == 1;
   using Stage = schema::Stage;
-  const bool reread = shape.declaration ? std::find(shape.declaration->stages.begin(), shape.declaration->stages.end(),
-                                                    Stage::EVENT_REREAD) != shape.declaration->stages.end()
-                                        : a.reread();
+  const auto declared = [&](Stage stage) {
+    const auto& stages = shape.declaration->stages;
+    return std::find(stages.begin(), stages.end(), stage) != stages.end();
+  };
+  const bool eventReread = shape.declaration ? declared(Stage::EVENT_REREAD) : a.eventReread();
+  const bool reread = eventReread || (shape.declaration ? declared(Stage::FIXED_REREAD) : a.reread());
+  const Stage rereadStage = eventReread ? Stage::EVENT_REREAD : Stage::FIXED_REREAD;
   add(Kernel::kEmbed, 0, capability.folded, {R::kInput}, {R::kResidual, R::kStatic, R::kQkv0});
   if (!capability.folded) steps.back().outputs |= regionBit(R::kNormalized);
   if (pages) steps.back().outputs |= regionBit(capability.folded ? R::kAttention : R::kState);
   add(Kernel::kRelation, 0, false, {R::kInput}, {R::kRelationCode});
+  // 盤の入口の段は、関係のコードと同じ提出で牌の残差を混ぜ、層 0 が読む固定トークンの QKV か、牌の正規化の出力を作る。
+  if (shape.hasBoard()) {
+    steps.back().inputs |= regionBit(R::kResidual);
+    steps.back().outputs |= regionBit(R::kResidual) | regionBit(capability.folded ? R::kQkv0 : R::kNormalized);
+  }
   for (int l = 0; l < depth; ++l) {
     const auto& layer = layers[l];
     bool all = layer.queries == schema::Queries::ALL_TOKENS;
@@ -239,7 +268,7 @@ ExecutionPlan::ExecutionPlan(const PlanShape& shape, const WidthCapability& capa
       if (all && layers[l + 1].queries == schema::Queries::FIXED_TOKENS) {
         steps.back().lastAllTokenLayer = true;
         if (copiedLayers) steps.back().outputs |= regionBit(R::kEventKeyValue);
-        if (reread) steps.back().outputs |= regionBit(R::kRereadMemory);
+        if (eventReread) steps.back().outputs |= regionBit(R::kRereadMemory);
         if (pages) steps.back().outputs |= regionBit(R::kQkv0);
         if (pages && !capability.folded) steps.back().inputs |= regionBit(R::kState);
       }
@@ -250,7 +279,7 @@ ExecutionPlan::ExecutionPlan(const PlanShape& shape, const WidthCapability& capa
   if (!shape.declaration) {
     if (candidate.gate) packedStages = {Stage::COUNT_TILES, Stage::SEGMENT_BIAS};
     packedStages.insert(packedStages.end(), {Stage::CANDIDATE_ATTENTION, Stage::CANDIDATE_FFN});
-    if (reread) packedStages.push_back(Stage::EVENT_REREAD);
+    if (reread) packedStages.push_back(rereadStage);
     packedStages.insert(packedStages.end(), {Stage::DISCARD_VALUE, Stage::COMPOSE_VALUES});
   }
   const auto& stages = shape.declaration ? shape.declaration->stages : packedStages;
@@ -268,7 +297,7 @@ ExecutionPlan::ExecutionPlan(const PlanShape& shape, const WidthCapability& capa
   if (reread) add(Kernel::kRereadKeyValue, 0, false, {R::kState}, {R::kRereadMemory});
   add(Kernel::kCandidate, 0, false, {R::kInput, R::kStatic, R::kState, R::kMemory}, {R::kTransition});
   if (reread) {
-    take(Stage::EVENT_REREAD);
+    take(rereadStage);
     add(Kernel::kReread, 0, false, {R::kInput, R::kTransition, R::kRereadMemory}, {R::kTransition, R::kValue});
   } else {
     steps.back().outputs |= regionBit(R::kValue);

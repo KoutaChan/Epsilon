@@ -252,9 +252,7 @@ int segmentBlocks(int hidden, Args& args, const char* kernel) {
     tileRows = MlpTileFor<width>::tile.rows; \
     break;
 #define PRISM_RULES(seats, tiles)
-#define PRISM_EAGER_WIDTH(name, width)
 #include "collection_widths.def"
-#undef PRISM_EAGER_WIDTH
 #undef PRISM_RULES
 #undef PRISM_WIDTH
     default:
@@ -345,7 +343,9 @@ void launchPageMlp(int hidden, const MlpArgs& args, MlpSources sources, gpu::Str
   MappedMlpArgs mapped{validateMlp(hidden, args), sources};
   int blocks = mapped.blockStart[mapped.segments];
   if (!blocks) return;
-  mlpKernel<kWidthProjected.width, MappedMlpArgs><<<dim3(blocks), dim3(kThreads), 0, stream>>>(mapped);
+  forProjectedWidth(hidden, [&](auto width) {
+    mlpKernel<decltype(width)::value, MappedMlpArgs><<<dim3(blocks), dim3(kThreads), 0, stream>>>(mapped);
+  });
   PRISM_GPU(gpu::lastError());
 }
 
@@ -355,16 +355,9 @@ void launchMlp(int hidden, const MlpArgs& args, gpu::Stream stream) {
   if (blocks <= 0) {
     return;
   }
-  switch (hidden) {
-    case kWidthProjected.width:
-      mlpKernel<kWidthProjected.width><<<dim3(blocks), dim3(kThreads), 0, stream>>>(launched);
-      break;
-    case kWidthFolded.width:
-      mlpKernel<kWidthFolded.width><<<dim3(blocks), dim3(kThreads), 0, stream>>>(launched);
-      break;
-    default:
-      throw std::invalid_argument("feed-forward has no specialisation for hidden " + std::to_string(hidden));
-  }
+  forWidth(hidden, [&](auto width) {
+    mlpKernel<decltype(width)::value><<<dim3(blocks), dim3(kThreads), 0, stream>>>(launched);
+  });
   PRISM_GPU(gpu::lastError());
 }
 
@@ -386,16 +379,9 @@ void launchMlpKv(int hidden, const MlpKvArgs& args, gpu::Stream stream) {
   if (blocks <= 0) {
     return;
   }
-  switch (hidden) {
-    case kWidthProjected.width:
-      mlpKvKernel<kWidthProjected.width><<<dim3(blocks), dim3(kThreads), 0, stream>>>(launched);
-      break;
-    case kWidthFolded.width:
-      mlpKvKernel<kWidthFolded.width><<<dim3(blocks), dim3(kThreads), 0, stream>>>(launched);
-      break;
-    default:
-      throw std::invalid_argument("final feed-forward has no specialisation for hidden " + std::to_string(hidden));
-  }
+  forWidth(hidden, [&](auto width) {
+    mlpKvKernel<decltype(width)::value><<<dim3(blocks), dim3(kThreads), 0, stream>>>(launched);
+  });
   PRISM_GPU(gpu::lastError());
 }
 

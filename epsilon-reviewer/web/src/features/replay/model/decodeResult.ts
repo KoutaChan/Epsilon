@@ -1,7 +1,6 @@
-import { isFields, type Fields } from "@epsilon-reviewer/protocol/values";
-import type {
-  ModelInfo,
-  RecordSummary,
+import {
+  isRankReward,
+  type RecordSummary,
 } from "@epsilon-reviewer/protocol/model";
 import {
   CALL_TYPES,
@@ -10,15 +9,17 @@ import {
   RESULT_FORMAT,
   actionOf,
   type CandidateSet,
-  type DecisionStep as WireDecision,
   type EventKind,
   type Meld,
+  type ResultModel,
   type RiverTile,
   type RoundOutcome,
   type StateDelta,
   type TableState,
+  type DecisionStep as WireDecision,
 } from "@epsilon-reviewer/protocol/result";
 import { isTileCode } from "@epsilon-reviewer/protocol/tiles";
+import { isFields, type Fields } from "@epsilon-reviewer/protocol/values";
 import { ReviewFormatError } from "./formatError.ts";
 import type {
   DecisionStep,
@@ -370,13 +371,15 @@ function roundOutcome(value: unknown, seats: number): RoundOutcome {
   return value as RoundOutcome;
 }
 
-function modelInfo(value: unknown): ModelInfo {
+function modelInfo(value: unknown): ResultModel {
   const model = object(value);
   text(model.modelId);
   text(model.revision);
   text(model.displayName);
   text(model.version);
-  return value as ModelInfo;
+  if (model.reward !== undefined && !isRankReward(model.reward))
+    fail("model.reward must name a unit, a positive scale and the ranks.");
+  return value as ResultModel;
 }
 
 function recordSummary(value: unknown): RecordSummary {

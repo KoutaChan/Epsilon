@@ -63,6 +63,15 @@ inline void validate(const Model& model) {
   require(column == model.codeWidth && row == model.tableRows && has(Stage::SEGMENT_BIAS) == !model.segments.empty() &&
               has(Stage::COUNT_TILES) == (model.countWidth > 0),
           "Candidate axes do not match stages");
+  require(model.boards.size() <= 1, "More than one board");
+  for (const auto& board : model.boards) {
+    require((board.layerStages == 0 || static_cast<size_t>(board.layerStages) == model.layers.size()) &&
+                board.rawChannels < board.channels && board.groups < 31 && board.nukiTile <= model.tiles &&
+                board.memberships.size() == static_cast<size_t>(model.tiles) * model.tiles,
+            "Invalid board stages or tile groups");
+    for (auto bits : board.memberships)
+      require((static_cast<uint32_t>(bits) >> board.groups) == 0, "Board membership outside its groups");
+  }
   weightBytes(model);
 }
 inline Model decode(const uint8_t* data, size_t length, int32_t abi) {

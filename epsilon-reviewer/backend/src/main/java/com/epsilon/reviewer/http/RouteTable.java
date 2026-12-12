@@ -15,10 +15,12 @@ final class RouteTable {
 
   RouteTable() {
     for (Command command : Command.values())
-      if (command.httpPath() != null) {
-        String[] segments = command.httpPath().substring(1).split("/");
-        templates.add(new Template(command, command.httpMethod(), segments));
-      }
+      command
+          .http()
+          .ifPresent(
+              http ->
+                  templates.add(
+                      new Template(command, http.method(), http.path().substring(1).split("/"))));
   }
 
   /** @param rawPath URL デコードする前のパス（デコードするのはパスに埋めた引数の値だけ） */

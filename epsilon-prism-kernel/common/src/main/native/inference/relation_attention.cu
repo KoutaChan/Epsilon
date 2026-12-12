@@ -1125,18 +1125,20 @@ static void launchBackbone(int hidden, bool folded, const AttentionArgs& args, i
   }
 }
 
-void launchPageAttention(const AttentionArgs& args, Span<const int> slots, int headPairs,
+void launchPageAttention(int hidden, const AttentionArgs& args, Span<const int> slots, int headPairs,
                          const int (&groupRows)[kAttentionGroups], bool splitShortHeads, gpu::Stream stream) {
   const auto groups = std::make_integer_sequence<int, kAttentionGroups>{};
   const PageAttentionArgs paged{args, slots};
-  if constexpr (KernelTuning::kCanSplitShortPagedHeads) {
-    if (splitShortHeads) {
-      launchGroups<kWidthProjected.width, true, false, EventKeys::kPaged, false, true>(paged, groupRows, headPairs,
-                                                                                       stream, groups);
-      return;
+  forProjectedWidth(hidden, [&](auto width) {
+    constexpr int H = decltype(width)::value;
+    if constexpr (KernelTuning::kCanSplitShortPagedHeads) {
+      if (splitShortHeads) {
+        launchGroups<H, true, false, EventKeys::kPaged, false, true>(paged, groupRows, headPairs, stream, groups);
+        return;
+      }
     }
-  }
-  launchGroups<kWidthProjected.width, true, false, EventKeys::kPaged>(paged, groupRows, headPairs, stream, groups);
+    launchGroups<H, true, false, EventKeys::kPaged>(paged, groupRows, headPairs, stream, groups);
+  });
 }
 
 template <int H>
@@ -1153,8 +1155,11 @@ void launchAttention(int hidden, bool folded, const AttentionArgs& args, int hea
   launchBackbone<kWidthFolded.width>(hidden, folded, args, headPairs, groupRows, stream);
 }
 
-void launchFoldedCausalAttention(const AttentionArgs& args, int headPairs, const int (&groupRows)[kAttentionGroups],
-                                 gpu::Stream stream) {
+void launchFoldedCausalAttention(int hidden, const AttentionArgs& args, int headPairs,
+                                 const int (&groupRows)[kAttentionGroups], gpu::Stream stream) {
+  if (hidden != kWidthFolded.width) {
+    throw std::invalid_argument("no folded causal attention for hidden width " + std::to_string(hidden));
+  }
   launchCausal<kWidthFolded.width>(args, headPairs, groupRows, stream);
 }
 
@@ -1164,16 +1169,19 @@ void launchQkvFragments(int hidden, const QkvFragmentArgs& args, int headPairs, 
 
 void launchProjectedAttention(int hidden, bool folded, const AttentionArgs& args, int headPairs,
                               const int (&groupRows)[kAttentionGroups], gpu::Stream stream) {
-  launchBackbone<kWidthProjected.width>(hidden, folded, args, headPairs, groupRows, stream);
+  forProjectedWidth(hidden, [&](auto width) {
+    launchBackbone<decltype(width)::value>(hidden, folded, args, headPairs, groupRows, stream);
+  });
 }
 
-void launchProjectedCausalAttention(const AttentionArgs& args, int headPairs, const int (&groupRows)[kAttentionGroups],
-                                    gpu::Stream stream) {
-  launchCausal<kWidthProjected.width>(args, headPairs, groupRows, stream);
+void launchProjectedCausalAttention(int hidden, const AttentionArgs& args, int headPairs,
+                                    const int (&groupRows)[kAttentionGroups], gpu::Stream stream) {
+  forProjectedWidth(hidden,
+                    [&](auto width) { launchCausal<decltype(width)::value>(args, headPairs, groupRows, stream); });
 }
 
 void launchProjectedQkvFragments(int hidden, const QkvFragmentArgs& args, int headPairs, gpu::Stream stream) {
-  packQkv<kWidthProjected.width>(hidden, args, headPairs, stream);
+  forProjectedWidth(hidden, [&](auto width) { packQkv<decltype(width)::value>(hidden, args, headPairs, stream); });
 }
 
 }  // namespace prism
@@ -1317,18 +1325,21 @@ void indexLayerInputs(const EmbedArgs& args, const EmbeddingSpec (&specs)[kEmbed
   }
 }
 
-void launchSharedProjection(AttentionArgs args, ProjectionIndex index, Span<uint16_t> projections, int headPairs,
-                            const int (&groupRows)[kAttentionGroups], gpu::Stream stream) {
+void launchSharedProjection(int hidden, AttentionArgs args, ProjectionIndex index, Span<uint16_t> projections,
+                            int headPairs, const int (&groupRows)[kAttentionGroups], gpu::Stream stream) {
   if (index.tokens == 0) return;
   const int blocks = (index.tokens + kProjectionTileRows - 1) / kProjectionTileRows;
-  projectDistinctInputs<kWidthProjected.width>
-      <<<dim3(blocks), dim3(tile::kThreads), 0, stream>>>(args, index.sources(), index.count(), projections, index);
-  PRISM_GPU(gpu::lastError());
-  args.qkv0 = {projections.data, projections.limit};
-  const ProjectedAttentionArgs mapped{
-      args, {index.owners, static_cast<size_t>(index.tokens)}, {index.cache.qkv.data, index.cache.qkv.limit}};
-  launchGroups<kWidthProjected.width, false, true, EventKeys::kProjected, true>(
-      mapped, groupRows, headPairs, stream, std::make_integer_sequence<int, kAttentionGroups>{});
+  forProjectedWidth(hidden, [&](auto width) {
+    constexpr int H = decltype(width)::value;
+    projectDistinctInputs<H>
+        <<<dim3(blocks), dim3(tile::kThreads), 0, stream>>>(args, index.sources(), index.count(), projections, index);
+    PRISM_GPU(gpu::lastError());
+    args.qkv0 = {projections.data, projections.limit};
+    const ProjectedAttentionArgs mapped{
+        args, {index.owners, static_cast<size_t>(index.tokens)}, {index.cache.qkv.data, index.cache.qkv.limit}};
+    launchGroups<H, false, true, EventKeys::kProjected, true>(mapped, groupRows, headPairs, stream,
+                                                              std::make_integer_sequence<int, kAttentionGroups>{});
+  });
 }
 
 }  // namespace prism

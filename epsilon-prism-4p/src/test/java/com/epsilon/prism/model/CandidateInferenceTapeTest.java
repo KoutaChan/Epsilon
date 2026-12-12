@@ -11,6 +11,7 @@ import ai.djl.training.ParameterStore;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
 import com.epsilon.prism.backend.HipFixtures;
+import java.util.Arrays;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -20,7 +21,7 @@ public class CandidateInferenceTapeTest {
   /** 候補の区分を持つ形のアーム。 */
   @DataProvider
   public static Object[][] segmentArms() {
-    return java.util.Arrays.stream(ShapeArm.values())
+    return Arrays.stream(ShapeArm.values())
         .filter(arm -> arm.shape() instanceof PrismShape.V4)
         .map(arm -> new Object[] {arm})
         .toArray(Object[][]::new);

@@ -9,6 +9,9 @@ final class InputColumn {
     void write(RowFacts row, InputColumn column);
   }
 
+  /** 行の事実からは何も書かない書き手。ライターが遷移と一緒に書く列に使う。 */
+  static final Source WITH_TRANSITIONS = (row, column) -> {};
+
   interface Field extends FieldSpec.BoundedField {
     Source source();
 
@@ -73,6 +76,13 @@ final class InputColumn {
   void count(int token, int repeat, int value) {
     draft[first + token * stride + Objects.checkIndex(repeat, spec.repeats())] =
         (byte) Objects.checkIndex(value, spec.vocabulary());
+  }
+
+  void flags(RowFacts row, int repeat, long mask) {
+    int offset = first + Objects.checkIndex(repeat, spec.repeats());
+    for (long rest = mask; rest != 0; rest &= rest - 1) {
+      draft[offset + row.token(Long.numberOfTrailingZeros(rest)) * stride] = 1;
+    }
   }
 
   void flags(RowFacts row, long mask) {

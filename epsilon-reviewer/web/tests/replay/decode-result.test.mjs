@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
 import { ReviewFormatError } from "../../src/features/replay/model/formatError.ts";
 import {
@@ -9,11 +9,11 @@ import {
   discardAction,
   event,
   hora,
+  northExtractionDocument,
   player,
   resultDocument,
   round,
   table,
-  northExtractionDocument,
 } from "./fixtures.mjs";
 
 function sample() {
@@ -150,6 +150,23 @@ test("a document decodes in one pass and borrows its arrays and objects", () => 
   assert.equal(decoded.steps[2].set, source.steps[2]);
   assert.equal(decoded.steps[7].outcome, source.steps[7].outcome);
   assert.equal(decoded.steps[3].outcome, null);
+});
+
+test("a document keeps the reward its model learned and a document without one has none", () => {
+  const reward = { unit: "TENHOU_PT", scale: 135, ranks: [90, 45, 0, -135] };
+  const document = sample();
+  document.model.reward = reward;
+  assert.deepEqual(decodeResult(document).model.reward, reward);
+  assert.equal(decodeResult(sample()).model.reward, undefined);
+  for (const broken of [
+    { ...reward, unit: "POINT" },
+    { ...reward, scale: 0 },
+    { ...reward, ranks: [] },
+  ]) {
+    const bad = sample();
+    bad.model.reward = broken;
+    assert.throws(() => decodeResult(bad), ReviewFormatError);
+  }
 });
 
 test("a valued document keeps its temperature and accepts value losses above one", () => {

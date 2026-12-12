@@ -56,6 +56,82 @@ public class RowCodecTest {
     }
   }
 
+  /**
+   * 候補の全ての手を測ったラベル行（傾向が NaN の、前からある形の行）は、読み書きしても傾向が NaN のままで、残りの手を確率で測った行とは
+   * 読まれない。残りの手を確率で測った行は、必ず測る手と確率を保って読み書きできる。根の記録は、傾向があっても確率で測った行ではない。
+   * 確率が (0, 1] に無い行、打った手が必ず測る手に無い行、必ず測る手に値の無い行は作れない。
+   */
+  @Test
+  public void thinnedLabelRowsKeepTheirAlwaysActionsAndFullRowsStayFull() throws IOException {
+    RowCodec codec = new RowCodec(FEATURES, TENHOU_4P);
+    int checked = 0;
+    for (Row template : rows(120)) {
+      int actions = template.actions();
+      int played = template.played();
+      if (actions < 4) {
+        continue;
+      }
+      boolean[] every = new boolean[actions];
+      Arrays.fill(every, true);
+      Row full = label(template, every, (1 << actions) - 1, Float.NaN);
+      assertFalse(full.thinned());
+      Row fullRead = codec.decode(ByteBuffer.wrap(codec.encode(full)));
+      assertRow(fullRead, full);
+      assertFalse(fullRead.thinned());
+      assertTrue(Float.isNaN(fullRead.propensity()));
+
+      // 打った手とその次の手を必ず測り、その次の手を確率で測って当たり、残りは測らない
+      int second = (played + 1) % actions;
+      int sampled = (played + 2) % actions;
+      boolean[] measured = new boolean[actions];
+      measured[played] = measured[second] = measured[sampled] = true;
+      int always = 1 << played | 1 << second;
+      Row thinned = label(template, measured, always, 0.25f);
+      assertTrue(thinned.thinned());
+      Row read = codec.decode(ByteBuffer.wrap(codec.encode(thinned)));
+      assertRow(read, thinned);
+      assertTrue(read.thinned());
+      assertEquals(read.propensity(), 0.25f);
+      for (int action = 0; action < actions; action++) {
+        assertEquals(read.always(action), action == played || action == second);
+        assertEquals(read.measured(action), measured[action]);
+      }
+      assertEquals(RowCodec.index(read, 0).measured(), 3);
+
+      Row root =
+          new Row(
+              template.gameId(),
+              template.decisionId(),
+              template.decisionClass(),
+              template.purpose(),
+              Row.Source.ROOT,
+              played,
+              thinned.values(),
+              thinned.prior(),
+              always,
+              second,
+              0.5f,
+              0.0075f,
+              -1,
+              thinned.ledger(),
+              thinned.outcomes(),
+              thinned.oracle(),
+              thinned.observation());
+      assertFalse(root.thinned());
+
+      expectThrows(IllegalArgumentException.class, () -> label(template, measured, always, 0f));
+      expectThrows(IllegalArgumentException.class, () -> label(template, measured, always, 1.5f));
+      expectThrows(
+          IllegalArgumentException.class, () -> label(template, measured, 1 << second, 0.25f));
+      int unmeasured = (played + 3) % actions;
+      expectThrows(
+          IllegalArgumentException.class,
+          () -> label(template, measured, always | 1 << unmeasured, 0.25f));
+      checked++;
+    }
+    assertTrue(checked > 50, "rows " + checked);
+  }
+
   @Test
   public void brokenFramesAndUnwritableRowsAreRejected() {
     RowCodec codec = new RowCodec(FEATURES, TENHOU_4P);
@@ -225,6 +301,47 @@ public class RowCodecTest {
         outcomes,
         oracle,
         observation);
+  }
+
+  /**
+   * {@code row} の O と p0 を持つ主経路のラベル行を作る。{@code measured} の手だけに値と帳簿を入れる。
+   *
+   * @param support 行の候補集合のフィールド
+   * @param propensity 行の傾向のフィールド
+   */
+  private static Row label(Row row, boolean[] measured, int support, float propensity) {
+    int actions = row.actions();
+    float[] values = new float[actions];
+    float[] ledger = new float[actions * FEATURES];
+    Arrays.fill(values, Float.NaN);
+    Arrays.fill(ledger, Float.NaN);
+    for (int action = 0; action < actions; action++) {
+      if (!measured[action]) {
+        continue;
+      }
+      values[action] = 0.125f * action - 0.5f;
+      for (int feature = 0; feature < FEATURES; feature++) {
+        ledger[action * FEATURES + feature] = 0.25f * feature - action;
+      }
+    }
+    return new Row(
+        row.gameId(),
+        row.decisionId(),
+        row.decisionClass(),
+        row.purpose(),
+        Row.Source.MAIN,
+        row.played(),
+        values,
+        row.prior(),
+        support,
+        -1,
+        Float.NaN,
+        propensity,
+        -1,
+        ledger,
+        new long[actions * OutcomeCodec.WORDS],
+        row.oracle(),
+        row.observation());
   }
 
   private static Row withLedger(Row row, float[] ledger) {

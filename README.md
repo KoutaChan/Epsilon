@@ -28,6 +28,8 @@ Epsilonは、JavaとDJL / PyTorchを使ったリーチ麻雀AIです。牌譜か
 | Epsilon-Nano (Outdated)                       |   **4,725,700**（約4.73M） |
 | Epsilon (Outdated)                            | **10,699,636**（約10.70M） |
 | [Epsilon-Prism (v2)](epsilon-prism/README.md) |   **1,939,604**（約1.94M） |
+| [Epsilon-Prism (v3)](epsilon-prism/README.md) |   **4,885,999**（約4.89M） |
+| [Epsilon-Prism (v4)](epsilon-prism/README.md) |   **3,957,228**（約3.96M） |
 
 - [Epsilon AI レビュアー](epsilon-reviewer/README.md)：牌譜をAIで解析し、行動の候補を確認できます。
 

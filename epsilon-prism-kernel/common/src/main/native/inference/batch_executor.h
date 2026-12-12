@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "inference_device.h"
+#include "board_mixing.h"
 #include "execution_plan.h"
 #include "workspace_layout.h"
 #include "packed_weights.h"
@@ -95,6 +96,17 @@ class Plan {
   void countGroupRows(const char* rowColumn, const BatchShape& batch);
   void validate(const BatchShape& batch) const;
   void chooseHotOffsets(const void* input, const BatchShape& batch);
+  // 盤の近傍の集合と作業領域をデバイスに確保する。
+  void allocateBoard();
+  // pack の候補の重みの後ろに並ぶ盤の段の重みを照合し、デバイスの上の位置を返す。
+  std::vector<board::BoardWeights> inspectBoardWeights(const char* host, size_t bytes, const PackHeader& header) const;
+  // 牌の残差に盤の段を 1 つ通す。nextGain があれば、次の層が牌から読む正規化の出力もそのゲインで作り直す。
+  void mixBoard(int stage, const BatchShape& batch, const float* nextGain = nullptr);
+  // 入口の段を通す。層 0 の射影を埋め込みに折り込む幅では、固定トークンの層 0 の QKV を正規化した残差から作る。
+  // 折り込まない幅では、層 0 が牌から読む正規化の出力を作り直す。
+  void prepareBoard(const BatchShape& batch);
+  // 層の後の段を通し、牌の正規化の出力を作り直す。
+  void mixBoardAfterLayer(int layer, const BatchShape& batch, const MlpArgs& args);
   void publishHotOffsets(CandidateOffsetCache& cache);
 
   // デバイスのメモリを解放する（今のデバイスが device_ であること）。
@@ -157,6 +169,10 @@ class Plan {
   PackedWeights packed_;
   void launchRereadKeys(const BatchShape& batch);
   uint16_t* countWorkspace_ = nullptr;
+  char* boardStorage_ = nullptr;
+  uint16_t* boardScratch_ = nullptr;
+  board::Neighbors boardNeighbors_{};
+  std::vector<board::BoardWeights> boardWeights_;
   uint16_t* candidateAttention_ = nullptr;
   std::unique_ptr<CandidateOffsetCache> candidateOffsets_;
   char* workspace_ = nullptr;

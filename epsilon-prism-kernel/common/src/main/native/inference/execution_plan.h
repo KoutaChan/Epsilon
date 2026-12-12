@@ -1,6 +1,7 @@
 #pragma once
 
 #include "weight_pack_format.h"
+#include "board_layout.h"
 #include "candidate_segments.h"
 
 #include <array>
@@ -86,7 +87,12 @@ struct PlanShape {
   size_t inputBytes;
   size_t weightBytes;
   PlanOptions options{};
+  // 盤の段（宣言が盤を持つときだけ boards が正）と、クエリの牌 × キーの牌の順に並べた近傍の組のビット。
+  board::Shape board{};
+  std::vector<int> memberships;
   std::shared_ptr<const schema::Model> declaration{};
+
+  bool hasBoard() const { return board.boards > 0; }
 
   int hidden() const { return architecture.hidden; }
   int attention() const { return architecture.attention(); }

@@ -9,6 +9,7 @@ import com.epsilon.agent.facts.TileCounts;
 import com.epsilon.agent.facts.WaitScores.Method;
 import com.epsilon.agent.facts.WaitScores.WinningTile;
 import com.epsilon.agent.observe.Observation;
+import com.epsilon.agent.observe.ObservationSchema.EventKind;
 import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.engine.Boundary;
@@ -23,7 +24,10 @@ import com.epsilon.mahjong.rules.RoundOutcome;
 import com.epsilon.mahjong.rules.Settlement;
 import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.mahjong.rules.Vocabulary;
 import com.epsilon.mahjong.score.HandScorer;
+import com.epsilon.mahjong.score.MeldSets;
+import com.epsilon.mahjong.score.MeldYaku;
 import com.epsilon.mahjong.score.RiichiState;
 import com.epsilon.mahjong.score.WinContext;
 import com.epsilon.mahjong.score.WinScore;
@@ -34,9 +38,14 @@ import com.epsilon.prism.TableWalk;
 import com.epsilon.prism.core.SuitSymmetry;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
 import com.epsilon.prism.input.InputBlob.Tensor;
+import com.epsilon.prism.input.InputSchema.DiscardExact;
+import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TileField;
+import com.epsilon.prism.input.InputSchema.TransitionField;
+import com.epsilon.prism.input.InputSchema.TransitionScalar;
 import com.epsilon.prism.input.WaitScoring.Stance;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import org.slf4j.Logger;
@@ -162,6 +171,367 @@ public class DerivationTest {
     for (int live = 0; live <= 136; live++) {
       float normalized = live / 136.0f;
       assertEquals(bits(PriorFeatures.ukeire(live)), bits(136.0f * normalized), "ukeire " + live);
+    }
+  }
+
+  /** 相手の手が変わってから通った牌の印を、イベントを前から読んだ結果と総当たりで照合する。 */
+  @Test(timeOut = 1_200_000)
+  public void tilesPassedSinceAHandChangedMatchTheEvents() {
+    Readings check = new Readings();
+    int games = variant == TENHOU_3P ? 150 : 60;
+    new TableWalk(variant, TableWalk.Policy.GREEDY).run(greedySeed + 20_000, games, check);
+    new TableWalk(variant, TableWalk.Policy.CALLS).run(callsSeed + 20_000, games, check);
+    log.info(check.summary());
+    assertTrue(check.decisions > 100_000, "decisions " + check.decisions);
+    assertTrue(check.passed > 0, "passed tiles " + check.passed);
+    assertTrue(check.beyondCycle > 0, "tiles passed before the last discard " + check.beyondCycle);
+    assertTrue(check.beforeRiichi > 0, "tiles passed before a riichi " + check.beforeRiichi);
+    assertTrue(check.afterMeld > 0, "hands last changed by a meld " + check.afterMeld);
+    assertTrue(check.unchanged > 0, "hands not changed yet " + check.unchanged);
+    if (variant == TENHOU_3P) {
+      assertTrue(check.afterNuki > 0, "hands last changed by a taken-out north " + check.afterNuki);
+    }
+  }
+
+  /** 読みの事実を足した形式の入力を、イベントを前から読んで作った値と照合する。 */
+  private final class Readings implements TableWalk.Visitor {
+    private final RowEncoder encoder =
+        new RowEncoder(InputFormat.of(variant, EnumSet.of(InputFeature.READING_FACTS)));
+    private final Observation.EventRecord record = new Observation.EventRecord();
+    private final long[] sinceDiscard = new long[seats];
+    private final long[] sinceRiichi = new long[seats];
+    private final long[] sinceChange = new long[seats];
+    private final boolean[] declared = new boolean[seats];
+    private final EventKind[] lastChange = new EventKind[seats];
+    private long decisions;
+    private long passed;
+    private long beyondCycle;
+    private long beforeRiichi;
+    private long afterMeld;
+    private long afterNuki;
+    private long unchanged;
+
+    @Override
+    public void decision(Engine engine, int slot) {
+      Observation read = encoder.encode(engine, slot);
+      history(read);
+      for (int seat = 1; seat < seats; seat++) {
+        passed += Long.bitCount(sinceChange[seat]);
+        beyondCycle += Long.bitCount(sinceChange[seat] & ~sinceDiscard[seat]);
+        if (declared[seat]) beforeRiichi += Long.bitCount(sinceChange[seat] & ~sinceRiichi[seat]);
+        if (lastChange[seat] == null) unchanged++;
+        if (lastChange[seat] == EventKind.MELD) afterMeld++;
+        if (lastChange[seat] == EventKind.NUKI) afterNuki++;
+        for (int kind = 0; kind < Tiles.KINDS; kind++) {
+          if (variant.tiles().copies(kind) == 0) continue;
+          assertEquals(
+              encoder.tile(
+                  encoder.tokenizer.canonicalTile(kind), TileField.PASSED_SINCE_CHANGE, seat - 1),
+              Tiles.contains(sinceChange[seat], kind) ? 1 : 0,
+              "kind "
+                  + kind
+                  + " passed since the hand of seat "
+                  + seat
+                  + " changed, decision "
+                  + decisions);
+        }
+      }
+      decisions++;
+    }
+
+    /** イベントを前から読み、席ごとに、最後の打牌の後・立直の後・最後に手が変わった後にほかの席が捨てた牌を作る。 */
+    private void history(Observation read) {
+      Arrays.fill(sinceDiscard, 0L);
+      Arrays.fill(sinceRiichi, 0L);
+      Arrays.fill(sinceChange, 0L);
+      Arrays.fill(declared, false);
+      Arrays.fill(lastChange, null);
+      for (int e = 0; e < read.events(); e++) {
+        read.readEvent(e, record);
+        int author = record.author();
+        if (record.kind() != EventKind.DISCARD) {
+          sinceChange[author] = 0L;
+          lastChange[author] = record.kind();
+          continue;
+        }
+        long bit = Tiles.bit(record.discardTile());
+        for (int seat = 0; seat < seats; seat++) {
+          if (seat == author) continue;
+          sinceDiscard[seat] |= bit;
+          sinceChange[seat] |= bit;
+          if (declared[seat]) sinceRiichi[seat] |= bit;
+        }
+        sinceDiscard[author] = 0L;
+        if (!record.discardTsumogiri()) {
+          sinceChange[author] = 0L;
+          lastChange[author] = EventKind.DISCARD;
+        }
+        if (record.discardRiichi()) declared[author] = true;
+      }
+    }
+
+    private String summary() {
+      return String.format(
+          Locale.ROOT,
+          "%s tiles passed since a hand changed: decisions=%d passed=%d beyondCycle=%d"
+              + " beforeRiichi=%d afterMeld=%d afterNuki=%d unchanged=%d",
+          variant,
+          decisions,
+          passed,
+          beyondCycle,
+          beforeRiichi,
+          afterMeld,
+          afterNuki,
+          unchanged);
+    }
+  }
+
+  /** 席に書いたまだ作れる役を、エンジンの持つ各席の面子から求めた値と照合する。 */
+  @Test(timeOut = 1_200_000)
+  public void possibleYakuMatchTheEngineMelds() {
+    PossibleYaku check = new PossibleYaku();
+    int games = variant == TENHOU_3P ? 60 : 30;
+    new TableWalk(variant, TableWalk.Policy.CALLS).run(callsSeed + 30_000, games, check);
+    new TableWalk(variant, TableWalk.Policy.GREEDY).run(greedySeed + 30_000, games, check);
+    log.info(check.summary());
+    assertTrue(check.decisions > 40_000, "decisions " + check.decisions);
+    for (MeldYaku yaku : check.vocabulary.constants()) {
+      assertTrue(check.impossible[yaku.ordinal()] > 0, "impossible " + yaku);
+    }
+  }
+
+  /** エンジンの各席の面子を {@link MeldSets} にまとめ、入力の席のトークンと比べる。 */
+  private final class PossibleYaku implements TableWalk.Visitor {
+    private final RowEncoder encoder =
+        new RowEncoder(InputFormat.of(variant, EnumSet.of(InputFeature.YAKU_FACTS)));
+    private final Vocabulary<MeldYaku> vocabulary = Vocabulary.of(MeldYaku.class, variant);
+    private final MeldSets sets = new MeldSets(variant);
+    private final long[] impossible = new long[MeldYaku.values().length];
+    private long decisions;
+    private long melded;
+
+    @Override
+    public void decision(Engine engine, int slot) {
+      encoder.encode(engine, slot);
+      int observer = engine.decisions().seat(slot);
+      SeatView view = engine.view(observer);
+      for (int relative = 0; relative < seats; relative++) {
+        int seat = (observer + relative) % seats;
+        sets.clear();
+        for (int meld = 0; meld < view.meldCount(seat); meld++) {
+          sets.add(Meld.of(view.meld(seat, meld)));
+        }
+        melded += sets.count() > 0 ? 1 : 0;
+        for (int index = 0; index < vocabulary.size(); index++) {
+          MeldYaku yaku = vocabulary.get(index);
+          boolean possible = sets.possible(yaku);
+          impossible[yaku.ordinal()] += possible ? 0 : 1;
+          assertEquals(
+              encoder.seat(relative, SeatField.POSSIBLE_YAKU, index),
+              possible ? 1 : 0,
+              yaku + " of relative seat " + relative + ", decision " + decisions);
+        }
+      }
+      decisions++;
+    }
+
+    private String summary() {
+      StringBuilder line = new StringBuilder();
+      for (MeldYaku yaku : vocabulary.constants()) {
+        line.append(' ').append(yaku).append('=').append(impossible[yaku.ordinal()]);
+      }
+      return String.format(
+          Locale.ROOT,
+          "%s possible yaku: decisions=%d meldedSeats=%d impossible:%s",
+          variant,
+          decisions,
+          melded,
+          line);
+    }
+  }
+
+  /** 牌に書いた打った後の手の事実を、同じ行の、その牌を立直せずに打つ遷移の列と照合する。 */
+  @Test(timeOut = 1_200_000)
+  public void discardFactsMatchTheDiscardTransitions() {
+    DiscardFacts check = new DiscardFacts();
+    int games = variant == TENHOU_3P ? 60 : 30;
+    new TableWalk(variant, TableWalk.Policy.CALLS).run(callsSeed + 40_000, games, check);
+    new TableWalk(variant, TableWalk.Policy.GREEDY).run(greedySeed + 40_000, games, check);
+    log.info(check.summary());
+    assertTrue(check.discards > 100_000, "discards " + check.discards);
+    assertTrue(check.tenpai > 1_000, "tenpai discards " + check.tenpai);
+    assertTrue(check.yakuWaits > 100, "discards with yaku waits " + check.yakuWaits);
+    assertTrue(check.furiten > 0, "furiten discards " + check.furiten);
+    assertTrue(check.riichi > 100, "riichi discards " + check.riichi);
+    assertTrue(check.redAndPlain > 0, "kinds discarded as red and as plain " + check.redAndPlain);
+    assertTrue(
+        check.withoutDiscards > 1_000, "decisions without discards " + check.withoutDiscards);
+  }
+
+  /** 牌のトークンの打った後の手の事実を、同じ行の遷移のフィールド・数値・厳密な値と比べる。 */
+  private final class DiscardFacts implements TableWalk.Visitor {
+    private final RowEncoder encoder =
+        new RowEncoder(InputFormat.of(variant, EnumSet.of(InputFeature.DISCARD_FACTS)));
+    private final TileField[] fields =
+        encoder.format.tile().fields().stream()
+            .filter(field -> field.feature() == InputFeature.DISCARD_FACTS)
+            .toArray(TileField[]::new);
+    private final int[] dama = new int[Tiles.KINDS];
+    private long decisions;
+    private long discards;
+    private long tenpai;
+    private long yakuWaits;
+    private long furiten;
+    private long riichi;
+    private long redAndPlain;
+    private long withoutDiscards;
+
+    @Override
+    public void decision(Engine engine, int slot) {
+      Observation read = encoder.encode(engine, slot);
+      Arrays.fill(dama, -1);
+      long declarable = 0L;
+      long red = 0L;
+      long plain = 0L;
+      for (int action = 0; action < read.legalActions(); action++) {
+        Action chosen = read.action(action);
+        if (chosen.type() == Action.Type.RIICHI_DAHAI) {
+          declarable |= Tiles.bit(chosen.tile());
+        }
+        if (chosen.type() != Action.Type.DAHAI) {
+          continue;
+        }
+        if (chosen.selection().red()) {
+          red |= Tiles.bit(chosen.tile());
+        } else {
+          plain |= Tiles.bit(chosen.tile());
+        }
+        if (dama[chosen.tile()] < 0 || !chosen.selection().red()) {
+          dama[chosen.tile()] = action;
+        }
+      }
+      redAndPlain += Long.bitCount(red & plain);
+      long written = 0L;
+      for (int kind = 0; kind < Tiles.KINDS; kind++) {
+        if (dama[kind] < 0) {
+          continue;
+        }
+        int token = encoder.tokenizer.canonicalTile(kind);
+        written |= 1L << token;
+        discard(read, token, dama[kind], (declarable & Tiles.bit(kind)) != 0L);
+      }
+      assertEquals(declarable & ~kinds(dama), 0L, "riichi discards without a dama discard");
+      for (int token = 0; token < encoder.format.tiles(); token++) {
+        if ((written & 1L << token) != 0L) {
+          continue;
+        }
+        for (TileField field : fields) {
+          for (int repeat = 0; repeat < encoder.format.tile().spec(field).repeats(); repeat++) {
+            assertEquals(
+                encoder.tile(token, field, repeat),
+                0,
+                field + " of token " + token + " without a discard, decision " + decisions);
+          }
+        }
+      }
+      withoutDiscards += written == 0L ? 1 : 0;
+      decisions++;
+    }
+
+    /** 1 つの牌のトークンを、その牌を立直せずに打つ手の遷移と比べる。 */
+    private void discard(Observation read, int token, int action, boolean declarable) {
+      assertEquals(read.transitionsOf(read.representative(action)), 1, "discard transitions");
+      int transition = encoder.column(action, ActionColumn.FIRST_TRANSITION);
+      String where = read.action(action) + ", decision " + decisions;
+      assertTrue(encoder.tile(token, TileField.DISCARD_SHANTEN) > 0, "shanten of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_SHANTEN),
+          encoder.transition(transition, TransitionField.SHANTEN),
+          "shanten of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_UKEIRE_KINDS),
+          encoder.transition(transition, TransitionField.UKEIRE_KINDS),
+          "ukeire kinds of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_WAIT_KINDS),
+          encoder.transition(transition, TransitionField.WAIT_KINDS),
+          "wait kinds of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_FURITEN),
+          encoder.transition(transition, TransitionField.FURITEN),
+          "furiten of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_DORA),
+          encoder.transition(transition, TransitionField.DORA),
+          "dora of " + where);
+      assertEquals(
+          (float) encoder.tile(token, TileField.DISCARD_TENPAI),
+          encoder.discardExact(transition, DiscardExact.TENPAI),
+          0f,
+          "tenpai of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_RIICHI), declarable ? 1 : 0, "riichi of " + where);
+      TransitionScalar[] hits = {
+        TransitionScalar.HIT_WITHIN_1, TransitionScalar.HIT_WITHIN_2, TransitionScalar.HIT_WITHIN_3
+      };
+      int previous = 0;
+      for (int draws = 0; draws < hits.length; draws++) {
+        int level = encoder.tile(token, TileField.DISCARD_HIT_WITHIN, draws);
+        assertEquals(
+            (float) level / InputSchema.PROBABILITY_LEVELS,
+            encoder.transitionScalar(transition, hits[draws]),
+            0.5f / InputSchema.PROBABILITY_LEVELS + 1f / 512,
+            "hit within " + (draws + 1) + " draws of " + where);
+        assertTrue(level >= previous, "hit levels of " + where);
+        previous = level;
+      }
+      float unit = encoder.format.tile().spec(TileField.DISCARD_LIVE_WAITS).unit();
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_LIVE_WAITS) / unit,
+          encoder.discardExact(transition, DiscardExact.LIVE_WAITS),
+          0f,
+          "live waits of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_LIVE_RON_YAKU_WAITS) / unit,
+          encoder.transitionScalar(transition, TransitionScalar.LIVE_RON_YAKU_WAITS),
+          0f,
+          "live ron yaku waits of " + where);
+      assertEquals(
+          encoder.tile(token, TileField.DISCARD_LIVE_TSUMO_YAKU_WAITS) / unit,
+          encoder.transitionScalar(transition, TransitionScalar.LIVE_TSUMO_YAKU_WAITS),
+          0f,
+          "live tsumo yaku waits of " + where);
+      discards++;
+      tenpai += encoder.tile(token, TileField.DISCARD_TENPAI);
+      yakuWaits += encoder.tile(token, TileField.DISCARD_LIVE_RON_YAKU_WAITS) > 0 ? 1 : 0;
+      furiten += encoder.tile(token, TileField.DISCARD_FURITEN) > 0 ? 1 : 0;
+      riichi += declarable ? 1 : 0;
+    }
+
+    private static long kinds(int[] actions) {
+      long kinds = 0L;
+      for (int kind = 0; kind < actions.length; kind++) {
+        if (actions[kind] >= 0) {
+          kinds |= Tiles.bit(kind);
+        }
+      }
+      return kinds;
+    }
+
+    private String summary() {
+      return String.format(
+          Locale.ROOT,
+          "%s discard facts: decisions=%d discards=%d tenpai=%d yakuWaits=%d furiten=%d riichi=%d"
+              + " redAndPlain=%d withoutDiscards=%d",
+          variant,
+          decisions,
+          discards,
+          tenpai,
+          yakuWaits,
+          furiten,
+          riichi,
+          redAndPlain,
+          withoutDiscards);
     }
   }
 

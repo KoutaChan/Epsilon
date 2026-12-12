@@ -34,6 +34,9 @@ public class EncoderLayer extends Module {
   /** Attention のロジットに掛ける倍率（1/√16）。 */
   static final double SCALE = 1.0 / Math.sqrt(PrismShape.HEAD_WIDTH);
 
+  /** 関係のバイアスの表のパラメーターの名前。 */
+  static final String RELATION = "relation";
+
   /** ネットワークの中の層の番号（最初の層が 0）。 */
   private final int layer;
 
@@ -128,7 +131,7 @@ public class EncoderLayer extends Module {
     attentionNorm = gain("attentionNorm", hidden);
     qkv = weight("qkv", new Shape(3L * attention, hidden));
     qkvBias = bias("qkvBias", 3 * attention);
-    relation = zeros("relation", new Shape(RelationClass.ROWS, heads));
+    relation = zeros(RELATION, new Shape(RelationClass.ROWS, heads));
     output = weight("output", new Shape(hidden, attention));
     outputBias = bias("outputBias", hidden);
     sharedFfn =
@@ -263,8 +266,7 @@ public class EncoderLayer extends Module {
                 context.fp32(relation),
                 heads,
                 RelationClass.ENTRIES,
-                SCALE,
-                causalFixedTokens());
+                SCALE);
     return attended;
   }
 
@@ -278,10 +280,6 @@ public class EncoderLayer extends Module {
   /** 記録を使わずに Attention を計算する。GPU でも CPU でも djl-rocm の packed 演算を使う。 */
   NDArray eager(Context context, NDArray query, NDArray keyValue, NDArray mask, NDArray codes) {
     return packed(query, keyValue, mask, codes, packedTable(context));
-  }
-
-  int causalFixedTokens() {
-    return 0;
   }
 
   NDArray packedTable(Context context) {

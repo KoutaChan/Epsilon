@@ -1,4 +1,4 @@
 package com.epsilon.reviewer.api;
 
-/** フィールドを持たない操作の要求。 */
+/** フィールドを持たない操作のリクエスト。 */
 public record NoRequest() {}

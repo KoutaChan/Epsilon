@@ -70,7 +70,8 @@ final class PublishStep implements Step<PrismIteration> {
         PrismNetwork average =
             PrismNetwork.load(Snapshot.model(run.snapshot(iteration.start())), cpu);
         average.mixIn(PrismNetwork.load(learned, cpu), step.eta());
-        Snapshot.fillAveraged(part, learned, average, record, params);
+        Snapshot.fillAveraged(
+            part, learned, average, iteration.settings().reward(), record, params);
       }
       LOG.info(
           "t={} averaged version {}: scheme={} eta={}",

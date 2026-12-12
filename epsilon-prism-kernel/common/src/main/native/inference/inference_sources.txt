@@ -1,4 +1,5 @@
 batch_executor.cu
+board_mixing.cu
 candidate_attention.cu
 candidate_counts.cu
 candidate_dictionary.cu

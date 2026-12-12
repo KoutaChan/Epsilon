@@ -6,14 +6,18 @@ import com.epsilon.agent.observe.Observation;
 import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.mahjong.rules.Vocabulary;
+import com.epsilon.mahjong.score.MeldYaku;
 import com.epsilon.mahjong.score.RiichiState;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.prism.Limits;
 import com.epsilon.prism.input.InputSchema.ActionRole;
 import com.epsilon.prism.input.InputSchema.DiscardExact;
 import com.epsilon.prism.input.InputSchema.Furiten;
+import com.epsilon.prism.input.InputSchema.PassedAbort;
 import com.epsilon.prism.input.InputSchema.RiichiExact;
 import com.epsilon.prism.input.InputSchema.SeatField;
+import com.epsilon.prism.input.InputSchema.TileField;
 import com.epsilon.prism.input.InputSchema.TransitionField;
 import com.epsilon.prism.input.InputSchema.TransitionScalar;
 import com.epsilon.prism.input.InputSchema.WaitClass;
@@ -37,6 +41,16 @@ public final class Tokenizer implements InputFormat.RowWriter {
 
   private static final DiscardExact[] DISCARD_EXACTS = DiscardExact.values();
   private final WinExact[] winFields;
+
+  /** 遷移に、打牌が通ったら起きる途中流局を書く形式なら true。 */
+  private final boolean abortiveDiscards;
+
+  /** 席に書くまだ作れる役の語彙。形式が {@link InputFeature#YAKU_FACTS} を持たなければ null。 */
+  private final Vocabulary<MeldYaku> possibleYaku;
+
+  /** 牌のトークンに、その牌を打った後の手の事実を書く形式なら true。 */
+  private final boolean discardFacts;
+
   private static final RiichiExact[] RIICHI_EXACTS = RiichiExact.values();
 
   private final int[] firstTransition = new int[Limits.MAX_LEGAL_ACTIONS];
@@ -48,6 +62,9 @@ public final class Tokenizer implements InputFormat.RowWriter {
   private boolean waitOffered;
   private int passAction;
 
+  /** この行で、打った後の手の事実をもう書いた牌の種類。 */
+  private long discardFactsWritten;
+
   public Tokenizer(Variant variant) {
     this(InputSchema.of(variant));
   }
@@ -56,52 +73,20 @@ public final class Tokenizer implements InputFormat.RowWriter {
     this.schema = schema;
     writer = new RowInputWriter(schema);
     winFields = schema.winFields().constants().toArray(WinExact[]::new);
+    abortiveDiscards = schema.has(InputFeature.ABORTIVE_DISCARDS);
+    possibleYaku =
+        schema.has(InputFeature.YAKU_FACTS)
+            ? Vocabulary.of(MeldYaku.class, schema.variant())
+            : null;
+    discardFacts = schema.has(InputFeature.DISCARD_FACTS);
     facts = new RowFacts(schema);
   }
 
   @Override
   public void write(Observation o, HostInputs batch, int row) {
-    write(o, null, batch, row);
-  }
-
-  @Override
-  public void write(Observation o, EventHistory history, HostInputs batch, int row) {
     RowInputWriter out = writer.bind(batch.input(), row);
-    var prefix = batch.input().publication(row);
-    if (prefix != null) {
-      if (prefix.records != o.events() || prefix.end != o.publicEvents()) {
-        throw new IllegalStateException("event publication does not match the observation");
-      }
-      var previous = EventHistory.Bytes.find(schema, prefix);
-      long extent = previous == null ? 0 : previous.extent();
-      facts.load(o, (int) (extent >>> Integer.SIZE));
-      facts.fromPosition = (int) extent;
-      out.writePublished(facts, previous, prefix);
-      writeRest(o, out);
-    } else if (history != null && history.acquire(schema)) {
-      try {
-        facts.load(o, history.match(o));
-        history.settle(o, facts.settledRecords);
-        out.restoreEvents(history, facts.fromPosition);
-        out.writeColumns(facts);
-        out.saveEvents(history, facts.settledPositions);
-        writeRest(o, out);
-      } finally {
-        history.release();
-      }
-    } else {
-      write(o, out);
-    }
-  }
-
-  private void write(Observation o, RowInputWriter out) {
     facts.load(o);
     out.writeColumns(facts);
-    writeRest(o, out);
-  }
-
-  /** 列の後の、席・遷移・手を書いて行を写す。 */
-  private void writeRest(Observation o, RowInputWriter out) {
     writeSeats(o, out);
     out.prepareCodes(facts);
     writeActions(o, out);
@@ -141,6 +126,12 @@ public final class Tokenizer implements InputFormat.RowWriter {
       token.flag(SeatField.OPEN_TANYAO, facts.seats.tanyao(seat));
       token.count(SeatField.OPEN_DORA, facts.seats.openDora(seat));
       token.flag(SeatField.NAGASHI, facts.seats.nagashi(seat));
+      if (possibleYaku != null) {
+        for (int index = 0; index < possibleYaku.size(); index++) {
+          token.flag(
+              SeatField.POSSIBLE_YAKU, index, facts.seats.possible(seat, possibleYaku.get(index)));
+        }
+      }
       if (seat != 0) {
         for (ScoreLadder.Pass pass : PASSES) {
           token.value(PASS_FIELDS[pass.ordinal()], facts.ladder.grade(seat, pass));
@@ -179,6 +170,7 @@ public final class Tokenizer implements InputFormat.RowWriter {
             || kind == EngineDecisionKind.CHANKAN
             || kind == EngineDecisionKind.NUKI_RESPONSE;
     waitOffered = response && (facts.currentWaits & Tiles.bit(o.lastEventTile())) != 0L;
+    discardFactsWritten = 0L;
     int transition = 0;
     for (int action = 0; action < actions; action++) {
       Action chosen = o.action(action);
@@ -254,6 +246,9 @@ public final class Tokenizer implements InputFormat.RowWriter {
     }
     field.flag(TransitionField.MENZEN, after.isMenzen());
     field.count(TransitionField.DORA, after.dora());
+    if (abortiveDiscards) {
+      field.value(TransitionField.ABORTS, PassedAbort.of(facts.abortIfPassed(chosen, discard)));
+    }
     long ukeire = 0L;
     long waitMask = 0L;
     Stance stance = Stance.DAMA;
@@ -282,13 +277,37 @@ public final class Tokenizer implements InputFormat.RowWriter {
         priorShanten[action] = facts.shapes.minimum();
         priorUkeire[action] = live;
       }
+      TokenWriter<TileField> tile = discardedTile(out, chosen);
+      if (tile != null) {
+        tile.id(TileField.DISCARD_SHANTEN, facts.shapes.minimum());
+        tile.count(TileField.DISCARD_UKEIRE_KINDS, Long.bitCount(ukeire));
+        tile.count(TileField.DISCARD_WAIT_KINDS, Long.bitCount(waitMask));
+        tile.value(TileField.DISCARD_FURITEN, furiten);
+        tile.count(TileField.DISCARD_DORA, after.dora());
+        tile.flag(TileField.DISCARD_TENPAI, waitMask != 0L);
+        for (int draws = 1; draws <= ShapeAnalysis.DRAWS; draws++) {
+          tile.level(
+              TileField.DISCARD_HIT_WITHIN,
+              draws - 1,
+              Math.round(facts.shapes.hitWithin(draws) * InputSchema.PROBABILITY_LEVELS));
+        }
+        tile.level(TileField.DISCARD_LIVE_WAITS, facts.tiles.live(waitMask));
+      } else if (discardFacts && type == Action.Type.RIICHI_DAHAI) {
+        out.tile(facts.token(chosen.tile())).flag(TileField.DISCARD_RIICHI, true);
+      }
       if (waitMask != 0L) {
         RiichiState riichi = type == Action.Type.RIICHI_DAHAI ? o.declaration() : facts.selfRiichi;
         stance = riichi == RiichiState.NONE ? Stance.DAMA : Stance.RIICHI;
         facts.waits.score(
             after, waitMask, facts.tiles, o, PublicSeatFacts.seatWindTile(o, 0), riichi);
-        out.scalar(transition, TransitionScalar.LIVE_RON_YAKU_WAITS, liveYakuWaits(Method.RON));
-        out.scalar(transition, TransitionScalar.LIVE_TSUMO_YAKU_WAITS, liveYakuWaits(Method.TSUMO));
+        int ronYakuWaits = liveYakuWaits(Method.RON);
+        int tsumoYakuWaits = liveYakuWaits(Method.TSUMO);
+        out.scalar(transition, TransitionScalar.LIVE_RON_YAKU_WAITS, ronYakuWaits);
+        out.scalar(transition, TransitionScalar.LIVE_TSUMO_YAKU_WAITS, tsumoYakuWaits);
+        if (tile != null) {
+          tile.level(TileField.DISCARD_LIVE_RON_YAKU_WAITS, ronYakuWaits);
+          tile.level(TileField.DISCARD_LIVE_TSUMO_YAKU_WAITS, tsumoYakuWaits);
+        }
         boolean ronBlocked = furiten == Furiten.DISCARD || furiten == Furiten.RIICHI_PERSISTENT;
         boolean declares = type == Action.Type.RIICHI_DAHAI;
         var projection = facts.projection();
@@ -313,6 +332,25 @@ public final class Tokenizer implements InputFormat.RowWriter {
       }
     }
     writeCodes(o, out, after, transition, type, discarded, ukeire, waitMask, stance);
+  }
+
+  /**
+   * 打った後の手の事実を書く、牌のトークンのライターを返す。立直せずに打つ手の牌に付ける。同じ種類の赤と赤でない牌の両方を打てるときは、
+   * 赤でない方の事実が残るように返す（赤でない方にはいつも返し、赤の方には、その種類をまだ書いていないときだけ返す）。
+   *
+   * @return 牌のトークンに付けたライター。形式が打った後の手の事実を持たないとき、立直せずに打つ手でないとき、または同じ種類の事実を
+   *     もう書いた赤の打牌のときは null
+   */
+  private TokenWriter<TileField> discardedTile(RowInputWriter out, Action chosen) {
+    if (!discardFacts || chosen.type() != Action.Type.DAHAI) {
+      return null;
+    }
+    long bit = Tiles.bit(chosen.tile());
+    if (chosen.selection().red() && (discardFactsWritten & bit) != 0L) {
+      return null;
+    }
+    discardFactsWritten |= bit;
+    return out.tile(facts.token(chosen.tile()));
   }
 
   /** 和了の遷移のフィールドを、記録にあるこの手で和了したときの値から書く。九種九牌では何も書かない。 */

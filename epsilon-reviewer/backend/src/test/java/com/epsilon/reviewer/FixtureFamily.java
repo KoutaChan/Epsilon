@@ -9,21 +9,25 @@ import com.epsilon.agent.policy.Policy;
 import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.reviewer.json.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * テスト用のモデルファミリー。価値は合法手のコードから決める。チェックポイントに hold の印のファイルがあるモデルは、評価の途中で、
- * テストが {@link #release} を開くまで待つ。broken の印のファイルがあるモデルは開けない。
+ * テストが {@link #release} を開くまで待つ。broken の印のファイルがあるモデルは開けない。reward.json があるモデルは、その中身を
+ * 学んだ報酬として返す。
  */
 public final class FixtureFamily implements ModelFamily {
-  /** テスト用のモデルが名乗る系列。 */
+  /** テスト用のモデルが名乗る系列（ほかの系列を渡さないとき）。 */
   public static final Series SERIES = Series.NANO;
 
   /** テスト用のモデルの方策の温度（PRISM の方策と同じ値）。 */
@@ -34,6 +38,9 @@ public final class FixtureFamily implements ModelFamily {
 
   /** 置くとモデルを開けなくなる印のファイル。中身が io なら IOException、linkage なら LinkageError、ほかは IllegalStateException を投げる。 */
   public static final String BROKEN = "broken";
+
+  /** 置くと、その JSON をモデルが学んだ報酬として返すファイル。 */
+  public static final String REWARD = "reward.json";
 
   /** hold のモデルの評価が始まったことを知らせるラッチ。 */
   public static volatile CountDownLatch entered = new CountDownLatch(0);
@@ -52,6 +59,17 @@ public final class FixtureFamily implements ModelFamily {
    */
   public static final AtomicInteger workspaces = new AtomicInteger();
 
+  private final Series series;
+
+  public FixtureFamily() {
+    this(SERIES);
+  }
+
+  /** @param series 名乗る系列。価値を出す系列のモデルを確かめるときは PRISM を渡す */
+  public FixtureFamily(Series series) {
+    this.series = series;
+  }
+
   /** テスト用のファミリーだけを登録した表。 */
   public static ModelFamilies families() {
     return ModelFamilies.of(List.of(new FixtureFamily()));
@@ -59,7 +77,18 @@ public final class FixtureFamily implements ModelFamily {
 
   @Override
   public Series series() {
-    return SERIES;
+    return series;
+  }
+
+  @Override
+  public Optional<RankReward> reward(Path checkpoint) throws IOException {
+    Path reward = checkpoint.resolve(REWARD);
+    if (!Files.exists(reward)) return Optional.empty();
+    try {
+      return Optional.of(Json.GSON.fromJson(Files.readString(reward), RankReward.class));
+    } catch (RuntimeException invalid) {
+      throw new IOException("The fixture reward cannot be read.", invalid);
+    }
   }
 
   @Override
@@ -74,7 +103,7 @@ public final class FixtureFamily implements ModelFamily {
         default -> throw new IllegalStateException("The fixture checkpoint is broken.");
       }
     boolean hold = Files.exists(checkpoint.resolve(HOLD));
-    String label = SERIES.label(checkpoint);
+    String label = series.label(checkpoint);
     opened.incrementAndGet();
     return new InlinePolicy() {
       private final ThreadLocal<Integer> workspace =

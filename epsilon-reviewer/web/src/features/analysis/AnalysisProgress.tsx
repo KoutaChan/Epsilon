@@ -1,10 +1,10 @@
-import { RefreshCw } from "lucide-react";
 import type {
   ImportedRecord,
   JobStatus,
   ModelInfo,
 } from "@epsilon-reviewer/protocol/model";
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
+import { RefreshCw } from "lucide-react";
 import { errorKey, type MessageKey } from "../../language/catalog";
 import { modelLabel, sourceLabel } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
@@ -20,7 +20,10 @@ const STATUS_KEYS = {
   cancelled: "progress.cancellation",
 } as const satisfies Record<JobStatus, MessageKey>;
 
-/** 解析の進み具合の画面。最初の画面へ戻れるのは、解析が結果を出さずに終わったとき（失敗・取り消し・ジョブが無い）だけ。 */
+/**
+ * 解析の進み具合の画面。解析する人数は、牌譜の人数で出す。最初の画面へ戻れるのは、解析が結果を出さずに終わったとき
+ * （失敗・取り消し・ジョブが無い）だけ。
+ */
 export function AnalysisProgress({
   jobId,
   record,
@@ -40,6 +43,7 @@ export function AnalysisProgress({
     onComplete,
   );
   const ended = jobEnded(job.status, error);
+  const players = { count: record.record.names.length };
   const title: MessageKey =
     error !== null
       ? "progress.disconnected"
@@ -53,7 +57,7 @@ export function AnalysisProgress({
   return (
     <section className="content-card progress-card">
       <span className="eyebrow">{modelLabel(model)}</span>
-      <h2>{t(title)}</h2>
+      <h2>{t(title, players)}</h2>
       <p>{sourceLabel(record.record.source, t)}</p>
       <progress
         value={job.progress}
@@ -61,7 +65,7 @@ export function AnalysisProgress({
         aria-label={t("progress.label")}
       />
       <div className="progress-caption">
-        <span>{t(STATUS_KEYS[job.status])}</span>
+        <span>{t(STATUS_KEYS[job.status], players)}</span>
         <strong>
           {t("progress.percent", { percent: Math.round(job.progress) })}
         </strong>

@@ -23,7 +23,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * GPU のスモークテスト（rocm のグループ）。合成したコホートを、標準の形で初期化したままのネットワークで学習する。見える GPU を 2 枚まで
+ * GPU のスモークテスト（gpu のグループ）。合成したコホートを、標準の形で初期化したままのネットワークで学習する。見える GPU を 2 枚まで
  * 使い（2 枚ならデータ並列）、BF16 で学ぶ。損失が有限であることを確かめ、1 ステップの時間をログに出す。
  */
 public class FitGpuSmokeTest {
@@ -32,7 +32,7 @@ public class FitGpuSmokeTest {
   /** 損失を回収するステップ（1・21・41）が 3 つになるステップ数。 */
   private static final int STEPS = 2 * Learner.METRIC_EVERY + 1;
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void fitsOnGpus() throws IOException {
     int gpus = Engine.getInstance().getGpuCount();
     if (gpus == 0) {
@@ -54,7 +54,6 @@ public class FitGpuSmokeTest {
                   0.5f,
                   0.01,
                   0.02,
-                  PairLoss.Mode.PRISM,
                   PairLoss.ClassWeight.INVERSE_LAMBDA,
                   AdamEpsilon.FIXED),
               PrismShape.standard(),

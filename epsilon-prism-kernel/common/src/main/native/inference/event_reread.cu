@@ -1,5 +1,6 @@
-// イベント再読（REREAD）: 候補層の 2 段目。ワークグループは遷移を 48 個ずつ受け持つ（256 スレッド = 8 ウェーブ）。eager の CandidateReread と
-// DiscardValue と同じ値を計算する。
+// 再読（REREAD）: 候補層の 2 段目。ワークグループは遷移を kRereadRows 個ずつ受け持つ（256 スレッド = 8 ウェーブ）。eager の CandidateReread と
+// DiscardValue と同じ値を計算する。局・席・牌とイベントを読む実体（kEvents）と、局・席・牌だけを読む実体がある。イベントを読む実体は
+// 基本候補層を持つ幅にだけある。
 //
 //   q2 = ⌊⌊N_q(z1)⌉·W_qᵀ + b_q⌉                          z1 は候補の Attention が書いた 1 段目の出力
 //   o2 = ⌊Σ_j softmax_j((q2·K_j + q2·E_k[c_j])·¼)·(V_j + E_v[c_j])⌉   j は行の局・席・牌の F 個とイベントの E 個、FP32
@@ -11,6 +12,8 @@
 // - 局・席・牌のキー: 遷移のコード。
 // - イベントのキー: τ（鳴いた後に捨てる牌、なければ主牌）とイベントの牌の両方があれば keyCodes + 1 + 牌の関係の種類、
 //   なければ keyCodes。
+// 局・席・牌だけを読む実体は、イベントの数を 0 として同じ段を通る。最後のブロックで行のキーの数を超える j のコードは 0 にする
+// （コードの表は遷移のコードの行だけを持つ）。
 //
 // Cross-Attention は (ヘッド, 遷移) の項目ごとに、キーを番号 j の順に 16 個ずつのブロックに分けてオンラインの softmax をかける。
 // ブロックごとに、それまでの和とバリューの累積を 2^(前の最大 − 新しい最大) 倍する。ブロックの切れ目は j の 16 の倍数で決まり、
@@ -38,12 +41,10 @@ using tile::kChunk;
 using tile::kThreads;
 using tile::kWaves;
 
-constexpr int kTile = 48;  // ワークグループが受け持つ遷移の数
-constexpr int kRowTiles = kTile / 16;
 constexpr int kBlock = 16;  // オンラインの softmax で 1 ブロックにまとめるキーの数
 constexpr int kAhead = 2;   // 読み込みを何段先まで発行するか
 
-template <int H>
+template <int H, int kTile>
 struct alignas(16) RereadShared {
   tile::MlpShared<H, kTile> mlp;  // stream: z1 → z → ⌊N_B(z)⌉、inner: ⌊N_q(z1)⌉ の 128 列 → q2 → o2
   float inverse[kTile];           // 1/rms(z1)
@@ -54,6 +55,13 @@ struct alignas(16) RereadShared {
   int events[kTile];      // 行のイベントの数
   uint8_t tileRelation[kMaxTiles * kMaxTiles];
 };
+
+// ワークグループが受け持つ遷移の数。静的な共有メモリに収まれば候補の Attention と同じ行数、収まらなければ少ないほうの行数。遷移ごとの
+// リダクションの順はこの数に依らない。
+template <int H>
+constexpr int kRereadRows = sizeof(RereadShared<H, KernelTuning::kPreferredCandidateRows>) <= device::kStaticSharedBytes
+                                ? KernelTuning::kPreferredCandidateRows
+                                : KernelTuning::kDictionaryRows;
 
 // ブロックのコードの材料（読み込みを発行したもの）。局・席・牌のキーのコードの 16 バイトと、イベントのキーの牌（ID、0 はなし）。
 struct BlockSource {
@@ -80,7 +88,7 @@ __device__ __forceinline__ uint32_t leadingBytes(int n, int w) {
 // (ヘッド, 遷移) の項目 1 つについて、キーの引き方を持つ。キー j の MEMORY の行は、局・席・牌のキー（j < F）なら row·F + j、
 // イベントのキーなら F·R + 行の最初のイベント + (j − F)。ブロックの終わりで行のキーの数を超える j は最後のキーを読み、ロジットを −∞ に
 // して使わない。
-template <int A, int F>
+template <int A, int F, bool kEvents>
 struct ItemKeys {
   int count;          // キーの数（F + イベントの数）
   int events;         // 行のイベントの数
@@ -118,11 +126,13 @@ struct ItemKeys {
     const int first = kBlock * b;
     s.fixed = loadUnaligned16(
         args.code.data + bounds.index(static_cast<size_t>(codeAt) + min(first, F - kBlock), kBlock, args.code.limit));
+    if constexpr (kEvents) {
 #pragma unroll
-    for (int k = 0; k < kBlock; ++k) {
-      const int event = min(max(first + k - F, 0), events - 1);
-      const size_t at = static_cast<size_t>(eventToken + event) * args.relationWidth + args.relationTile;
-      s.tiles[k] = args.relation.data[bounds.index(at, 1, args.relation.limit)];
+      for (int k = 0; k < kBlock; ++k) {
+        const int event = min(max(first + k - F, 0), events - 1);
+        const size_t at = static_cast<size_t>(eventToken + event) * args.relationWidth + args.relationTile;
+        s.tiles[k] = args.relation.data[bounds.index(at, 1, args.relation.limit)];
+      }
     }
     return s;
   }
@@ -139,12 +149,14 @@ struct ItemKeys {
     const int fixedKeys = min(max(F - first, 0), kBlock);
     const uint32_t mixed = first + kBlock > F ? 0xffffffffu : 0u;
     u32x4 events = {0u, 0u, 0u, 0u};
+    if constexpr (kEvents) {
 #pragma unroll
-    for (int k = 0; k < kBlock; ++k) {
-      const int tile = s.tiles[k];
-      const int relation = table[bounds.index(static_cast<size_t>(relationRow + max(tile - 1, 0)), 1, tableSize)];
-      const int related = tau && tile > 0 ? 1 : 0;
-      events[k >> 2] |= static_cast<uint32_t>(keyCodes + (1 + relation) * related) << (8 * (k & 3));
+      for (int k = 0; k < kBlock; ++k) {
+        const int tile = s.tiles[k];
+        const int relation = table[bounds.index(static_cast<size_t>(relationRow + max(tile - 1, 0)), 1, tableSize)];
+        const int related = tau && tile > 0 ? 1 : 0;
+        events[k >> 2] |= static_cast<uint32_t>(keyCodes + (1 + relation) * related) << (8 * (k & 3));
+      }
     }
     u32x4 packed;
 #pragma unroll
@@ -158,7 +170,7 @@ struct ItemKeys {
 };
 
 // 段 3: Cross-Attention。(ヘッド, 遷移) の kHeads·kTile 個の項目を item = tid + 256u でスレッドに配る。項目 item は遷移
-// i = item / kHeads とヘッド h = item % kHeads の組。1 つの遷移のヘッドは隣り合う 8 lane が受け持ち、キーの 1 行のヘッドを並んで
+// i = item / kHeads とヘッド h = item % kHeads の組。1 つの遷移のヘッドは隣り合う kHeads 個の lane が受け持ち、キーの 1 行のヘッドを並んで
 // 読む。o2 は q2 の上に書く。項目ごとの計算:
 //   ℓ_j = (q2·K_j + q2·E_k[c_j])·scale·log2e
 //   ブロックごとに M' = max(M, max_j ℓ_j) とし、和 S とバリューの累積 o を 2^(M − M') 倍してから
@@ -166,9 +178,9 @@ struct ItemKeys {
 //   最後に o2 = ⌊o·(1/S)⌉
 // リングのスロットは、読み込みの段の番号 mod kSlots で決まる。段はブロックごとにキー 16 個の K、続けて V の順に並ぶ。ブロックの段の数は
 // kSlots の倍数なので、スロットの割り当てはブロックに依らない。
-template <int H, int F>
-__device__ __forceinline__ void attend(const RereadArgs& args, RereadShared<H>& shared, int t0, int rows, int tid,
-                                       Bounds& bounds) {
+template <int H, int F, bool kEvents, int kTile>
+__device__ __forceinline__ void attend(const RereadArgs& args, RereadShared<H, kTile>& shared, int t0, int rows,
+                                       int tid, Bounds& bounds) {
   constexpr int A = H / 2;
   constexpr int kHeads = A / 16;
   constexpr int kItems = kHeads * kTile;
@@ -196,14 +208,14 @@ __device__ __forceinline__ void attend(const RereadArgs& args, RereadShared<H>& 
     }
     const int h = item % kHeads;
     const int tau = shared.tile[i];
-    ItemKeys<A, F> keys;
+    ItemKeys<A, F, kEvents> keys;
     keys.events = shared.events[i];
     keys.count = F + keys.events;
     keys.fixedRow = shared.row[i] * F;
     keys.eventToken = fixedTokens + shared.firstEvent[i];
     keys.relationRow = max(tau - 1, 0) * args.layout.tiles;
     keys.tau = tau > 0;
-    keys.codeAt = (t0 + i) * F;
+    keys.codeAt = (t0 + i) * args.codeWidth;
     keys.headKey = h * kHeadKeyBytes;
     keys.headCode = h * kHeadCodeBytes;
 
@@ -321,15 +333,16 @@ __device__ __forceinline__ void attend(const RereadArgs& args, RereadShared<H>& 
   }
 }
 
-template <int H, int F>
+template <int H, int F, bool kEvents>
 __global__ __launch_bounds__(kThreads) void rereadKernel(RereadArgs args) {
   constexpr int A = H / 2;
+  constexpr int kTile = kRereadRows<H>;
+  constexpr int kRowTiles = kTile / 16;
   constexpr int kColumns = H / 16 / kWaves;
-  static_assert(A == kChunk, "the query and the attention output are staged in the hidden buffer");
   static_assert(H % kChunk == 0, "the query projection reads the stream in chunks");
-  static_assert(sizeof(RereadShared<H>) <= device::kStaticSharedBytes,
+  static_assert(sizeof(RereadShared<H, kTile>) <= device::kStaticSharedBytes,
                 "the block exceeds the static shared memory of the device");
-  __shared__ RereadShared<H> shared;
+  __shared__ RereadShared<H, kTile> shared;
   auto& stream = shared.mlp.stream;
   auto& inner = shared.mlp.inner;
 
@@ -343,7 +356,7 @@ __global__ __launch_bounds__(kThreads) void rereadKernel(RereadArgs args) {
   const TokenLayout layout = args.layout;
   Bounds bounds;
 
-  // 0. z1 を stream に読み、遷移の行・τ・行のイベントと、牌の関係の表を共有メモリに置く。
+  // 0. z1 を stream に読み、遷移の行・τ・行のイベントと、牌の関係の表を共有メモリに置く（イベントを読まない実体は行と τ だけ）。
   tile::stageTile<H>(stream, args.transition.data, args.transition.limit, t0, rows, tid, bounds);
   if (tid < kTile) {
     int row = 0;
@@ -354,17 +367,21 @@ __global__ __launch_bounds__(kThreads) void rereadKernel(RereadArgs args) {
       const int t = t0 + tid;
       row = candidate::transitionRow(args.rowColumn, args.rowWidth, args.rowFirstTransition, layout.rows, t, bounds);
       tileId = candidate::discardTile(args.category, args.categoryWidth, args.callDiscard, args.mainTile, t, bounds);
-      const size_t at = static_cast<size_t>(row) * args.rowWidth;
-      firstEvent = args.rowColumn.data[bounds.index(at + args.rowFirstEvent, 1, args.rowColumn.limit)];
-      events = args.rowColumn.data[bounds.index(at + args.rowEvents, 1, args.rowColumn.limit)];
+      if constexpr (kEvents) {
+        const size_t at = static_cast<size_t>(row) * args.rowWidth;
+        firstEvent = args.rowColumn.data[bounds.index(at + args.rowFirstEvent, 1, args.rowColumn.limit)];
+        events = args.rowColumn.data[bounds.index(at + args.rowEvents, 1, args.rowColumn.limit)];
+      }
     }
     shared.row[tid] = row;
     shared.tile[tid] = tileId;
     shared.firstEvent[tid] = firstEvent;
     shared.events[tid] = events;
   }
-  for (int e = tid; e < layout.tiles * layout.tiles; e += kThreads) {
-    shared.tileRelation[e] = args.tileRelation.data[bounds.index(e, 1, args.tileRelation.limit)];
+  if constexpr (kEvents) {
+    for (int e = tid; e < layout.tiles * layout.tiles; e += kThreads) {
+      shared.tileRelation[e] = args.tileRelation.data[bounds.index(e, 1, args.tileRelation.limit)];
+    }
   }
   tile::barrier();
 
@@ -386,14 +403,26 @@ __global__ __launch_bounds__(kThreads) void rereadKernel(RereadArgs args) {
   }
   tile::barrier();
 
-  // 2. q2 = ⌊⌊N_q(z1)⌉·W_qᵀ + b_q⌉。正規化した z1 を 128 列ずつ inner に置き、K の順に累積する（z1 は stream に残す）。
+  // 2. q2 = ⌊⌊N_q(z1)⌉·W_qᵀ + b_q⌉。正規化した z1 を 128 列ずつ inner に置き、K の順に累積する（z1 は stream に残す）。ウェーブ w は
+  //    出力の列のタイル w, w + 8, … を受け持つ。A/16 が 8 の倍数でない幅では、A を越えるタイルは最後の出力の行に寄せて積み、書かない。
   {
-    f32x8 q[kRowTiles][1];
+    constexpr int kQueryTiles = (A / 16 + kWaves - 1) / kWaves;
+    constexpr bool kEveryUnit = A % (16 * kWaves) == 0;  // どのウェーブのタイルも A の中にある
+    f32x8 q[kRowTiles][kQueryTiles];
 #pragma unroll
     for (int m = 0; m < kRowTiles; ++m) {
-      q[m][0] = f32x8{};
+#pragma unroll
+      for (int j = 0; j < kQueryTiles; ++j) {
+        q[m][j] = f32x8{};
+      }
     }
-    const int units[1] = {wave * 16 + column};
+    int units[kQueryTiles];
+    int safeUnits[kQueryTiles];
+#pragma unroll
+    for (int j = 0; j < kQueryTiles; ++j) {
+      units[j] = (wave + j * kWaves) * 16 + column;
+      safeUnits[j] = kEveryUnit ? units[j] : min(units[j], A - 1);
+    }
     for (int k0 = 0; k0 < H; k0 += kChunk) {
       constexpr int kVectors = kChunk / 8;
 #pragma unroll
@@ -412,22 +441,28 @@ __global__ __launch_bounds__(kThreads) void rereadKernel(RereadArgs args) {
         *reinterpret_cast<u32x4*>(&inner[r][col]) = pack8Activation(values);
       }
       tile::barrier();
-      tile::gemmTile<1, kChunk>(q, inner, args.query.data, args.query.limit, H, k0, units, column, bounds);
+      tile::gemmTile<kQueryTiles, kChunk>(q, inner, args.query.data, args.query.limit, H, k0, safeUnits, column,
+                                          bounds);
       tile::barrier();
     }
-    const float bias = tile::load(args.queryBias.data, args.queryBias.limit, units[0], bounds);
 #pragma unroll
-    for (int m = 0; m < kRowTiles; ++m) {
+    for (int j = 0; j < kQueryTiles; ++j) {
+      if (kEveryUnit || units[j] < A) {
+        const float bias = tile::load(args.queryBias.data, args.queryBias.limit, units[j], bounds);
 #pragma unroll
-      for (int v = 0; v < 8; ++v) {
-        inner[m * 16 + 2 * v + half][units[0]] = bf16RoundActivation(q[m][0][v] + bias);
+        for (int m = 0; m < kRowTiles; ++m) {
+#pragma unroll
+          for (int v = 0; v < 8; ++v) {
+            inner[m * 16 + 2 * v + half][units[j]] = bf16RoundActivation(q[m][j][v] + bias);
+          }
+        }
       }
     }
   }
   tile::barrier();
 
   // 3. Cross-Attention。⌊o2⌉ を q2 の上に書く。
-  attend<H, F>(args, shared, t0, rows, tid, bounds);
+  attend<H, F, kEvents>(args, shared, t0, rows, tid, bounds);
   tile::barrier();
 
   // 4. z = ⌊z1 + ⌊o2·W_Oᵀ + b_O⌉⌉ を stream の z1 の上に作り、TRANSITION へ書く。受け持ちと丸めは mlpStage の段 1・2 と同じ。
@@ -487,19 +522,33 @@ void launchReread(int hidden, const RereadArgs& args, gpu::Stream stream) {
                                 std::to_string(args.discardExactWidth));
   }
   const int tiles = args.layout.tiles;
-  if (tiles <= 0 || tiles > kMaxTiles || args.tileRelation.limit < static_cast<size_t>(tiles) * tiles) {
+  if (args.events &&
+      (tiles <= 0 || tiles > kMaxTiles || args.tileRelation.limit < static_cast<size_t>(tiles) * tiles)) {
     throw std::invalid_argument("event reread keeps the tile relation table of " + std::to_string(tiles) +
                                 " tiles in shared memory, which holds at most " + std::to_string(kMaxTiles));
   }
   if (args.keyCodes <= 0 || args.keyCodes > 255) {
     throw std::invalid_argument("event reread needs 1..255 transition key codes, got " + std::to_string(args.keyCodes));
   }
-  if (hidden != kWidthFolded.width) {
-    throw std::invalid_argument("event reread has no specialisation for hidden " + std::to_string(hidden));
+  if (args.codeWidth < args.layout.fixed()) {
+    throw std::invalid_argument("event reread reads one key code per fixed token, the transition code holds " +
+                                std::to_string(args.codeWidth));
   }
-  const dim3 grid((args.transitions + kTile - 1) / kTile);
-  forCandidateKeys(args.layout.fixed(), [&](auto keys) {
-    rereadKernel<kWidthFolded.width, decltype(keys)::value><<<grid, dim3(kThreads), 0, stream>>>(args);
+  forRereadWidth(hidden, [&](auto width) {
+    constexpr int H = decltype(width)::value;
+    const dim3 grid((args.transitions + kRereadRows<H> - 1) / kRereadRows<H>);
+    forCandidateKeys(args.layout.fixed(), [&](auto keys) {
+      constexpr int F = decltype(keys)::value;
+      if (!args.events) {
+        rereadKernel<H, F, false><<<grid, dim3(kThreads), 0, stream>>>(args);
+        return;
+      }
+      if constexpr (widthCapability(H)->standard) {
+        rereadKernel<H, F, true><<<grid, dim3(kThreads), 0, stream>>>(args);
+      } else {
+        throw std::invalid_argument("event reread of hidden " + std::to_string(H) + " reads the fixed tokens only");
+      }
+    });
   });
   PRISM_GPU(gpu::lastError());
 }

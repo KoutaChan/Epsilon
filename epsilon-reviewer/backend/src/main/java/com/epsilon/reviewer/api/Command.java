@@ -10,14 +10,13 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 操作の一覧。名前・並び・HTTP のパス・stdio で呼べるか・呼べる相手・本文の種類は、protocol/commands.ts の COMMANDS と同じにする
- * （ProtocolContractTest で突き合わせる）。HTTP のパスの {名前} の部分は、要求の record の同じ名前のフィールドに入る。
+ * 操作の一覧。名前・並び・HTTP のメソッドとパス・stdio で呼べるか・呼べる相手・本文の種類は、protocol/commands.ts の COMMANDS と同じにする
+ * （ProtocolContractTest で突き合わせる）。HTTP のルートを書かない操作は、デスクトップだけの操作。
  */
 public enum Command {
   MODELS(
       "models",
-      "GET",
-      "/api/models",
+      get("/api/models"),
       true,
       EnumSet.of(Access.PUBLIC, Access.LOCAL),
       RequestBody.NONE,
@@ -26,8 +25,7 @@ public enum Command {
   /** オーナーの履歴（新しい順）。 */
   HISTORY(
       "history",
-      "GET",
-      "/api/history",
+      get("/api/history"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.NONE,
@@ -35,8 +33,7 @@ public enum Command {
       NoRequest.class),
   IMPORT_BYTES(
       "importBytes",
-      "POST",
-      "/api/records",
+      post("/api/records"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.BINARY,
@@ -45,8 +42,6 @@ public enum Command {
   /** デスクトップで牌譜のファイルを取り込む。ファイルは絶対パスで指定する。 */
   IMPORT_FILE(
       "importFile",
-      null,
-      null,
       true,
       EnumSet.of(Access.LOCAL),
       RequestBody.JSON,
@@ -54,8 +49,7 @@ public enum Command {
       FileImportRequest.class),
   IMPORT_TENHOU(
       "importTenhou",
-      "POST",
-      "/api/records/tenhou",
+      post("/api/records/tenhou"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.JSON,
@@ -64,8 +58,7 @@ public enum Command {
   /** 解析し直すために、保存した解析結果から元の牌譜を取り込み直す。 */
   IMPORT_STORED(
       "importStored",
-      "POST",
-      "/api/results/{resultId}/record",
+      post("/api/results/{resultId}/record"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.NONE,
@@ -73,8 +66,7 @@ public enum Command {
       ResultRequest.class),
   START_ANALYSIS(
       "startAnalysis",
-      "POST",
-      "/api/analyses",
+      post("/api/analyses"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.JSON,
@@ -83,8 +75,7 @@ public enum Command {
   /** 解析の進み具合。 */
   JOB(
       "job",
-      "GET",
-      "/api/jobs/{jobId}",
+      get("/api/jobs/{jobId}"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.NONE,
@@ -92,8 +83,7 @@ public enum Command {
       JobRequest.class),
   CANCEL_JOB(
       "cancelJob",
-      "POST",
-      "/api/jobs/{jobId}/cancel",
+      post("/api/jobs/{jobId}/cancel"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.NONE,
@@ -101,8 +91,7 @@ public enum Command {
       JobRequest.class),
   RESULT(
       "result",
-      "GET",
-      "/api/results/{resultId}",
+      get("/api/results/{resultId}"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.NONE,
@@ -111,8 +100,7 @@ public enum Command {
   /** 解析結果を消す。共有も止まる。 */
   DELETE_RESULT(
       "deleteResult",
-      "DELETE",
-      "/api/results/{resultId}",
+      delete("/api/results/{resultId}"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.NONE,
@@ -121,8 +109,7 @@ public enum Command {
   /** Web で解析結果を書き出す（ダウンロード）。 */
   DOWNLOAD_RESULT(
       "downloadResult",
-      "GET",
-      "/api/results/{resultId}/download",
+      get("/api/results/{resultId}/download"),
       false,
       EnumSet.of(Access.OWNER),
       RequestBody.NONE,
@@ -131,8 +118,6 @@ public enum Command {
   /** デスクトップで解析結果を書き出す。呼ぶのはメインプロセスだけ。 */
   EXPORT_RESULT(
       "exportResult",
-      null,
-      null,
       true,
       EnumSet.of(Access.LOCAL),
       RequestBody.JSON,
@@ -140,8 +125,7 @@ public enum Command {
       ExportRequest.class),
   SHARE_LINK(
       "shareLink",
-      "GET",
-      "/api/results/{resultId}/share",
+      get("/api/results/{resultId}/share"),
       false,
       EnumSet.of(Access.OWNER),
       RequestBody.NONE,
@@ -149,8 +133,7 @@ public enum Command {
       ResultRequest.class),
   SHARED_RESULT(
       "sharedResult",
-      "GET",
-      "/api/shares/{resultId}",
+      get("/api/shares/{resultId}"),
       false,
       EnumSet.of(Access.SHARE),
       RequestBody.NONE,
@@ -158,8 +141,7 @@ public enum Command {
       ResultRequest.class),
   SCENARIO(
       "scenario",
-      "POST",
-      "/api/results/{resultId}/scenario",
+      post("/api/results/{resultId}/scenario"),
       true,
       EnumSet.of(Access.OWNER, Access.LOCAL),
       RequestBody.JSON,
@@ -168,39 +150,64 @@ public enum Command {
   /** 共有リンクでのもしも。保存した牌譜をサーバで評価し、牌譜そのものは閲覧者へ送らない。 */
   SHARED_SCENARIO(
       "sharedScenario",
-      "POST",
-      "/api/shares/{resultId}/scenario",
+      post("/api/shares/{resultId}/scenario"),
       false,
       EnumSet.of(Access.SHARE),
       RequestBody.JSON,
       ResponseBody.JSON,
       ScenarioRequest.class);
 
+  /**
+   * HTTP のルート。
+   *
+   * @param path パスのテンプレート。{名前} の部分には、リクエストの record の同じ名前のフィールドが入る
+   */
+  public record Http(String method, String path) {}
+
   private static final Map<String, Command> BY_WIRE_NAME =
       Arrays.stream(values())
           .collect(Collectors.toUnmodifiableMap(Command::wireName, Function.identity()));
 
   private final String wireName;
-  private final String httpMethod;
-  private final String httpPath;
+  private final Optional<Http> http;
   private final boolean stdio;
   private final Set<Access> access;
   private final RequestBody requestBody;
   private final ResponseBody responseBody;
   private final Class<? extends Record> requestType;
 
+  /** HTTP のルートを持たない、デスクトップだけの操作。 */
   Command(
       String wireName,
-      String httpMethod,
-      String httpPath,
+      boolean stdio,
+      EnumSet<Access> access,
+      RequestBody requestBody,
+      ResponseBody responseBody,
+      Class<? extends Record> requestType) {
+    this(wireName, Optional.empty(), stdio, access, requestBody, responseBody, requestType);
+  }
+
+  Command(
+      String wireName,
+      Http http,
+      boolean stdio,
+      EnumSet<Access> access,
+      RequestBody requestBody,
+      ResponseBody responseBody,
+      Class<? extends Record> requestType) {
+    this(wireName, Optional.of(http), stdio, access, requestBody, responseBody, requestType);
+  }
+
+  Command(
+      String wireName,
+      Optional<Http> http,
       boolean stdio,
       EnumSet<Access> access,
       RequestBody requestBody,
       ResponseBody responseBody,
       Class<? extends Record> requestType) {
     this.wireName = wireName;
-    this.httpMethod = httpMethod;
-    this.httpPath = httpPath;
+    this.http = http;
     this.stdio = stdio;
     this.access = Collections.unmodifiableSet(access);
     this.requestBody = requestBody;
@@ -212,14 +219,9 @@ public enum Command {
     return wireName;
   }
 
-  /** HTTP のメソッド。デスクトップだけの操作は null。 */
-  public String httpMethod() {
-    return httpMethod;
-  }
-
-  /** HTTP のパスのテンプレート。{名前} の部分には要求のフィールドが入る。デスクトップだけの操作は null。 */
-  public String httpPath() {
-    return httpPath;
+  /** HTTP のルート。デスクトップだけの操作は empty。 */
+  public Optional<Http> http() {
+    return http;
   }
 
   /** stdio で受け付けるか。 */
@@ -240,11 +242,24 @@ public enum Command {
     return responseBody;
   }
 
+  /** リクエストのフィールドを読む record の型。 */
   public Class<? extends Record> requestType() {
     return requestType;
   }
 
   public static Optional<Command> byWireName(String name) {
     return Optional.ofNullable(BY_WIRE_NAME.get(name));
+  }
+
+  private static Http get(String path) {
+    return new Http("GET", path);
+  }
+
+  private static Http post(String path) {
+    return new Http("POST", path);
+  }
+
+  private static Http delete(String path) {
+    return new Http("DELETE", path);
   }
 }

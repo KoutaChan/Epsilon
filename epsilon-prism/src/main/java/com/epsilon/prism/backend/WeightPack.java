@@ -124,7 +124,7 @@ public final class WeightPack {
         buffer,
         layout.header().weight(WeightField.TILE_RELATION, 0),
         layout.header().elements(WeightField.TILE_RELATION, 0),
-        layout.format().tileTokens().relations());
+        layout.format().tileRelationTable());
     return new WeightPack(layout, buffer, version);
   }
 
@@ -138,13 +138,8 @@ public final class WeightPack {
   public static PackedWeights publication(PrismNetwork network, long generation) {
     var layout = WeightLayout.of(network);
     var pack = build(layout, network, generation);
-    var codes = network.format().candidateCodes();
-    int[] restoration =
-        layout.reusableEventPrefix() && !codes.slots().isEmpty()
-            ? codes.restoration(network.format())
-            : new int[0];
     return new PackedWeights(
-        network.declaration(), generation, pack.buffer(), layout.planOptions(), restoration);
+        network.declaration(), generation, pack.buffer(), layout.planOptions(), new int[0]);
   }
 
   public WeightLayout layout() {
@@ -202,7 +197,10 @@ public final class WeightPack {
     }
   }
 
-  /** 1 つの型の埋め込みを書く。組の表、表に折り込まない特徴の W（BF16、転置）、バイアス（BF16 に丸めた値）を書く。 */
+  /**
+   * 1 つの型の埋め込みを書く。組の表、表に折り込まない特徴の W（BF16、転置）、バイアス（BF16 に丸めた値）を書く。段階の特徴は、カーネルが
+   * 入力の領域の値を刻みで割らずに読むので、BF16 に丸めた W を刻みで割って置く（刻みは 2 の冪で、割っても丸めは起きない）。
+   */
   private static void fold(
       ByteBuffer buffer,
       WeightLayout layout,
@@ -260,10 +258,11 @@ public final class WeightPack {
     int denseAt = Math.toIntExact(embedding.denseOffset());
     int embeddedWidth = source.embeddedCount() * dimension;
     for (int k = 0; k < source.denseCount(); k++) {
+      int unit = source.unit(k);
       for (int h = 0; h < hidden; h++) {
         buffer.putShort(
             denseAt + (k * hidden + h) * Short.BYTES,
-            Bfloat16.fromFloat(projection[h * inputs + embeddedWidth + k]));
+            Bfloat16.fromFloat(weights[h * inputs + embeddedWidth + k] / unit));
       }
     }
     int biasAt = Math.toIntExact(embedding.biasOffset());

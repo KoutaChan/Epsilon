@@ -4,7 +4,12 @@ import static com.epsilon.prism.input.InputSchema.FOUR_PLAYER;
 
 import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
+import ai.djl.nn.Parameter;
+import ai.djl.util.Pair;
+import com.epsilon.agent.observe.codec.Bfloat16;
 import com.epsilon.prism.input.InputSchema.ActionRole;
+import com.epsilon.prism.input.InputSchema.TileField;
+import com.epsilon.prism.input.TokenLayout;
 import com.epsilon.prism.kernel.CollectionArchitecture;
 import com.epsilon.prism.kernel.ColumnIndex;
 import com.epsilon.prism.kernel.EmbeddingTable;
@@ -39,9 +44,9 @@ public class WeightLayoutTest {
       {PrismShape.standard(2)},
       {PrismShape.standard(3)},
       {ShapeArm.V3.shape()},
-      {ModelShapes.bidirectional(256)},
-      {ShapeArm.V4_S.shape()},
-      {ShapeArm.V4_M.shape()}
+      {ShapeArm.V4.shape()},
+      {ModelShapes.DEEP_BOARD},
+      {ModelShapes.WIDE_BOARD}
     };
   }
 
@@ -174,6 +179,48 @@ public class WeightLayoutTest {
     return (float) sum;
   }
 
+  /**
+   * 牌の、表に折り込まない特徴の W_d は、BF16 に丸めた Linear の重み。段階のフィールドの特徴では、それを刻みで割った値（推論カーネルは
+   * 入力の値を刻みで割らずに読む）。
+   */
+  @Test
+  public void denseWeightsOfLevelFieldsAreDividedByTheUnit() {
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      PrismShape shape = ShapeArm.V4.shape();
+      PrismNetwork network = HipFixtures.network(manager, shape, 11);
+      WeightLayout layout = WeightLayout.of(network);
+      PackView view = new PackView(WeightPack.build(layout, network, 7).buffer());
+      PackView.Spec spec = view.embedding(EmbeddingTable.Slot.TILE);
+      TokenLayout<TileField> tile = network.format().tile();
+      float[] projection = null;
+      for (Pair<String, Parameter> pair : network.inferenceParameters()) {
+        if (pair.getKey().endsWith("projectT")) {
+          projection = pair.getValue().getArray().toFloatArray();
+        }
+      }
+      Assert.assertNotNull(projection);
+      int hidden = layout.architecture().hidden();
+      int inputs = projection.length / hidden;
+      int dense = spec.source().length;
+      int levels = 0;
+      for (int k = 0; k < dense; k++) {
+        Assert.assertEquals(spec.source()[k] >> 16, EmbeddingTable.Source.FLAG.ordinal());
+        int unit = tile.unit(spec.source()[k] & 0xFFFF);
+        levels += unit != 1 ? 1 : 0;
+        for (int h = 0; h < hidden; h++) {
+          float weight = WeightPack.round(projection[h * inputs + inputs - dense + k]);
+          Assert.assertEquals(
+              view.bytes.getShort(spec.denseOffset() + (k * hidden + h) * Short.BYTES),
+              Bfloat16.fromFloat(weight / unit),
+              "W_d of " + tile.field(spec.source()[k] & 0xFFFF) + " at " + h);
+          Assert.assertEquals(
+              Bfloat16.toFloat(Bfloat16.fromFloat(weight / unit)) * unit, weight, 0f);
+        }
+      }
+      Assert.assertEquals(levels, 6);
+    }
+  }
+
   @Test
   public void networkConstantsMatch() {
     CollectionArchitecture architecture =
@@ -231,6 +278,6 @@ public class WeightLayoutTest {
 
   @DataProvider
   public Object[][] typedArms() {
-    return new Object[][] {{ShapeArm.V3}, {ShapeArm.V3_ONE_STAGE}, {ShapeArm.V3_CONTEXT_512}};
+    return new Object[][] {{ShapeArm.V3}};
   }
 }

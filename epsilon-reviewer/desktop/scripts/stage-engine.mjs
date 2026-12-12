@@ -14,7 +14,6 @@
 // --out      出力先（既定は desktop/engine）。
 //
 // 7 つの DLL のサイズか SHA-256 が scripts/native-files.json と違えば、エラーで止まる。
-import versions from "../native-versions.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -32,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { inflateRawSync } from "node:zlib";
+import versions from "../native-versions.json" with { type: "json" };
 
 const NATIVE_FILES = JSON.parse(
   await readFile(new URL("native-files.json", import.meta.url), "utf8"),
@@ -147,7 +147,8 @@ async function stageModels(source, target) {
       await mkdir(path.dirname(path.join(to, file)), { recursive: true });
       await copyFile(path.join(from, file), path.join(to, file));
     }
-    const { modelId, revision, displayName, version, series, variant } = entry;
+    const { modelId, revision, displayName, version, series, variant, reward } =
+      entry;
     models.push({
       modelId,
       revision,
@@ -158,6 +159,8 @@ async function stageModels(source, target) {
       checkpoint,
       options: { device: "cpu" },
       sha256: await checkpointDigest(to),
+      // モデルが学んだ報酬は、解析の結果で損失をその単位に直すのに使うので、そのまま写す。
+      ...(reward !== undefined && { reward }),
     });
   }
   if (models.length === 0) throw new Error("models.json lists no models.");

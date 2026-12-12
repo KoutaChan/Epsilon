@@ -33,6 +33,13 @@ public final class CollectionMetrics {
   final LongAdder playedOutside = new LongAdder();
   final LongAdder rowsWritten = new LongAdder();
   final LongAdder mainNonGreedy = new LongAdder();
+  final LongAdder[] allocatedRows = adders(CLASSES);
+  final LongAdder[] allocatedAlways = adders(CLASSES);
+  final LongAdder[] allocatedSampled = adders(CLASSES);
+  final LongAdder[] allocatedSkipped = adders(CLASSES);
+  final LongAdder[] allocatedForks = adders(CLASSES);
+  final LongAdder[] allocatedForkDecisions = adders(CLASSES);
+  final LongAdder[] sparedForks = adders(CLASSES);
 
   static LongAdder[] adders(int count) {
     LongAdder[] result = new LongAdder[count];
@@ -75,6 +82,7 @@ public final class CollectionMetrics {
    * @param rowsWritten 受け取り先へ渡した行の数（MAIN + ROLLIN + ROOT）
    * @param mainNonGreedy 主経路で貪欲な手（σ の argmax）でない手を打った NN 推論判断の数（一様分布を混ぜた分と、探索の分）
    * @param breakdown 手の形と根のクラスごとの内訳
+   * @param allocation 分岐の配り方の件数
    */
   public record Snapshot(
       long modelDecisions,
@@ -96,7 +104,8 @@ public final class CollectionMetrics {
       long playedOutside,
       long rowsWritten,
       long mainNonGreedy,
-      Breakdown breakdown) {
+      Breakdown breakdown,
+      Allocated allocation) {
     /** 全てのクラスのラベル行の数（MAIN + ROLLIN）。 */
     public long labels() {
       long total = 0;
@@ -118,6 +127,26 @@ public final class CollectionMetrics {
       return result;
     }
   }
+
+  /**
+   * 分岐の配り方の件数。配り方を掛けたラベル行（MAIN・ROLLIN）を、行のクラスごとに数える。配列は {@link DecisionClass} の番号の順。
+   *
+   * @param rows 配り方を掛けたラベル行の数
+   * @param always 必ず測る手の数の和
+   * @param sampled 残りの手のうち、乱数が当たった手の数の和
+   * @param skipped 残りの手のうち、乱数が外れた手の数の和
+   * @param forks 測る手の値を測るために作った分岐の数
+   * @param forkDecisions その分岐の中の NN 推論判断の数
+   * @param sparedForks 測らなかった手のために作らなかった分岐の数
+   */
+  public record Allocated(
+      long[] rows,
+      long[] always,
+      long[] sampled,
+      long[] skipped,
+      long[] forks,
+      long[] forkDecisions,
+      long[] sparedForks) {}
 
   /**
    * 収集の行の内訳。報告の jsonl に使う。表は手の形とクラスの順に並び、0 の項目と空の表は載せない。
@@ -185,7 +214,15 @@ public final class CollectionMetrics {
             classTable(copiesByRoot, 0),
             classTable(sameByRoot, 0),
             classTable(sums(deviatorDecisions), 0),
-            rootTable(copyLabelsByRoot)));
+            rootTable(copyLabelsByRoot)),
+        new Allocated(
+            sums(allocatedRows),
+            sums(allocatedAlways),
+            sums(allocatedSampled),
+            sums(allocatedSkipped),
+            sums(allocatedForks),
+            sums(allocatedForkDecisions),
+            sums(sparedForks)));
   }
 
   static long[] sums(LongAdder[] adders) {

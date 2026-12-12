@@ -7,7 +7,9 @@ import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.runtime.NetworkDevices;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.policy.NetworkPolicy;
 import com.epsilon.prism.policy.PrismPolicy;
 import com.epsilon.prism.run.Snapshot;
@@ -17,6 +19,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * PRISM の系列（{@link Series#PRISM}）。公開したバージョン（snapshots/&lt;t&gt;）の打つネットワークを開き、{@link PrismPolicy} を返す。
@@ -28,6 +31,16 @@ public final class PrismFamily implements ModelFamily {
   @Override
   public Series series() {
     return Series.PRISM;
+  }
+
+  /**
+   * バージョンの打つネットワークの model.json から、学んだ報酬を読む。
+   *
+   * @throws IOException 打つネットワークのヘッダーを読めないとき（形式かフィンガープリントが classpath のモジュールと合わないときも）
+   */
+  @Override
+  public Optional<RankReward> reward(Path checkpoint) throws IOException {
+    return Optional.ofNullable(PrismNetwork.readHeader(Snapshot.model(checkpoint)).reward());
   }
 
   /**

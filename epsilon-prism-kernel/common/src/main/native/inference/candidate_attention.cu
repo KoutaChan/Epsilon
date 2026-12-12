@@ -706,21 +706,33 @@ __global__ __launch_bounds__(kThreads) void candidateAttentionKernel(CandidateAr
   bounds.trap();
 }
 
+// ΣC と K を持つ候補層の最後の段を起動する。B を書かない実体（2 段目が B を書く形）は、2 段目を持つ幅でだけ作る。
+template <int H, int F, CandidatePhase Phase, class Extra>
+void launchValued(const CandidateArgs& args, const Extra& extra, dim3 grid, gpu::Stream stream) {
+  if (args.writeValue) {
+    candidateKernel<H, F, true, Phase><<<grid, dim3(kThreads), 0, stream>>>(args, extra);
+    return;
+  }
+  if constexpr (widthCapability(H)->reread) {
+    candidateKernel<H, F, false, Phase><<<grid, dim3(kThreads), 0, stream>>>(args, extra);
+  } else {
+    throw std::invalid_argument("the candidate layer of hidden " + std::to_string(H) + " writes the discard value");
+  }
+}
+
 template <int F>
 void launchKeys(int hidden, const CandidateArgs& args, Span<const uint16_t> count, SegmentWeights segments,
                 HotCandidateOffsets hot, Span<uint16_t> attentionState, dim3 grid, gpu::Stream stream) {
   forCoreWidth(hidden, [&](auto width) {
     constexpr int H = decltype(width)::value;
+    const DictionaryCandidate extra{{count, segments}, hot, attentionState};
     if (attentionState.data == nullptr) {
-      candidateKernel<H, F, true, CandidatePhase::kFull>
-          <<<grid, dim3(kThreads), 0, stream>>>(args, DictionaryCandidate{{count, segments}, hot, attentionState});
+      launchValued<H, F, CandidatePhase::kFull>(args, extra, grid, stream);
       return;
     }
-    candidateKernel<H, F, true, CandidatePhase::kPrepare>
-        <<<grid, dim3(kThreads), 0, stream>>>(args, DictionaryCandidate{{count, segments}, hot, attentionState});
+    candidateKernel<H, F, true, CandidatePhase::kPrepare><<<grid, dim3(kThreads), 0, stream>>>(args, extra);
     candidateAttentionKernel<H, F><<<grid, dim3(kThreads), 0, stream>>>(args, segments, hot, attentionState);
-    candidateKernel<H, F, true, CandidatePhase::kFinish>
-        <<<grid, dim3(kThreads), 0, stream>>>(args, DictionaryCandidate{{count, segments}, hot, attentionState});
+    launchValued<H, F, CandidatePhase::kFinish>(args, extra, grid, stream);
   });
 }
 template <int F>
@@ -730,7 +742,7 @@ void launchKeys(int hidden, const CandidateArgs& args, Span<const uint16_t> coun
     constexpr int H = decltype(width)::value;
     constexpr int rows = kCandidateRows<H>;
     const dim3 grid((args.transitions + rows - 1) / rows);
-    candidateKernel<H, F, true><<<grid, dim3(kThreads), 0, stream>>>(args, SegmentedCandidate{count, segments});
+    launchValued<H, F, CandidatePhase::kFull>(args, SegmentedCandidate{count, segments}, grid, stream);
   });
 }
 template <int F>
@@ -746,7 +758,7 @@ void launchKeys(const CandidateArgs& args, dim3 grid, gpu::Stream stream) {
 void launchCandidateWithHotOffsets(int hidden, const CandidateArgs& args, Span<const uint16_t> count,
                                    SegmentWeights segments, HotCandidateOffsets hot, gpu::Stream stream,
                                    Span<uint16_t> attentionState) {
-  if (!args.writeValue || args.keys != args.layout.fixed() || args.discardExactWidth > discard::kMaxExact) {
+  if (args.keys != args.layout.fixed() || args.discardExactWidth > discard::kMaxExact) {
     throw std::invalid_argument("invalid candidate block layout");
   }
   const dim3 grid((args.transitions + kDictionaryRows - 1) / kDictionaryRows);
@@ -758,7 +770,7 @@ void launchCandidateWithHotOffsets(int hidden, const CandidateArgs& args, Span<c
 void launchCandidateWithOffsets(int hidden, const CandidateArgs& args, Span<const uint16_t> count,
                                 SegmentWeights segments, gpu::Stream stream) {
   if (args.transitions == 0) return;
-  if (!args.writeValue || args.keys != args.layout.fixed() || args.discardExactWidth > discard::kMaxExact) {
+  if (args.keys != args.layout.fixed() || args.discardExactWidth > discard::kMaxExact) {
     throw std::invalid_argument("invalid candidate block layout");
   }
   forCandidateKeys(args.keys,

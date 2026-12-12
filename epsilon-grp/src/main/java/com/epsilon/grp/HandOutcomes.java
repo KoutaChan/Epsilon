@@ -46,6 +46,9 @@ public final class HandOutcomes {
   private final int[] losers;
   private final int[] tenpaiMasks;
 
+  /** 終わり方ごとの、場の供託を受け取る和了者。和了でない終わり方では NONE。 */
+  private final int[] receivers;
+
   /** 和了者が 1 人の終わり方（ツモとロン）の数。この終わり方は番号の先頭に並ぶ。 */
   private final int wins;
 
@@ -82,6 +85,7 @@ public final class HandOutcomes {
     secondWinners = new int[mainCount];
     losers = new int[mainCount];
     tenpaiMasks = new int[mainCount];
+    receivers = new int[mainCount];
     wins = OutcomeSection.TSUMO.count(variant) + OutcomeSection.RON.count(variant);
     rons = new int[seats * seats];
     roles = new RiichiRole[mainCount * seats];
@@ -166,6 +170,14 @@ public final class HandOutcomes {
   /** ロンとダブロンの放銃者を返す。ほかの結果では NONE。 */
   public int loser(int main) {
     return losers[main];
+  }
+
+  /**
+   * 場の供託を受け取る和了者を返す。和了者が 1 人ならその席、ダブロンなら放銃者から手番が近い方の席（精算で最初に並ぶ和了者）。
+   * 和了でなければ NONE。
+   */
+  public int receiver(int main) {
+    return receivers[main];
   }
 
   /** 荒牌で聴牌した席のビット（相対席）を返す。ほかの結果では 0。 */
@@ -341,6 +353,11 @@ public final class HandOutcomes {
     secondWinners[main] = second;
     losers[main] = loser;
     tenpaiMasks[main] = tenpai;
+    receivers[main] =
+        second != NONE
+                && Math.floorMod(second - loser, seats) < Math.floorMod(winner - loser, seats)
+            ? second
+            : winner;
     int factors = 0;
     for (int seat = 0; seat < seats; seat++) {
       RiichiRole role =

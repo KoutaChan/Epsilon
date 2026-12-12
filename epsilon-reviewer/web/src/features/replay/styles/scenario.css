@@ -1,0 +1,617 @@
+/* もしも: もしもを始める・終えるボタン。AI の候補の見出しの左に置き、もしもの間は薄紫にする。大きさは見出しの文字に
+   合わせ、見出しの 1 行目の真ん中に置く。行より高いボタンは上下にはみ出させ、行の高さは変えない。小さい画面でも指で
+   押せるように、押せる範囲は 32px 四方より小さくしない。 */
+#epsilon-review-material .em-scenario-toggle {
+  --em-scenario-toggle-size: 1.4em;
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  min-width: var(--em-scenario-toggle-size);
+  height: var(--em-scenario-toggle-size);
+  margin-block: calc((1lh - var(--em-scenario-toggle-size)) / 2);
+  margin-right: 0.25em;
+  padding: 0 0.5em;
+  border: 0;
+  border-radius: 5px;
+  background: #153149;
+  color: #dcd2ff;
+  pointer-events: auto;
+}
+#epsilon-review-material .em-scenario-toggle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 32px);
+  height: max(100%, 32px);
+  transform: translate(-50%, -50%);
+}
+#epsilon-review-material .em-scenario-toggle svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+#epsilon-review-material .em-scenario-toggle-label {
+  font-size: 0.85em;
+  line-height: 1;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-scenario-toggle:hover:not(:disabled) {
+  background: #294960;
+}
+#epsilon-review-material .em-scenario-toggle[aria-pressed="true"],
+#epsilon-review-material .em-scenario-toggle[aria-pressed="true"]:hover {
+  background: #3a3168;
+  box-shadow: inset 0 0 0 1px #b8a3ffa0;
+  color: #f4f0ff;
+}
+/* 卓に重ねる候補欄は狭いので、印だけの小さいボタンにする。見出しの文言はボタンの右の幅に収め、件数や「戻る」が
+   同じ行に入らなければ、次の行の右の端へ送る。 */
+#epsilon-review-material .em-action-candidates .em-scenario-toggle {
+  --em-scenario-toggle-size: 1.2em;
+  margin-right: 0;
+  padding: 0;
+}
+#epsilon-review-material .em-action-candidates .em-scenario-toggle-label {
+  display: none;
+}
+#epsilon-review-material .em-action-candidates .em-action-heading {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+#epsilon-review-material .em-action-candidates .em-action-title {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+#epsilon-review-material
+  .em-action-candidates
+  .em-action-heading
+  :is(small, .em-scenario-back) {
+  margin-left: auto;
+}
+/* 解析の欄では、ボタンを見出しの行より少し高くする。 */
+#epsilon-review-material .em-device[data-panel] .em-scenario-toggle {
+  --em-scenario-toggle-size: 1.6em;
+}
+/* 縦の画面の一覧の見出しは文字が小さいので、ボタンを指で押せる高さにする。 */
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-scenario-toggle {
+  --em-scenario-toggle-size: 28px;
+  padding: 0 10px;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-scenario-toggle
+  svg {
+  width: 16px;
+  height: 16px;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-scenario-toggle-label {
+  font-size: 12px;
+}
+
+/* もしも: 卓の上の当たり判定。形は、3D の牌と中央の表示から描画が求めた輪郭。 */
+#epsilon-review-material .em-scenario-targets {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+#epsilon-review-material .em-scenario-targets polygon {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  pointer-events: all;
+  cursor: pointer;
+}
+#epsilon-review-material .em-scenario-targets polygon:hover {
+  stroke: #a3dff1;
+}
+#epsilon-review-material .em-scenario-targets polygon:focus {
+  outline: none;
+}
+#epsilon-review-material .em-scenario-targets polygon:focus-visible {
+  stroke: var(--em-primary);
+}
+#epsilon-review-material .em-scenario-targets polygon[data-edited="true"] {
+  stroke: var(--em-scenario);
+  filter: drop-shadow(0 0 5px #b8a3ffb0);
+}
+#epsilon-review-material .em-scenario-targets polygon[aria-pressed="true"] {
+  stroke: #f2f6fa;
+  filter: drop-shadow(0 0 6px #a3dff1cc);
+}
+#epsilon-review-material .em-dora > .em-scenario-pick {
+  display: block;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+#epsilon-review-material .em-dora-count > .em-scenario-pick {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+#epsilon-review-material .em-scenario-pick:hover {
+  box-shadow: 0 0 0 2px #a3dff1;
+}
+#epsilon-review-material .em-scenario-pick[data-edited="true"] {
+  box-shadow:
+    0 0 0 2px var(--em-scenario),
+    0 0 10px 2px #b8a3ff99;
+}
+#epsilon-review-material .em-scenario-pick[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px #f2f6fa,
+    0 0 12px 3px #a3dff1aa;
+}
+
+/* もしも: 右上の操作。ドラ表示（.em-dora-hud）と左右対称に置き、幅と背景もそろえる。ドラ表示が画面の左の端から離れる
+   のと同じだけ、卓の絵の右の端（Sidebar では欄の左の端、Modern では画面の右の端）から離す。枠の右に余る幅（Sidebar
+   では卓と欄の間、Modern では枠と画面の右の端の間）は卓の絵が続くので、その幅の分だけ枠の右の端より右に置く。中身が
+   変わっても大きさは変えない。 */
+#epsilon-review-material .em-scenario-panel {
+  --w: calc(1px * max(0.85, var(--em-pc-ui-scale)));
+  position: absolute;
+  z-index: 6;
+  top: var(--em-hud-top, 16px);
+  right: calc(
+    var(--em-hud-inset, 16px) - var(--em-frame-right, 0px) -
+      var(--em-frame-gap, 0px)
+  );
+  display: grid;
+  gap: calc(6 * var(--w));
+  width: var(--em-dora-width, 166px);
+  min-width: 200px;
+  padding: calc(7 * var(--w)) calc(7 * var(--w)) calc(8 * var(--w));
+  border-radius: 3px;
+  background: #081727a3;
+  box-shadow: 0 2px 4px #0003;
+  color: #dfeaf0;
+}
+#epsilon-review-material .em-device[data-layout="portrait"] .em-scenario-panel {
+  --w: 1px;
+  position: static;
+  width: auto;
+  margin-bottom: 14px;
+}
+/* 小さい枠の Modern の、卓の右上の小さい欄。同じ作りのまま、対面の手牌と下家の副露の手前で止まる幅に詰める。ボタンの
+   高さと印のボタンの幅は、指で押せる 32px にする。 */
+#epsilon-review-material .em-scenario-panel[data-place="tableSmall"] {
+  --w: 0.8px;
+  min-width: 164px;
+}
+/* 卓の右の欄の、候補と指標の間に置く 1 行。左に今の状態、右に解析と 2 つのボタンを並べる。見出しの「もしも」は、候補の
+   見出しのボタンが示すので出さない。ボタンの高さと印のボタンの幅は、指で押せる 32px にする。左右の端は、欄の中身の
+   端にそろえる。 */
+#epsilon-review-material .em-scenario-panel[data-place="bar"] {
+  --w: 0.8px;
+  position: static;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--w));
+  width: auto;
+  min-width: 0;
+  margin: 0 calc(22px * var(--em-pc-ui-scale)) calc(8px * var(--em-pc-ui-scale));
+  padding: calc(4 * var(--w)) calc(4 * var(--w)) calc(4 * var(--w))
+    calc(10 * var(--w));
+  background: #3a316859;
+  box-shadow: inset 0 0 0 1px #b8a3ff47;
+}
+#epsilon-review-material
+  .em-device[data-small]
+  .em-scenario-panel[data-place="bar"] {
+  margin-inline: calc(14px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-head {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+}
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-head
+  strong {
+  display: none;
+}
+/* 今の状態は、幅に入らなければ 2 行に折り返す。 */
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-state {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+#epsilon-review-material
+  .em-scenario-panel[data-place="bar"]
+  .em-scenario-actions {
+  flex: none;
+  grid-template-columns: auto auto auto;
+}
+#epsilon-review-material .em-scenario-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(8 * var(--w));
+  padding: 0 calc(3 * var(--w));
+  font-size: calc(16 * var(--w));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-scenario-head strong {
+  flex: none;
+  font-weight: 500;
+  color: #dcd2ff;
+}
+#epsilon-review-material .em-scenario-state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #b6c9d5;
+  font-size: calc(13 * var(--w));
+}
+#epsilon-review-material .em-scenario-state[data-error="true"] {
+  color: #f1b2b2;
+}
+#epsilon-review-material .em-scenario-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: calc(4 * var(--w));
+}
+#epsilon-review-material .em-scenario-analyse {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6 * var(--w));
+  min-width: 0;
+  height: calc(40 * var(--w));
+  padding: 0 calc(8 * var(--w));
+  border: 0;
+  border-radius: 5px;
+  background: #30556e;
+  box-shadow: inset 0 0 0 1px #87b6d244;
+  color: #f2f9fd;
+  font-size: calc(15 * var(--w));
+  font-weight: 500;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-scenario-analyse:hover:not(:disabled) {
+  background: #3a6580;
+}
+#epsilon-review-material .em-scenario-analyse svg {
+  flex: none;
+  width: calc(18 * var(--w));
+  height: calc(18 * var(--w));
+}
+#epsilon-review-material .em-scenario-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(40 * var(--w));
+  height: calc(40 * var(--w));
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #d9ebf5;
+}
+#epsilon-review-material .em-scenario-icon:hover:not(:disabled) {
+  background: #d6eeff18;
+}
+#epsilon-review-material .em-scenario-icon[aria-pressed="true"] {
+  background: #3a3168;
+  box-shadow: inset 0 0 0 1px #b8a3ffa0;
+  color: #f4f0ff;
+}
+#epsilon-review-material .em-scenario-icon svg {
+  width: calc(20 * var(--w));
+  height: calc(20 * var(--w));
+}
+
+/*
+ * もしも: 編集の吹き出し。設定のメニュー（.em-info-content）と同じ背景にし、押した所のそばに浮かべる。
+ * 卓の外の層に置き、手牌のすぐ上にある再生の操作（z-index 8）より手前に出す。
+ */
+#epsilon-review-material .em-scenario-editor {
+  --w: calc(1px * max(0.85, var(--em-pc-ui-scale)));
+  display: grid;
+  gap: calc(10 * var(--w));
+  color: #e9f2f7;
+  font-size: calc(14 * var(--w));
+  line-height: 1.4;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]
+  .em-scenario-editor {
+  --w: 1px;
+}
+#epsilon-review-material .em-scenario-editor[data-floating="true"] {
+  position: absolute;
+  z-index: 9;
+  width: max-content;
+  min-width: calc(220 * var(--w));
+  padding: calc(12 * var(--w));
+  border-radius: 6px;
+  background: var(--em-container);
+  box-shadow: 0 5px 20px #0005;
+}
+#epsilon-review-material .em-scenario-editor[data-placed="false"] {
+  visibility: hidden;
+}
+#epsilon-review-material .em-scenario-editor-head {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--w));
+}
+#epsilon-review-material .em-scenario-editor-head strong {
+  flex: none;
+  font-size: calc(15 * var(--w));
+  font-weight: 500;
+}
+#epsilon-review-material .em-scenario-was {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9dafbf;
+  font-size: calc(12 * var(--w));
+}
+#epsilon-review-material .em-scenario-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(28 * var(--w));
+  height: calc(28 * var(--w));
+  margin: calc(-4 * var(--w)) calc(-4 * var(--w)) calc(-4 * var(--w)) 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #c6d9e6;
+}
+#epsilon-review-material .em-scenario-close:hover {
+  background: #ffffff12;
+}
+#epsilon-review-material .em-scenario-close svg {
+  width: calc(18 * var(--w));
+  height: calc(18 * var(--w));
+}
+#epsilon-review-material .em-scenario-segment {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 6px;
+  background: #0f2234;
+}
+#epsilon-review-material .em-scenario-segment button {
+  flex: 1;
+  padding: calc(6 * var(--w)) calc(8 * var(--w));
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--em-secondary);
+  font-size: calc(13 * var(--w));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-scenario-segment button:hover {
+  background: #ffffff0d;
+}
+#epsilon-review-material .em-scenario-segment button[aria-pressed="true"] {
+  background: #365770;
+  color: #f2f9fd;
+}
+#epsilon-review-material .em-scenario-palette {
+  display: grid;
+  gap: calc(5 * var(--w));
+}
+#epsilon-review-material .em-scenario-palette-row {
+  display: flex;
+  gap: calc(3 * var(--w));
+}
+#epsilon-review-material .em-scenario-tile {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+#epsilon-review-material .em-scenario-tile .em-face {
+  width: calc(24 * var(--w));
+  box-shadow:
+    1px 2px 0 #d4c8a8,
+    1px 3px 0 var(--em-backing),
+    1px 4px 3px #03150da0;
+}
+#epsilon-review-material
+  .em-device[data-layout="portrait"]
+  .em-scenario-tile
+  .em-face {
+  width: 29px;
+}
+#epsilon-review-material .em-scenario-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+#epsilon-review-material .em-scenario-tile:disabled {
+  opacity: 0.22;
+  cursor: not-allowed;
+}
+#epsilon-review-material .em-scenario-tile[aria-pressed="true"] .em-face {
+  box-shadow:
+    0 0 0 2px var(--em-primary),
+    1px 3px 0 var(--em-backing);
+}
+#epsilon-review-material .em-scenario-number {
+  color: #f3d35e;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: calc(28 * var(--w));
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-scenario-steps {
+  display: flex;
+  gap: calc(5 * var(--w));
+}
+#epsilon-review-material .em-scenario-steps button {
+  flex: 1;
+  height: calc(34 * var(--w));
+  padding: 0 calc(6 * var(--w));
+  border: 0;
+  border-radius: 5px;
+  background: #29465d;
+  color: #edf6fb;
+  font-size: calc(14 * var(--w));
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-scenario-steps button:hover:not(:disabled) {
+  background: #365770;
+}
+#epsilon-review-material .em-scenario-steps .em-scenario-number {
+  flex: none;
+  min-width: 2.4ch;
+  align-self: center;
+  text-align: center;
+}
+#epsilon-review-material .em-scenario-restore {
+  justify-self: start;
+  margin: calc(-4 * var(--w)) 0 0 calc(-6 * var(--w));
+  padding: calc(4 * var(--w)) calc(6 * var(--w));
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--em-primary);
+  font-size: calc(13 * var(--w));
+}
+#epsilon-review-material .em-scenario-restore:hover:not(:disabled) {
+  background: #ffffff12;
+}
+
+/* もしも: 候補欄。見出しにバッジを付け、その下に元の局面との比較を 1 行足す。 */
+/* 見出しは単語の途中で折り返さない。英語の見出しは長いので、もしものバッジが入らなければ次の行へ送る。 */
+#epsilon-review-material .em-action-title {
+  flex: 1 1 auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-scenario-chip {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #b8a3ff26;
+  box-shadow: inset 0 0 0 1px #b8a3ff88;
+  color: #dcd2ff;
+  font-size: 0.65em;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+/* 元の値と順位の変化は 1 行に並べ、順位の変化を右端に置く。 */
+#epsilon-review-material .em-scenario-compare {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid #ffffff17;
+  color: #92a9ba;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-scenario-compare > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#epsilon-review-material .em-scenario-compare [data-move] {
+  flex: none;
+  margin-left: auto;
+}
+#epsilon-review-material .em-scenario-compare [data-move="up"] {
+  color: #b9ebce;
+}
+#epsilon-review-material .em-scenario-compare [data-move="down"] {
+  color: #f1b2b2;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-scenario-compare {
+  margin-top: calc(6px * var(--em-pc-ui-scale));
+  padding-top: calc(5px * var(--em-pc-ui-scale));
+  font-size: max(10px, calc(12px * var(--em-pc-ui-scale)));
+  line-height: 1.4;
+}
+/* 解析の結果を待つ間は元の候補を薄くして、古い数字と取り違えないようにする。 */
+#epsilon-review-material
+  [data-scenario="loading"]
+  :is(.em-action-list, .em-review-list) {
+  opacity: 0.4;
+}
+/* もしも: チー・ポンの行を押すと、鳴いた後の打牌へ進む。行の形は変えず、押せる目印は名前の横の小さな矢印だけにする。 */
+#epsilon-review-material .is-callable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+#epsilon-review-material .em-action-row.is-callable:hover {
+  background: #173a52ea;
+}
+#epsilon-review-material .em-action-row.is-top.is-callable:hover {
+  background: #1d4338ea;
+}
+#epsilon-review-material .em-review-row.is-callable:hover {
+  background: #ffffff08;
+}
+#epsilon-review-material .is-callable:focus-visible {
+  outline: 3px solid var(--em-primary);
+  outline-offset: 2px;
+}
+#epsilon-review-material .em-scenario-next {
+  width: 1em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  color: #dcd2ff;
+}
+#epsilon-review-material .em-scenario-back {
+  flex: none;
+  pointer-events: auto;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--em-primary);
+  font-size: 11px;
+  line-height: inherit;
+}
+#epsilon-review-material .em-scenario-back:hover {
+  background: #ffffff12;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-scenario-back {
+  font-size: calc(16px * var(--em-pc-ui-scale));
+}

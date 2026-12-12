@@ -9,6 +9,7 @@ import com.epsilon.agent.settings.Layer;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
 import com.epsilon.reviewer.analysis.AnalysisSettings;
+import com.epsilon.reviewer.api.ReviewerSettings;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
@@ -183,6 +184,11 @@ public class MainTest {
     List<JsonObject> frames = frames(ran.out());
     Assert.assertEquals(frames.size(), 1, frames.toString());
     Assert.assertEquals(frames.getFirst().get("event").getAsString(), "failed");
+    Assert.assertEquals(
+        List.copyOf(frames.getFirst().getAsJsonObject("error").keySet()),
+        List.of("code", "message"));
+    Assert.assertEquals(
+        frames.getFirst().getAsJsonObject("error").get("code").getAsString(), "invalid_request");
     Assert.assertTrue(frames.getFirst().toString().contains("drop the quotes"), frames.toString());
     Ran missing = run("engine", "--set", "engine.dataDir=\"" + directory.resolve("data") + "\"");
     Assert.assertEquals(missing.exit(), 2, missing.toString());
@@ -207,7 +213,7 @@ public class MainTest {
                 "EPSILON_REVIEWER_LOGS", logs.toString()));
     Assert.assertEquals(ready.exit(), 0, ready.toString());
     Assert.assertEquals(ready.frames().size(), 1, ready.toString());
-    Assert.assertEquals(ready.frames().getFirst().get("event").getAsString(), "ready");
+    Assert.assertEquals(ready.frames().getFirst().toString(), "{\"event\":\"ready\"}");
     Assert.assertTrue(Files.isDirectory(data), "the data directory " + data + " was not opened");
 
     Child unset =
@@ -218,10 +224,10 @@ public class MainTest {
                 "EPSILON_REVIEWER_LOGS",
                 logs.toString()));
     Assert.assertEquals(unset.exit(), 1, unset.toString());
-    Assert.assertEquals(unset.frames().getFirst().get("event").getAsString(), "failed");
-    Assert.assertTrue(
-        unset.frames().getFirst().toString().contains("EPSILON_REVIEWER_MODELS is not set."),
-        unset.toString());
+    Assert.assertEquals(
+        unset.frames().getFirst().toString(),
+        "{\"event\":\"failed\",\"error\":{\"code\":\"invalid_request\","
+            + "\"message\":\"EPSILON_REVIEWER_MODELS is not set.\"}}");
 
     Path broken = Files.writeString(directory.resolve("broken.json"), QUOTED);
     Child invalid =
@@ -293,7 +299,7 @@ public class MainTest {
   }
 
   private static Ran run(String... args) {
-    Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
     appender.start();
     root.addAppender(appender);

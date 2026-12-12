@@ -5,6 +5,7 @@ import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.luck.LedgerCalibrator;
 import com.epsilon.prism.luck.LedgerCatalog;
+import com.epsilon.prism.luck.LedgerMeaning;
 import com.epsilon.prism.luck.LuckSettlement;
 import com.epsilon.prism.noise.LedgerCalibrationKind;
 import com.epsilon.prism.noise.LedgerCalibrationSource;
@@ -17,7 +18,7 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
- * 持ち越しのキーのうち、帳簿の部分（{@link com.epsilon.prism.luck.LedgerMeaning}）のテスト。帳簿の列や教師の意味を決める値が
+ * 持ち越しのキーのうち、帳簿の部分（{@link LedgerMeaning}）のテスト。帳簿の列や教師の意味を決める値が
  * 変わると、持ち越しを捨て、変わった項目を理由に書く。そうした値は、列の並び、モード、計算する組、クリップの幅、点の列の単位、傾きの列の値、補正に
  * 使う組、教師に掛ける補正率の形。当てはめにだけ効く値（ridge、列 1 つに要る行の数、偏りの警告のしきい値、裏ドラの監査の割合、補正率の
  * 格子と罰の強さ）が変わっても捨てない。
@@ -74,7 +75,7 @@ public class CarryKeyTest {
       },
       {"pointClip", new String[] {"noise.ledger.pointClip=16"}},
       {"policyClip", new String[] {"noise.ledger.policyClip=4"}},
-      {"pointUnit", new String[] {"noise.ledger.pointUnit=PHI"}},
+      {"pointUnit", new String[] {"noise.ledger.pointUnit=PHI_LEAF"}},
       {"slopeStep", new String[] {"noise.ledger.slopeStep=2000"}},
       {"slopeRefresh", new String[] {"noise.ledger.slopeRefresh=HAND"}},
       {"apply", new String[] {"noise.ledger.apply=[POINTS, POLICY]"}},

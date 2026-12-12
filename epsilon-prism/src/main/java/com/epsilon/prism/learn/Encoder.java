@@ -10,11 +10,13 @@ import com.epsilon.prism.rows.Row;
 import com.epsilon.prism.variant.PrismVariant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * 行の並びを 1 つのマイクロバッチにエンコードする。エンコードのスレッドごとに 1 つ使う。行ごとに、ネットワークの入力（{@link Inputs}）、
- * 差分整合の教師（{@link Teacher#values} の値・λ_c・行の重み）、補助のヘッドの教師（ルールごとの {@link TargetWriter}）を作る。
- * アンカーの s は、行のストアの番号で引いて教師に混ぜる。
+ * 差分整合の教師（{@link Teacher#values} の値・λ_c・{@link FitSettings#rowWeight} の重み）、補助のヘッドの教師（ルールごとの
+ * {@link TargetWriter}）を作る。
+ * アンカーの s は、行のストアの番号で引いて教師に混ぜる。残りの手を確率で測った行を、アンカーの無い教師で符号化した数も数える。
  */
 final class Encoder {
 
@@ -22,14 +24,26 @@ final class Encoder {
   private final FitSettings learner;
   private final TargetWriter targets;
   private final AgariOrder agariOrder;
+  private final LongAdder unanchored;
+
+  /**
+   * エンコードの作業領域を作る。アンカーの無い教師で符号化した行の数は、このエンコーダーだけで数える。
+   *
+   * @param plan 学習の計画
+   * @param variant 行のルール（行のストアのルール）
+   */
+  Encoder(FitPlan plan, Variant variant) {
+    this(plan, variant, new LongAdder());
+  }
 
   /**
    * エンコードの作業領域を作る。
    *
    * @param plan 学習の計画
    * @param variant 行のルール（行のストアのルール）
+   * @param unanchored 残りの手を確率で測った行を、アンカーの無い教師で符号化した数を足す先
    */
-  Encoder(FitPlan plan, Variant variant) {
+  Encoder(FitPlan plan, Variant variant, LongAdder unanchored) {
     inputs = new Inputs(plan.shape().inputFormat(InputFormat.of(variant)));
     learner = plan.learner();
     targets =
@@ -37,6 +51,7 @@ final class Encoder {
             ? PrismVariant.of(variant).targets(plan.auxiliary())
             : null;
     agariOrder = learner.agariOrder() == AgariOrder.Mode.CERTIFIED ? new AgariOrder(variant) : null;
+    this.unanchored = unanchored;
   }
 
   /**
@@ -67,10 +82,13 @@ final class Encoder {
       Row source = rows.get(row);
       Observation o = inputs.write(batch, row, source);
       float[] values;
+      if (source.thinned() && teacher.anchor() == null) {
+        unanchored.increment();
+      }
       if (agariOrder == null) {
-        values = teacher.values(source, ids[row]);
+        values = teacher.values(source, ids[row], o);
       } else if (o.wins() == 0) {
-        values = teacher.values(source, ids[row], AgariOrder.Certification.NONE);
+        values = teacher.values(source, ids[row], o, AgariOrder.Certification.NONE);
       } else {
         AgariOrder.Certification cert = agariOrder.certifyEdge(o);
         if (cert.hasEdge() && cert.tsumo()) {
@@ -79,10 +97,12 @@ final class Encoder {
           }
           certifiedTurnRows[row] = true;
         }
-        values = teacher.values(source, ids[row], cert);
+        values = teacher.values(source, ids[row], o, cert);
       }
       float lambda = learner.lambda(source.decisionClass());
-      labels.add(new ValueLabel(values, lambda, 1f));
+      labels.add(
+          new ValueLabel(
+              values, lambda, learner.rowWeight(source.source(), source.decisionClass())));
       if (targets != null) {
         targets.add(row, batch.plan().firstAction(row), source, o, inputs.writer);
       }

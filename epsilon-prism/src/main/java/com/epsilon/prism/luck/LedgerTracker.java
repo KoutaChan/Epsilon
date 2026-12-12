@@ -116,7 +116,7 @@ public final class LedgerTracker {
    */
   public LedgerTracker(LedgerRecording recording, PhiStakes stakes) {
     PointUnit unit = recording.pointUnit();
-    if (unit.phiDraws() != (stakes != null))
+    if ((unit == PointUnit.PHI_LEAF) != (stakes != null))
       throw new IllegalArgumentException(
           "Point unit " + unit + (stakes == null ? " needs phi stakes" : " takes no phi stakes"));
     int bits = 0;
@@ -125,7 +125,7 @@ public final class LedgerTracker {
     pointClip = recording.pointClip();
     policyClip = recording.policyClip();
     this.stakes = stakes;
-    ronStakes = unit.phiRons();
+    ronStakes = stakes != null;
     seatTables = new SeatTable[MAX_SEATS];
     batch = new ChanceBatch();
   }

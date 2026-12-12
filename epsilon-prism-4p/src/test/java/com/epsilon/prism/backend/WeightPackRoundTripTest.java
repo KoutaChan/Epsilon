@@ -10,6 +10,7 @@ import ai.djl.util.Pair;
 import com.epsilon.agent.facts.MahjongTileRelation;
 import com.epsilon.prism.kernel.CollectionArchitecture;
 import com.epsilon.prism.kernel.WeightField;
+import com.epsilon.prism.model.ModelShapes;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.model.ShapeArm;
@@ -36,10 +37,11 @@ public class WeightPackRoundTripTest {
       {PrismShape.standard(2)},
       {PrismShape.standard(3)},
       {ShapeArm.V3.shape(ShapeArm.V3_DEPTH)},
-      {ShapeArm.V3_ONE_STAGE.shape(ShapeArm.V3_DEPTH)},
-      {ShapeArm.V3_CONTEXT_512.shape(ShapeArm.V3_DEPTH)},
-      {ShapeArm.V4_S.shape()},
-      {ShapeArm.V4_M.shape()},
+      {new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false)},
+      {ShapeArm.V4.shape()},
+      {ModelShapes.DEEP_BOARD},
+      {ModelShapes.WIDE_BOARD},
+      {ModelShapes.LARGE_BOARD},
     };
   }
 
@@ -56,7 +58,7 @@ public class WeightPackRoundTripTest {
 
   @DataProvider
   public Object[][] packFormats() {
-    return new Object[][] {{PrismShape.standard(2)}, {ShapeArm.V4_S.shape()}};
+    return new Object[][] {{PrismShape.standard(2)}};
   }
 
   /**

@@ -6,6 +6,7 @@ import com.epsilon.agent.run.Step;
 import com.epsilon.agent.run.StepReport;
 import com.epsilon.agent.runtime.NetworkDevices;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.prism.core.CrnSeeds;
 import com.epsilon.prism.learn.AnchorScores;
 import com.epsilon.prism.learn.CohortStore;
@@ -36,7 +37,8 @@ import org.slf4j.LoggerFactory;
 /**
  * 学習の段。運の精算の帳簿を当てはめる反復では、帳簿の係数を半荘の偶奇で分けて交差適合で当てはめる（{@link LuckSettlement}）。
  * そのうえで、コホート t の生徒の行（どの行を使うかは設定で決める）で、バージョン start のネットワーク θ から生徒を学習する
- * （{@link Fit}）。θ に平均と学習中のどちらのネットワークを使うかは {@code learnFrom} の設定で選ぶ。
+ * （{@link Fit}）。θ に平均と学習中のどちらのネットワークを使うかは {@code learnFrom} の設定で選ぶ。まとめ直しの境目の反復では、θ は
+ * まとめ直したネットワーク（{@link Consolidated}）。
  *
  * <p>教師は (1 − K′_t)·s_θ + K′_t·Ỹ。Ỹ は帳簿で補正した Y で、補正しなければ生の Y。アンカーは凍結した θ。補助のヘッドの項も
  * K′_t 倍し、学習率には {@code lrMode} が K′_t から決める倍率を掛ける。K′_t は、前の反復で教師に掛けた補正のホールドアウトでの R² の
@@ -147,8 +149,7 @@ final class LearnStep implements Step<PrismIteration> {
     NetworkDevices devices = machine.learner().networkDevices();
     int threads = machine.learner().decodeThreads();
     NetworkRuntime learning = iteration.session().resources().learning();
-    Path start =
-        Snapshot.net(iteration.run().snapshot(iteration.start()), settings.memory().learnFrom());
+    Path start = Consolidated.start(iteration.run(), settings, t, iteration.start());
     TempoSettings tempo = settings.noise().tempo();
     int steps = settings.fit().steps(rows.length);
     boolean fits = steps > 0;
@@ -229,7 +230,7 @@ final class LearnStep implements Step<PrismIteration> {
                   (float) gain,
                   null,
                   settings.fit().agariOrder());
-          result = fitStudent(prepared, teacher, student);
+          result = fitStudent(prepared, teacher, student, settings.reward());
         } catch (RuntimeException e) {
           failure = LedgerCorrection.PredictionFailure.find(e);
           if (failure == null) throw e;
@@ -262,7 +263,8 @@ final class LearnStep implements Step<PrismIteration> {
                       (float) gain,
                       null,
                       settings.fit().agariOrder()),
-                  student);
+                  student,
+                  settings.reward());
         }
       }
     }
@@ -280,10 +282,10 @@ final class LearnStep implements Step<PrismIteration> {
     return new Learned(report, ledger);
   }
 
-  private static FitResult fitStudent(Fit.Prepared prepared, Teacher teacher, Path student)
-      throws IOException {
+  private static FitResult fitStudent(
+      Fit.Prepared prepared, Teacher teacher, Path student, RankReward reward) throws IOException {
     var result = prepared.fit(teacher);
-    prepared.network().save(student);
+    prepared.network().save(student, reward);
     return result;
   }
 

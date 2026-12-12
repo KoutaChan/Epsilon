@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { summarizePlayerDecisions } from "../../src/features/replay/model/decisionStats.ts";
 import { ACTIONS, discardAction } from "./fixtures.mjs";
 
@@ -328,17 +328,22 @@ test("all seats accumulate independently across rounds", () => {
       action(ACTIONS.pass, 0.97),
       action(ACTIONS.ron, 0.03, true),
     ]);
-  const counts = summarizePlayerDecisions(
-    policy(
-      reviewedRound(match(0), mistake(1), match(3)),
-      reviewedRound(mistake(0), match(2), match(3)),
-    ),
+  const model = policy(
+    reviewedRound(match(0), mistake(1), match(3)),
+    reviewedRound(mistake(0), match(2), match(3)),
   );
-  assert.deepEqual(counts, [
+  assert.deepEqual(summarizePlayerDecisions(model), [
     { reviewed: 2, matched: 1, badMoves: 1, meanLoss: null },
     { reviewed: 1, matched: 0, badMoves: 1, meanLoss: null },
     { reviewed: 1, matched: 1, badMoves: 0, meanLoss: null },
     { reviewed: 2, matched: 2, badMoves: 0, meanLoss: null },
+  ]);
+  // 局を指定すると、その局の判断だけを数える。
+  assert.deepEqual(summarizePlayerDecisions(model, 1), [
+    { reviewed: 1, matched: 0, badMoves: 1, meanLoss: null },
+    empty,
+    { reviewed: 1, matched: 1, badMoves: 0, meanLoss: null },
+    { reviewed: 1, matched: 1, badMoves: 0, meanLoss: null },
   ]);
 });
 

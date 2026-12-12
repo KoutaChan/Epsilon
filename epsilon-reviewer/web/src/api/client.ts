@@ -8,8 +8,8 @@ import type {
   ModelKey,
   ShareLink,
 } from "@epsilon-reviewer/protocol/model";
-import { resultFileName } from "@epsilon-reviewer/protocol/result";
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
+import { resultFileName } from "@epsilon-reviewer/protocol/result";
 import type { ScenarioClient } from "../review-entry.ts";
 import { ApiError } from "./errors.ts";
 import type { DesktopTransport, Transport } from "./transport.ts";

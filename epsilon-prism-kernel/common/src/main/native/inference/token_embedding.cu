@@ -156,26 +156,29 @@ __global__ void wideEmbedKernel(EmbedArgs args, int slot, Span<const float> gain
 
 }  // namespace
 
-void launchWideEmbed(const EmbedArgs& args, Span<const float> gain, const Span<uint16_t> (&normalized)[kEmbeddingSlots],
-                     ProjectionIndex index, gpu::Stream stream) {
-  int firstSlot = 0;
-  if (index.owners) {
-    const int blocks = (index.tokens + kTokensPerBlock - 1) / kTokensPerBlock;
-    if (blocks > 0) {
-      wideEmbedKernel<kWidthProjected.width, true>
-          <<<dim3(blocks), dim3(kEmbedThreads), 0, stream>>>(args, firstSlot, gain, normalized[firstSlot], index);
-      PRISM_GPU(gpu::lastError());
+void launchWideEmbed(int hidden, const EmbedArgs& args, Span<const float> gain,
+                     const Span<uint16_t> (&normalized)[kEmbeddingSlots], ProjectionIndex index, gpu::Stream stream) {
+  forProjectedWidth(hidden, [&](auto width) {
+    constexpr int H = decltype(width)::value;
+    int firstSlot = 0;
+    if (index.owners) {
+      const int blocks = (index.tokens + kTokensPerBlock - 1) / kTokensPerBlock;
+      if (blocks > 0) {
+        wideEmbedKernel<H, true>
+            <<<dim3(blocks), dim3(kEmbedThreads), 0, stream>>>(args, firstSlot, gain, normalized[firstSlot], index);
+        PRISM_GPU(gpu::lastError());
+      }
+      firstSlot = static_cast<int>(EmbeddingSlot::kTransition);
     }
-    firstSlot = static_cast<int>(EmbeddingSlot::kTransition);
-  }
-  for (int slot = firstSlot; slot < kEmbeddingSlots; ++slot) {
-    const int blocks = (args.count[slot] + kTokensPerBlock - 1) / kTokensPerBlock;
-    if (blocks > 0) {
-      wideEmbedKernel<kWidthProjected.width, false>
-          <<<dim3(blocks), dim3(kEmbedThreads), 0, stream>>>(args, slot, gain, normalized[slot], index);
-      PRISM_GPU(gpu::lastError());
+    for (int slot = firstSlot; slot < kEmbeddingSlots; ++slot) {
+      const int blocks = (args.count[slot] + kTokensPerBlock - 1) / kTokensPerBlock;
+      if (blocks > 0) {
+        wideEmbedKernel<H, false>
+            <<<dim3(blocks), dim3(kEmbedThreads), 0, stream>>>(args, slot, gain, normalized[slot], index);
+        PRISM_GPU(gpu::lastError());
+      }
     }
-  }
+  });
 }
 
 }  // namespace prism

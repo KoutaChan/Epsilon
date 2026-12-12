@@ -1,9 +1,9 @@
 package com.epsilon.reviewer.record;
 
-import com.epsilon.reviewer.engine.load.LoadedRecord;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.RecordId;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

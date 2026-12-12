@@ -35,7 +35,8 @@ import org.testng.annotations.Test;
  * 和の順の違いを除いて同じになる（s ≤ 1e-5、テンソルごとの勾配の相対の差 ≤ 1e-4）。ネットワークは三人打ちの入力形式で乱数で初期化した、
  * v2 の小さな形（深さ 2 と 3）、型ごとの FFN の小さな形（候補層の 2 段目の有無）と V3 の形。行はエンジンで打った三人打ちの判断（全ての
  * 手の種類と、公開のイベントが多い行を含む）。どちらの経路でも、全てのパラメーターに勾配が届く。順伝播の区切りで途中の配列を閉じても、
- * 閉じないときと損失・s・勾配がビット単位で同じ。記録しない形（{@link AttentionTape#forwardOnly}）では、s が推論の経路と同じ。
+ * 閉じないときと損失・s・勾配がビット単位で同じ。記録しない形（{@link AttentionTape#forwardOnly}）では、s が推論の経路と同じ。盤を持つ V4 は、
+ * 盤の段をまたいで区切り、FP32 と BF16 で比べる。
  */
 public class ThreePlayerAttentionTapeTest {
   private static final Logger log = LoggerFactory.getLogger(ThreePlayerAttentionTapeTest.class);
@@ -55,11 +56,15 @@ public class ThreePlayerAttentionTapeTest {
 
   private HostBatch batch;
 
+  /** 同じ行を、盤を持つ V4 の入力形式で符号化したバッチ。 */
+  private HostBatch board;
+
   @BeforeClass
   public void rows() {
     List<long[]> rows = new ArrayList<>(ThreePlayerRows.mixedRows(ROWS, 900));
     rows.addAll(ThreePlayerRows.longRows(LONG_ROWS));
     batch = ThreePlayerRows.encode(rows);
+    board = ThreePlayerRows.encode(rows, ShapeArm.V4.shape());
   }
 
   /** v2 の小さな形。 */
@@ -87,9 +92,7 @@ public class ThreePlayerAttentionTapeTest {
 
   @DataProvider
   public Object[][] coreSizes() {
-    return new Object[][] {
-      {ShapeArm.V4_S, 1977519L, 1804654L}, {ShapeArm.V4_M, 4087407L, 3831854L}
-    };
+    return new Object[][] {{ShapeArm.V4, 3948127L, 3874854L}};
   }
 
   @Test(dataProvider = "coreSizes")
@@ -115,12 +118,14 @@ public class ThreePlayerAttentionTapeTest {
       var loaded = PrismNetwork.load(directory, manager);
       Assert.assertEquals(loaded.shape(), arm.shape());
       var rows = NetworkInputs.of(manager, PinnedUploads.on(manager), inputs);
-      var pass = Pass.inference(Precision.FLOAT32);
       var store = new ParameterStore(manager, false);
-      var expected = network.forward(store, rows, pass).scores();
-      Assert.assertTrue(expected.abs().max().getFloat() > 0f);
-      Assert.assertEquals(
-          loaded.forward(store, rows, pass).scores().toByteBuffer(), expected.toByteBuffer());
+      for (Precision precision : Precision.values()) {
+        var pass = Pass.inference(precision);
+        var expected = network.forward(store, rows, pass).scores();
+        Assert.assertTrue(expected.abs().max().getFloat() > 0f);
+        Assert.assertEquals(
+            loaded.forward(store, rows, pass).scores().toByteBuffer(), expected.toByteBuffer());
+      }
     } finally {
       Snapshot.deleteTree(root);
     }
@@ -177,6 +182,72 @@ public class ThreePlayerAttentionTapeTest {
           shape + " djl gradients that are all zero");
       Assert.assertEquals(
           ThreePlayerSteps.silent(tape), List.of(), shape + " tape gradients that are all zero");
+    }
+  }
+
+  /**
+   * 盤を持つ V4 でも、つなぎ込みが勾配を落とさない。FP32 では和の順の違いだけ（s ≤ 1e-5、テンソルごとの勾配 ≤ 1e-4）。BF16 では 2 つの
+   * 経路の丸めのずれの分だけ違う（s ≤ 1e-2、勾配の全体 ≤ 2e-2。ノルムの小さいテンソルは丸めのずれが相対で大きく出るので、テンソル
+   * ごとには見ない）。どちらの経路でも、全てのパラメーターに勾配が届く。
+   */
+  @Test(timeOut = 600_000, dataProvider = "precisions")
+  public void boardTapeKeepsTheGradients(Precision precision) {
+    PrismShape shape = ShapeArm.V4.shape();
+    boolean exact = precision == Precision.FLOAT32;
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+      PrismNetwork network = ThreePlayerRows.network(manager, shape, 3);
+      ThreePlayerSteps.Outcome reference =
+          ThreePlayerSteps.run(
+              network, manager, board, null, precision, Context.Intermediates.CLOSE);
+      ThreePlayerSteps.Outcome tape =
+          ThreePlayerSteps.run(
+              network,
+              manager,
+              board,
+              new ReferenceAttention(),
+              precision,
+              Context.Intermediates.CLOSE);
+      double scoreError = ThreePlayerSteps.relative(reference.scores(), tape.scores());
+      String worstName = null;
+      double worst = 0;
+      for (Map.Entry<String, float[]> entry : reference.gradients().entrySet()) {
+        float[] expected = entry.getValue();
+        double norm = Math.sqrt(ThreePlayerSteps.squared(expected));
+        double error =
+            Math.sqrt(ThreePlayerSteps.difference(expected, tape.gradients().get(entry.getKey())));
+        double ratio = norm > 1e-12 ? error / norm : error;
+        if (worstName == null || ratio > worst) {
+          worstName = entry.getKey();
+          worst = ratio;
+        }
+      }
+      log.info(
+          "PRISM-3P-TAPE-BOARD {} rows={} loss {} vs {} scores rel={} gradients rel={} worst {}={}",
+          precision,
+          board.plan().rows(),
+          String.format("%.7f", reference.loss()),
+          String.format("%.7f", tape.loss()),
+          String.format("%.3g", scoreError),
+          String.format("%.3g", ThreePlayerSteps.gradients(reference, tape)),
+          worstName,
+          String.format("%.3g", worst));
+      Assert.assertTrue(
+          ThreePlayerSteps.maxAbs(reference.scores()) > 1e-3f, "scores must be non-trivial");
+      Assert.assertEquals(
+          tape.loss(),
+          reference.loss(),
+          (exact ? 1e-5f : 1e-2f) * Math.abs(reference.loss()),
+          precision + " loss");
+      Assert.assertTrue(scoreError <= (exact ? 1e-5 : 1e-2), precision + " scores " + scoreError);
+      double total = ThreePlayerSteps.gradients(reference, tape);
+      Assert.assertTrue(total <= (exact ? 1e-4 : 2e-2), precision + " gradients rel " + total);
+      if (exact) {
+        Assert.assertTrue(worst <= 1e-4, "gradient " + worstName + " rel " + worst);
+      }
+      Assert.assertEquals(
+          ThreePlayerSteps.silent(reference), List.of(), "djl gradients that are all zero");
+      Assert.assertEquals(
+          ThreePlayerSteps.silent(tape), List.of(), "tape gradients that are all zero");
     }
   }
 

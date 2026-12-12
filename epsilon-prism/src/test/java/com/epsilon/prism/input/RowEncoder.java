@@ -3,6 +3,7 @@ package com.epsilon.prism.input;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.ObservationBatch;
 import com.epsilon.agent.observe.ObservationWriter;
+import com.epsilon.agent.observe.codec.Bfloat16;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.prism.Limits;
@@ -15,6 +16,7 @@ import com.epsilon.prism.input.InputSchema.RoundField;
 import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TileField;
 import com.epsilon.prism.input.InputSchema.TransitionField;
+import com.epsilon.prism.input.InputSchema.TransitionScalar;
 import com.epsilon.prism.input.InputSchema.WinExact;
 import java.nio.ByteBuffer;
 
@@ -96,6 +98,11 @@ public final class RowEncoder {
     return category(Tensor.SEAT_CATEGORY, relativeSeat, format.seat().column(field));
   }
 
+  /** 席のトークンのフィールドの値（繰り返すフィールド）。 */
+  int seat(int relativeSeat, SeatField field, int repeat) {
+    return category(Tensor.SEAT_CATEGORY, relativeSeat, format.seat().column(field, repeat));
+  }
+
   /** 牌のトークンのフィールドの値（繰り返さないフィールド）。 */
   int tile(int token, TileField field) {
     return category(Tensor.TILE_CATEGORY, token, format.tile().column(field));
@@ -114,6 +121,14 @@ public final class RowEncoder {
   /** 遷移のフィールドの値。 */
   int transition(int transition, TransitionField field) {
     return category(Tensor.TRANSITION_CATEGORY, transition, format.transition().column(field));
+  }
+
+  /** 遷移の数値のフィールドの値（正規化の後）。 */
+  float transitionScalar(int transition, TransitionScalar field) {
+    int at =
+        batch.plan().offset(Tensor.TRANSITION_SCALAR)
+            + (transition * format.width(Tensor.TRANSITION_SCALAR) + field.ordinal()) * Short.BYTES;
+    return Bfloat16.toFloat(batch.blob().getShort(at));
   }
 
   /** B に直接渡す遷移ごとの値（正規化の後）。 */

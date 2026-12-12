@@ -16,7 +16,6 @@ import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.prism.eval.EvaluationJobs;
 import com.epsilon.prism.grp.GrpBackground;
 import com.epsilon.prism.grp.GrpFiles;
-import com.epsilon.prism.grp.PhiSetup;
 import com.epsilon.prism.learn.Fit;
 import com.epsilon.prism.luck.LedgerCalibrator;
 import com.epsilon.prism.luck.LedgerReport;
@@ -85,10 +84,7 @@ final class PrismSession implements RunSession<PrismSettings, PrismState, PrismI
     try {
       RunControl control = launch.control();
       GrpBackground background =
-          GrpBackground.start(
-              new GrpFiles(run.root()),
-              new PhiSetup(settings.phi(), settings.run().variant(), settings.run().seed()),
-              control::awaitRunning);
+          GrpBackground.start(new GrpFiles(run.root()), settings.phiSetup(), control::awaitRunning);
       background.request();
       return new PrismSession(
           launch,
@@ -142,7 +138,10 @@ final class PrismSession implements RunSession<PrismSettings, PrismState, PrismI
               Device.cpu(),
               settings.run().seed() + BLANK_SEED)) {
         Snapshot.fill(
-            part, (PrismNetwork) blank.getBlock(), PolicyParams.of(1, settings.fit().agariOrder()));
+            part,
+            (PrismNetwork) blank.getBlock(),
+            settings.reward(),
+            PolicyParams.of(1, settings.fit().agariOrder()));
       }
       DurableFiles.seal(part, first);
     }
@@ -248,11 +247,16 @@ final class PrismSession implements RunSession<PrismSettings, PrismState, PrismI
         learn.appliedR2());
   }
 
-  /** GRP のバックグラウンドの作業を止め、リソースを閉じる。 */
+  /**
+   * GRP のバックグラウンドの作業を終え、リソースを閉じる。止まると決まって閉じるとき（停止の要求・起動し直し・GPU を譲るとき）は、
+   * 走っている GRP の学び直しを止めて試行を捨てる。反復を閉じ終えて閉じるときは、走っている学び直しを最後まで待って候補を残し、
+   * 待つ間に停止のシグナルが来たら止める。
+   */
   @Override
   public void close() {
     try (resources) {
-      background.close();
+      RunControl control = control();
+      background.finish(() -> control.halt().isPresent() || control.signalled());
     }
   }
 

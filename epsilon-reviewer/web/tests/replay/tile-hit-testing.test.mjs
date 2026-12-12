@@ -1,14 +1,17 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import * as THREE from "three";
-import { measurePlayerRowWidth } from "../../src/features/replay/renderer/tileLayout.ts";
-import { local } from "../../src/features/replay/renderer/projection.ts";
+import {
+  local,
+  tableDimensions,
+} from "../../src/features/replay/table/renderer/projection.ts";
 import {
   handTargets,
   riverTargets,
   sameTargets,
-} from "../../src/features/replay/renderer/targets.ts";
-import { meld } from "./fixtures.mjs";
+  scoreTargets,
+} from "../../src/features/replay/table/renderer/targets.ts";
+import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
 import {
   EPSILON,
   SCREEN_SIZES,
@@ -69,8 +72,8 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
   const fixture = makeTileProjectionFixture();
   const raycaster = new THREE.Raycaster();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (const calledIndex of [0, 1, 2]) {
         const pon = makeMeld("PON", calledIndex);
         const kan = makeMeld("KAKAN", calledIndex);
@@ -83,10 +86,11 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
           true,
           false,
         );
+        // 自家の副露も、他家の副露と同じく卓のカメラで見る卓の上に置く。
+        const parent = fixture.table.pieces,
+          camera = fixture.table.camera;
         const previous = new Map(
           SEATS.map((seat) => {
-            const parent =
-              seat === "south" ? fixture.table.handGroup : fixture.table.pieces;
             const tiles = parent.children.filter(
               (group) =>
                 group.isGroup &&
@@ -113,13 +117,6 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
           false,
         );
         for (const seat of SEATS) {
-          const foreground = seat === "south";
-          const parent = foreground
-            ? fixture.table.handGroup
-            : fixture.table.pieces;
-          const camera = foreground
-            ? fixture.table.handCamera
-            : fixture.table.camera;
           parent.updateWorldMatrix(true, true);
           const renderedTiles = parent.children.filter(
             (group) => group.isGroup,
@@ -215,11 +212,11 @@ test("all called and added kan glyphs remain unoccluded at every seat and screen
   }
 });
 
-test("foreground meld faces stay readable beside standing hand tiles including rotated calls and added kans", () => {
+test("the viewer's meld faces in the table's near right corner stay readable beside the standing hand tiles, including rotated calls and added kans", () => {
   const fixture = makeTileProjectionFixture();
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (const meld of [
         makeMeld("PON", 0),
         makeMeld("KAKAN", 1),
@@ -234,17 +231,23 @@ test("foreground meld faces stay readable beside standing hand tiles including r
           true,
           false,
         );
-        const front = fixture.table.handGroup.children.filter((g) => g.isGroup);
-        const hand = front.find((g) => g.userData.kind === "hand");
+        const hand = fixture.table.handGroup.children.find(
+          (g) => g.isGroup && g.userData.kind === "hand",
+        );
         const handArea = polygonArea(
           glyphPoints(hand, fixture.table.handCamera, width, height),
         );
-        const exposed = front.filter((g) => g.userData.kind === "meld");
+        const exposed = fixture.table.pieces.children.filter(
+          (g) =>
+            g.isGroup &&
+            g.userData.seat === "south" &&
+            g.userData.kind === "meld",
+        );
         let hidden = 0;
         for (const group of exposed) {
           const points = glyphPoints(
             group,
-            fixture.table.handCamera,
+            fixture.table.camera,
             width,
             height,
           );
@@ -277,6 +280,46 @@ test("foreground meld faces stay readable beside standing hand tiles including r
   }
 });
 
+test("every tile of the foreground hand renders as the same upright rectangle", () => {
+  const fixture = makeTileProjectionFixture(playerRowSpan([]));
+  try {
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
+      buildFrame(fixture, mode, [[], [], [], []], 0, 0, true, false);
+      const label = `${width}x${height} ${mode}${sidebar ? " sidebar" : ""}`;
+      const widths = fixture.table.handGroup.children
+        .filter((group) => group.isGroup && group.userData.kind === "hand")
+        .map((group) => {
+          const [a, b, c, d] = glyphPoints(
+            group,
+            fixture.table.handCamera,
+            width,
+            height,
+          );
+          const top = a.distanceTo(b),
+            bottom = d.distanceTo(c);
+          // 上の辺と下の辺は同じ長さ（台形にしない）で、左右の辺は画面の縦に沿う。
+          assert.ok(
+            Math.abs(top - bottom) <= 0.01 * top,
+            `${label}: a face is ${top.toFixed(2)}px wide at the top and ${bottom.toFixed(2)}px at the bottom`,
+          );
+          assert.ok(
+            Math.abs(a.x - d.x) <= 0.03 * top &&
+              Math.abs(b.x - c.x) <= 0.03 * top,
+            `${label}: a face leans ${Math.max(Math.abs(a.x - d.x), Math.abs(b.x - c.x)).toFixed(2)}px sideways`,
+          );
+          return top;
+        });
+      assert.ok(
+        Math.max(...widths) / Math.min(...widths) <= 1.01,
+        `${label}: the faces are ${Math.min(...widths).toFixed(2)} to ${Math.max(...widths).toFixed(2)}px wide`,
+      );
+    }
+  } finally {
+    fixture.dispose();
+  }
+});
+
 test("standing foreground faces retain readable portrait proportions from every viewpoint while hidden opponents stay upright", () => {
   const meldsBySeat = [
     [],
@@ -284,11 +327,11 @@ test("standing foreground faces retain readable portrait proportions from every 
     [makeMeld("CHI", 0), makeMeld("KAKAN", 2)],
     [makeMeld("ANKAN")],
   ];
-  const rowWidth = Math.max(...meldsBySeat.map(measurePlayerRowWidth)) + 0.4;
+  const rowWidth = Math.max(...meldsBySeat.map(playerRowSpan));
   const fixture = makeTileProjectionFixture(rowWidth);
   try {
-    for (const [width, height, mode] of SCREEN_SIZES) {
-      fixture.fit(width, height, mode);
+    for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
+      fixture.fit(width, height, mode, sidebar);
       for (let viewSeat = 0; viewSeat < 4; viewSeat++)
         for (const reveal of [true, false]) {
           buildFrame(
@@ -340,20 +383,25 @@ test("standing foreground faces retain readable portrait proportions from every 
               width,
               height,
             );
-            const riverWidth =
-              (riverPoints[0].distanceTo(riverPoints[1]) +
-                riverPoints[2].distanceTo(riverPoints[3])) /
-              2;
+            // 河の牌の面と、それを卓の基準の牌の大きさに直した面。
+            const { riverWidth: river_, tableTile } = tableDimensions(mode),
+              riverFace =
+                (riverPoints[0].distanceTo(riverPoints[1]) +
+                  riverPoints[2].distanceTo(riverPoints[3])) /
+                2,
+              riverWidth = riverFace * (tableTile / river_);
+            // 手前の牌は、手前の河の牌より大きく、手前の河の外の端に置いた基準の牌の 1.4 倍より大きくはしない。
             assert.ok(
-              faceWidth / riverWidth >= 1.15 && faceWidth / riverWidth <= 1.4,
-              `${width}x${height}: foreground/nearest river face width ratio is ${(faceWidth / riverWidth).toFixed(2)}`,
+              faceWidth / riverWidth <= 1.4 && faceWidth / riverFace >= 1,
+              `${width}x${height}: foreground/table tile face width ratio is ${(faceWidth / riverWidth).toFixed(2)}, ${(faceWidth / riverFace).toFixed(2)} times the river face`,
             );
-          }
-          if (mode === "landscape")
+            // 手前の牌面の字の幅は 18px は残す。手牌の大きさは列を囲む箱の幅で合わせるので、牌面は 1% までは小さく
+            // 映ってよい。
             assert.ok(
-              faceWidth >= 28,
+              faceWidth >= 18 * 0.99,
               `${width}x${height}, seat ${viewSeat}: only ${faceWidth.toFixed(1)}px remain for a foreground face`,
             );
+          }
           for (const group of hand) {
             const faceNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(
               group.children[0].quaternion,
@@ -406,10 +454,10 @@ function topmostShape(shapes, x, y) {
 test("hand targets pick the same tile as a ray from the hand camera", () => {
   const raycaster = new THREE.Raycaster(),
     ndc = new THREE.Vector2();
-  for (const [width, height, mode] of SCREEN_SIZES) {
+  for (const [width, height, mode, sidebar] of SCREEN_SIZES) {
     const fixture = makeTileProjectionFixture();
     try {
-      fixture.fit(width, height, mode);
+      fixture.fit(width, height, mode, sidebar);
       const built = buildFrame(
         fixture,
         mode,
@@ -454,14 +502,55 @@ test("hand targets pick the same tile as a ray from the hand camera", () => {
           if (truth >= 0 && picked >= 0) neighbor++;
           else outside++;
         }
-      // 外れてよいのは、牌の角の丸みと縁の 1 ピクセルほどだけ。
-      const size = `${width}x${height}`;
-      assert.ok(outside / tiles < 0.03, `${size}: ${outside} of ${tiles}`);
+      // 外れてよいのは、牌の角の丸み（面積の 1%）と、手牌の上と下の縁の 1 ピクセルずつの線だけ。
+      const size = `${width}x${height}`,
+        edgeLines = 2 * (Math.max(...xs) - Math.min(...xs));
+      assert.ok(
+        outside < 0.01 * tiles + edgeLines,
+        `${size}: ${outside} of ${tiles}`,
+      );
       assert.ok(neighbor / tiles < 0.01, `${size}: ${neighbor} of ${tiles}`);
     } finally {
       fixture.dispose();
     }
   }
+});
+
+test("the score targets name the seat on each side from every view and three players leave the opposite side without one", () => {
+  const display = new THREE.Mesh(new THREE.PlaneGeometry(5, 5)),
+    camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+  // 真上から見るので、表示の辺の向きが画面の向きになる。
+  camera.position.set(0, 0, 10);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const side = ({ points }) => {
+    const x = points.reduce((sum, point) => sum + point[0], 0) / 4 - 400,
+      y = points.reduce((sum, point) => sum + point[1], 0) / 4 - 400;
+    return Math.abs(x) > Math.abs(y)
+      ? x > 0
+        ? "right"
+        : "left"
+      : y > 0
+        ? "below"
+        : "above";
+  };
+  const sides = (viewSeat, seats) =>
+    scoreTargets(display, camera, 800, 800, viewSeat, seats).map((target) => [
+      target.seat,
+      side(target),
+    ]);
+  assert.deepEqual(sides(1, 4), [
+    [1, "below"],
+    [2, "right"],
+    [3, "above"],
+    [0, "left"],
+  ]);
+  for (const viewSeat of [0, 1, 2])
+    assert.deepEqual(sides(viewSeat, 3), [
+      [viewSeat, "below"],
+      [(viewSeat + 1) % 3, "right"],
+      [(viewSeat + 2) % 3, "left"],
+    ]);
 });
 
 test("the viewer's hand pieces carry display positions with the draw last, and targets compare by value", () => {

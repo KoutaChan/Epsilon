@@ -6,15 +6,10 @@ import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.prism.Main;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.app.FitCohorts;
-import com.epsilon.prism.app.FitPlateau;
-import com.epsilon.prism.app.PrismApp;
-import com.epsilon.prism.learn.CohortStore;
 import com.epsilon.prism.luck.LedgerColumn;
-import com.epsilon.prism.luck.LedgerCorrection;
 import com.epsilon.prism.rows.CohortWriter;
 import com.epsilon.prism.rows.Row;
 import com.epsilon.prism.rows.RowCodec;
-import com.epsilon.prism.settings.PrismSettings;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -298,38 +293,6 @@ public class LuckLineageTest {
             withoutGates(withoutSeconds(ledgerLine(run, t))),
             "cohort " + t);
 
-      PrismSettings latest = PrismApp.latest(run);
-      Path cache = out.resolve("plateau-ledger");
-      LedgerCorrection[] computed = FitPlateau.corrections(run, cache, latest, 3, 4);
-      LedgerCorrection[] restored = FitPlateau.corrections(run, cache, latest, 3, 4);
-      Assert.assertEquals(((LedgerCorrection.ByClass) computed[0]).scale().cohort(), 2);
-      Assert.assertEquals(((LedgerCorrection.ByClass) computed[1]).scale().cohort(), 3);
-      Assert.assertEquals(
-          ((LedgerCorrection.ByClass) restored[0]).scale(),
-          ((LedgerCorrection.ByClass) computed[0]).scale());
-      Assert.assertEquals(
-          ((LedgerCorrection.ByClass) restored[1]).scale(),
-          ((LedgerCorrection.ByClass) computed[1]).scale());
-      long compared = 0;
-      try (CohortStore store = new CohortStore()) {
-        for (int t = 3; t <= 4; t++) store.addCohort(CohortWriter.directory(run, t));
-        for (int t = 3; t <= 4; t++)
-          for (int id : store.select(t, t, latest.fit().rows())) {
-            Row row = store.read(id);
-            Assert.assertEquals(
-                restored[t - 3].values(row), computed[t - 3].values(row), "cohort " + t);
-            compared++;
-          }
-      }
-      Assert.assertTrue(compared > 0);
-      for (int t = 3; t <= 4; t++) {
-        Path saved = cache.resolve(String.format("%05d.json", t));
-        JsonObject report = JsonParser.parseString(Files.readString(saved)).getAsJsonObject();
-        Assert.assertEquals(
-            withoutGates(withoutSeconds(report)),
-            withoutGates(withoutSeconds(ledgerLine(run, t))),
-            "cohort " + t);
-      }
     } finally {
       delete(run);
       delete(out);

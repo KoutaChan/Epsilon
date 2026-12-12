@@ -45,12 +45,13 @@ import org.slf4j.LoggerFactory;
  * FAILED の行を書く。
  *
  * <p>範囲の半減期 τ は設定の値を使う。ただし Φ の構造を入れ替えた直後の 8 反復は 1 にし、監視が τ を 2 倍にしている間は 2 倍にする。始め方も設定の
- * 値を使うが、WARM でも、n ＋ 1 に使うと決まった項目が同じ形のネットワークでなければゼロから学ぶ。n ＋ 1 に使う項目が点数だけの Φ なら、
- * 範囲の半荘の数が設定の {@code trustGames} に届くまで学ばない。
+ * 値を使う。WARM では、n ＋ 1 に使うと決まった項目が同じ形のネットワークなら、自己対局の候補でも run の外から来たチェックポイントでも、
+ * その重みから続けて学ぶ。ゼロから学ぶのは、その項目が点数だけの Φ か、別の形か別の種類のモデルのときだけ。n ＋ 1 に使う項目が点数だけの
+ * Φ なら、範囲の半荘の数が設定の {@code trustGames} に届くまで学ばない。
  *
  * <p>ネットワークを学んだ後、同じ範囲・同じ半荘の分け方・同じ学び方で、q（局の結果のネットワーク）を学ぶ。q の学習に使うのは、数の
  * ファイルが覆う局（{@link FinalRound#covers}）だけで、数のファイルの無いコホートは外す。ウォームスタートの決まりもネットワークと同じで、
- * 使う項目が自己対局の候補で、同じ形の q を持つときだけ、その q から続けて学ぶ。候補は &lt;id&gt;、&lt;id&gt;.q の順に書き、最後に
+ * 使う項目が同じ形の q を持てば、その q から続けて学ぶ。候補は &lt;id&gt;、&lt;id&gt;.q の順に書き、最後に
  * TRAINED の行を書く。q を学べなくても試行は失敗にせず、q を持たない候補にする。
  */
 public final class GrpRefitter {
@@ -100,9 +101,10 @@ public final class GrpRefitter {
   /**
    * 学び直し 1 回の学び方を作る。重み減衰は掛けない。
    *
-   * @param training 自分の GRP を運用する設定にある学び方
+   * @param operations 自分の GRP を運用する設定。学び方と、学習率の動かし方を読む
    */
-  static GrpTrainingRule rule(GrpTraining training, GrpInit init, long seed) {
+  static GrpTrainingRule rule(GrpOperations operations, GrpInit init, long seed) {
+    GrpTraining training = operations.training();
     boolean warm = init == GrpInit.WARM;
     return new GrpTrainingRule(
         init,
@@ -113,7 +115,8 @@ public final class GrpRefitter {
         training.clipNorm(),
         training.halvingPatience(),
         training.stopPatience(),
-        seed);
+        seed,
+        operations.schedule());
   }
 
   /** 試行の id（g&lt;時点&gt;-a&lt;試行の番号&gt;）。 */
@@ -199,7 +202,7 @@ public final class GrpRefitter {
               start,
               rows.train(),
               rows.stop(),
-              rule(operations.training(), init, seed),
+              rule(operations, init, seed),
               operations.threads(),
               stop);
       if (trained.ending() == TrainingEnding.STOPPED) {
@@ -270,10 +273,13 @@ public final class GrpRefitter {
     return watch.widened() ? 2 * halfLife : halfLife;
   }
 
-  /** ウォームスタートの重み。使う項目が自己対局の候補で、同じ形のネットワークならその重みを返す。それ以外は null（ゼロから学ぶ）。 */
+  /**
+   * ウォームスタートの重み。使う項目が同じ形のネットワークならその重みを返す（run の外から来たチェックポイントは sha を照合して読む）。
+   * 点数だけの Φ か、別の形か別の種類のモデルなら null（ゼロから学ぶ）。
+   */
   private static GrpNetwork warmStart(PhiEntry used, Variant variant) throws IOException {
-    if (!used.candidate()) return null;
-    GrpModel model = GrpCheckpoint.read(Path.of(used.path()));
+    if (used.kind().scoreBased()) return null;
+    GrpModel model = HandEndPhi.model(used);
     return model instanceof GrpNetwork network && network.shape().equals(shape(variant))
         ? network
         : null;
@@ -325,7 +331,7 @@ public final class GrpRefitter {
               start,
               rows.train(),
               rows.stop(),
-              rule(operations.training(), init, seed),
+              rule(operations, init, seed),
               operations.threads(),
               stop);
       if (trained.ending() == TrainingEnding.STOPPED) return null;
@@ -351,9 +357,9 @@ public final class GrpRefitter {
     }
   }
 
-  /** q のウォームスタートの重み。使う項目が自己対局の候補で、同じ形の q を持てばその重みを返す。それ以外は null（ゼロから学ぶ）。 */
+  /** q のウォームスタートの重み。使う項目が同じ形の q を持てばその重みを返す。それ以外は null（ゼロから学ぶ）。 */
   private static OutcomeNetwork warmOutcomes(PhiEntry used, Variant variant) throws IOException {
-    if (!used.candidate() || !used.hasOutcomes()) return null;
+    if (!used.hasOutcomes()) return null;
     OutcomeNetwork network = HandEndPhi.outcomes(used);
     return network.shape().equals(outcomeShape(variant)) ? network : null;
   }

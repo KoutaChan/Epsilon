@@ -13,7 +13,6 @@ import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.InputFormat.Role;
 import com.epsilon.prism.input.InputSchema.RelationAttribute;
 import com.epsilon.prism.input.InputSchema.TransitionField;
-import com.epsilon.prism.kernel.CandidateStages;
 import com.epsilon.prism.kernel.CollectionArchitecture;
 import com.epsilon.prism.kernel.CollectionCapabilities;
 import com.epsilon.prism.kernel.CollectionPlanOptions;
@@ -26,6 +25,7 @@ import com.epsilon.prism.kernel.ScoreComposition;
 import com.epsilon.prism.kernel.TokenCounts;
 import com.epsilon.prism.kernel.TokenGroup;
 import com.epsilon.prism.kernel.WeightField;
+import com.epsilon.prism.model.BoardLayout;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import java.util.ArrayList;
@@ -172,7 +172,7 @@ public final class WeightLayout {
    */
   public static boolean supports(PrismShape shape) {
     return CollectionCapabilities.supports(
-        shape.hidden(), shape.candidateSegments(), shape.reread());
+        shape.hidden(), shape.candidateSegments(), shape.candidateStages());
   }
 
   /**
@@ -208,7 +208,7 @@ public final class WeightLayout {
     if (!CollectionCapabilities.supports(
         architecture.hidden(),
         format.has(InputFeature.CANDIDATE_SEGMENTS),
-        architecture.reread())) {
+        architecture.stages())) {
       throw new IllegalArgumentException(
           "PRISM collection kernels do not support the input format and candidate stages for this"
               + " width");
@@ -233,13 +233,6 @@ public final class WeightLayout {
         && (segmentsOffset >= 0) == segments;
   }
 
-  /** 層 0 で確定したイベントを、後のすべての層が読み取り専用のキーとバリューとして使えるか。 */
-  public boolean reusableEventPrefix() {
-    return format.eventsSettleOnPublication()
-        && architecture.allTokenLayers() == 1
-        && architecture.stages() == CandidateStages.ONE;
-  }
-
   CollectionPlanOptions planOptions() {
     var count =
         countOffset < 0
@@ -250,7 +243,7 @@ public final class WeightLayout {
         segmentsOffset < 0
             ? null
             : new CollectionPlanOptions.Segments(segmentsOffset, format.candidateCodes().hip());
-    return new CollectionPlanOptions(format.eventsSettleOnPublication(), count, segments);
+    return new CollectionPlanOptions(false, count, segments);
   }
 
   /**
@@ -456,8 +449,10 @@ public final class WeightLayout {
         place("reread", 0, "queryNorm", WeightField.REREAD_QUERY_NORM, 0, Conversion.FP32);
         place("reread", 0, "query", WeightField.REREAD_QUERY, 0, Conversion.BF16);
         place("reread", 0, "queryBias", WeightField.REREAD_QUERY_BIAS, 0, Conversion.ROUNDED);
-        String norm = "eventNorm";
-        place("reread", 0, norm, WeightField.REREAD_EVENT_NORM, 0, Conversion.FP32);
+        if (architecture.stages().events()) {
+          String norm = "eventNorm";
+          place("reread", 0, norm, WeightField.REREAD_EVENT_NORM, 0, Conversion.FP32);
+        }
         place("reread", 0, "keyValue", WeightField.REREAD_KEY_VALUE, 0, Conversion.BF16);
         place(
             "reread", 0, "keyValueBias", WeightField.REREAD_KEY_VALUE_BIAS, 0, Conversion.ROUNDED);
@@ -503,6 +498,7 @@ public final class WeightLayout {
         }
         cursor = PackedWeightLayout.align(cursor);
       }
+      if (format.has(InputFeature.BOARD_TILES)) appendBoard();
       List<String> unused = new ArrayList<>();
       for (String key : shapes.keySet()) {
         if (!used.contains(key)) {
@@ -522,6 +518,22 @@ public final class WeightLayout {
           countOffset,
           segmentsOffset,
           cursor);
+    }
+
+    /** 盤の段の重みを、候補の重みの後ろに段の順で置く。 */
+    private void appendBoard() {
+      int hidden = architecture.hidden();
+      int stages = BoardLayout.STAGES.total(architecture.depth());
+      for (int stage = 0; stage < stages; stage++) {
+        for (BoardLayout.Weight weight : BoardLayout.Weight.values()) {
+          append(
+              "board" + stage,
+              weight.parameter,
+              weight == BoardLayout.Weight.NORM ? Conversion.FP32 : Conversion.BF16,
+              weight.dimensions(hidden, stage, format.variant()));
+        }
+      }
+      cursor = PackedWeightLayout.align(cursor);
     }
 
     /** 入力の列の位置、領域ごとの幅、手の扱いごとの s の作り方とゲートの種類をヘッダーに書く。 */
@@ -669,6 +681,9 @@ public final class WeightLayout {
      * 埋め込む列を組に分ける。語彙の大きい列から順に、語彙の積が行数の上限に収まり、列の数が {@link EmbeddingTable#MAX_MEMBERS} に
      * 満たない最初の組に入れる。組の中は列の順に並べる。
      * 行数の上限には、組の数が {@link EmbeddingTable#MAX_TABLES} 以下になる最も小さい候補を使う。
+     *
+     * <p>入力の機能が足した列は、基本の列を全て分けた後に、段（{@link EmbeddingSource#stage}）の小さいものから同じ決まりで入れる。行数の
+     * 上限は基本の列だけで決めるので、ある段の列の組は、それより後の段の機能を足しても変わらない。
      */
     private static List<int[]> groupColumns(EmbeddingSource source) {
       Integer[] order = new Integer[source.embeddedCount()];
@@ -678,45 +693,68 @@ public final class WeightLayout {
       Arrays.sort(
           order,
           (a, b) ->
-              source.vocabulary(a) != source.vocabulary(b)
-                  ? Integer.compare(source.vocabulary(b), source.vocabulary(a))
-                  : Integer.compare(a, b));
+              source.stage(a) != source.stage(b)
+                  ? Integer.compare(source.stage(a), source.stage(b))
+                  : source.vocabulary(a) != source.vocabulary(b)
+                      ? Integer.compare(source.vocabulary(b), source.vocabulary(a))
+                      : Integer.compare(a, b));
+      int base = 0;
+      while (base < order.length && source.stage(order[base]) == 0) {
+        base++;
+      }
       for (int cap : TABLE_ROW_CAPS) {
         List<List<Integer>> groups = new ArrayList<>();
         List<Integer> products = new ArrayList<>();
-        boolean fits = true;
-        for (int column : order) {
-          int vocabulary = source.vocabulary(column);
-          if (vocabulary > cap) {
-            fits = false;
-            break;
-          }
-          int target = -1;
-          for (int g = 0; g < groups.size(); g++) {
-            if ((long) products.get(g) * vocabulary <= cap
-                && groups.get(g).size() < EmbeddingTable.MAX_MEMBERS) {
-              target = g;
-              break;
-            }
-          }
-          if (target < 0) {
-            groups.add(new ArrayList<>());
-            products.add(1);
-            target = groups.size() - 1;
-          }
-          groups.get(target).add(column);
-          products.set(target, products.get(target) * vocabulary);
+        if (!place(source, order, 0, base, cap, groups, products)
+            || groups.size() > EmbeddingTable.MAX_TABLES) {
+          continue;
         }
-        if (fits && groups.size() <= EmbeddingTable.MAX_TABLES) {
-          List<int[]> result = new ArrayList<>();
-          for (List<Integer> group : groups) {
-            result.add(group.stream().mapToInt(Integer::intValue).sorted().toArray());
-          }
-          return result;
+        if (!place(source, order, base, order.length, cap, groups, products)
+            || groups.size() > EmbeddingTable.MAX_TABLES) {
+          break;
         }
+        List<int[]> result = new ArrayList<>();
+        for (List<Integer> group : groups) {
+          result.add(group.stream().mapToInt(Integer::intValue).sorted().toArray());
+        }
+        return result;
       }
       throw new IllegalStateException(
           source + " embedding needs more than " + EmbeddingTable.MAX_TABLES + " folded tables");
+    }
+
+    /** 列 {@code order[from..to)} を、収まる最初の組に入れる。語彙が行数の上限を超える列があれば false を返す。 */
+    private static boolean place(
+        EmbeddingSource source,
+        Integer[] order,
+        int from,
+        int to,
+        int cap,
+        List<List<Integer>> groups,
+        List<Integer> products) {
+      for (int at = from; at < to; at++) {
+        int column = order[at];
+        int vocabulary = source.vocabulary(column);
+        if (vocabulary > cap) {
+          return false;
+        }
+        int target = -1;
+        for (int g = 0; g < groups.size(); g++) {
+          if ((long) products.get(g) * vocabulary <= cap
+              && groups.get(g).size() < EmbeddingTable.MAX_MEMBERS) {
+            target = g;
+            break;
+          }
+        }
+        if (target < 0) {
+          groups.add(new ArrayList<>());
+          products.add(1);
+          target = groups.size() - 1;
+        }
+        groups.get(target).add(column);
+        products.set(target, products.get(target) * vocabulary);
+      }
+      return true;
     }
 
     /** FFN 1 つ分（ゲイン、上りの射影とバイアス、下りの射影とバイアス）を、FFN のスロットの 1 つの項目に置く。 */
@@ -776,11 +814,13 @@ public final class WeightLayout {
       }
     }
 
-    private void append(String child, String local, Conversion conversion, int rows, int columns) {
+    private void append(String child, String local, Conversion conversion, long... dimensions) {
       String key = key(child, 0, local);
-      requireShape(key, rows, columns);
+      requireShape(key, dimensions);
       placements.add(new Placement(key, null, 0, conversion, cursor));
-      cursor += (long) rows * columns * (conversion == Conversion.BF16 ? Short.BYTES : Float.BYTES);
+      long elements = 1;
+      for (long dimension : dimensions) elements = Math.multiplyExact(elements, dimension);
+      cursor += elements * (conversion == Conversion.BF16 ? Short.BYTES : Float.BYTES);
       used.add(key);
     }
 

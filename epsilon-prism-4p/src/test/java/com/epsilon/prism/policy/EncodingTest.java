@@ -66,24 +66,13 @@ public class EncodingTest {
     }
   }
 
-  @Test
-  public void eventHistoriesNeedEventsThatSettleOnPublication() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new BatchEncoder(
-                FOUR_PLAYER, BatchEncoder.UNBOUNDED, BatchEncoder.Memory.DIRECT, true));
-    var causal = InputFormat.of(FOUR_PLAYER.variant(), EnumSet.allOf(InputFeature.class));
-    new BatchEncoder(causal, BatchEncoder.UNBOUNDED, BatchEncoder.Memory.DIRECT, true).close();
-  }
-
   @Test(timeOut = 60_000)
   public void reservedInputsCoverEveryChunkAndWakeOnReturn() {
     var causal = InputFormat.of(FOUR_PLAYER.variant(), EnumSet.allOf(InputFeature.class));
     int budget = causal.fixedTokens() + causal.maxEvents();
     var rows = PolicyRequests.requests(PolicyRequests.observations(31, TableWalk.Policy.CALLS, 14));
-    try (var encoder = new BatchEncoder(causal, budget, BatchEncoder.Memory.DIRECT, true);
-        var normal = new BatchEncoder(causal, budget, BatchEncoder.Memory.DIRECT, true)) {
+    try (var encoder = new BatchEncoder(causal, budget, BatchEncoder.Memory.DIRECT);
+        var normal = new BatchEncoder(causal, budget, BatchEncoder.Memory.DIRECT)) {
       encoder.reserve(2, rows.size());
       var first = encoder.acquire(rows);
       var second = encoder.acquire(rows);
@@ -104,8 +93,8 @@ public class EncodingTest {
         var used = actual.batch().plan().bytes();
         assertEquals(used, expected.batch().plan().bytes());
         assertEquals(
-            actual.batch().input().storage().slice(0, used),
-            expected.batch().input().storage().slice(0, used));
+            actual.batch().input().blob().slice(0, used),
+            expected.batch().input().blob().slice(0, used));
       }
       encoder.release(first);
       wake.join();
@@ -115,7 +104,6 @@ public class EncodingTest {
       encoder.encode(first, null).join();
       for (int i = 0; i < chunks.size(); ++i) {
         assertSame(first.chunks().get(i).batch(), chunks.get(i).batch());
-        assertSame(first.chunks().get(i).pages(), chunks.get(i).pages());
       }
       normal.release(reference);
       encoder.release(first);
@@ -196,14 +184,12 @@ public class EncodingTest {
                 FOUR_PLAYER,
                 BatchEncoder.UNBOUNDED,
                 BatchEncoder.Memory.DIRECT,
-                false,
                 AgariOrder.Mode.LEGACY);
         var certEncoder =
             new BatchEncoder(
                 FOUR_PLAYER,
                 BatchEncoder.UNBOUNDED,
                 BatchEncoder.Memory.DIRECT,
-                false,
                 AgariOrder.Mode.CERTIFIED)) {
       Encoding legacyEnc = legacyEncoder.acquire(legacyReq);
       Encoding certEnc = certEncoder.acquire(certReq);

@@ -12,6 +12,7 @@ import com.epsilon.prism.input.InputBlob.RowColumn;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
 import com.epsilon.prism.input.InputSchema.RelationAttribute;
+import com.epsilon.prism.input.TileRelations;
 import com.epsilon.prism.kernel.RelationCodes;
 import com.epsilon.prism.kernel.RelationSegment;
 import java.util.function.Supplier;
@@ -68,8 +69,10 @@ final class RelationClass {
   static final int SELF = 1;
 
   static {
-    if (MahjongTileRelation.values().length > FIRST_HALF + ENTRIES - 1) {
-      throw new IllegalStateException("tile relations do not fit two segments");
+    for (TileRelations relations : TileRelations.values()) {
+      if (relations.classes() > FIRST_HALF + ENTRIES - 1) {
+        throw new IllegalStateException(relations + " tile relations do not fit two segments");
+      }
     }
     if (ROUND != 0) {
       throw new IllegalStateException("the round token must come first");

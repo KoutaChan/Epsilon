@@ -1,0 +1,98 @@
+/* 卓を描けなかったときの知らせ。画面の中央に重ねる。 */
+#epsilon-review-material .render-error {
+  position: absolute;
+  inset: auto 16px 16px;
+  z-index: 30;
+  background: #21384cf5;
+  color: #fff;
+  box-shadow: 0 3px 22px #0008;
+  border: 1px solid #607b91;
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+#epsilon-review-material .render-error p {
+  width: 100%;
+  text-align: center;
+  line-height: 1.7;
+}
+#epsilon-review-material .render-error button {
+  min-height: 44px;
+  padding: 8px 16px;
+  background: #45697f;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 縦に持った端末で、卓の上に重ねて横向きにするよう案内する。 */
+#epsilon-review-material .em-rotate-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #07121ed9;
+}
+#epsilon-review-material .em-rotate-hint-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: min(100%, 300px);
+  padding: 28px 20px 20px;
+  border: 1px solid #607b91;
+  border-radius: 12px;
+  background: #21384cf5;
+  box-shadow: 0 3px 22px #0008;
+  color: #fff;
+  text-align: center;
+}
+#epsilon-review-material .em-rotate-hint-icon {
+  width: 56px;
+  height: 56px;
+  color: #d9ebf5;
+  animation: em-rotate-hint 2.4s ease-in-out infinite;
+}
+#epsilon-review-material .em-rotate-hint-card p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+#epsilon-review-material .em-rotate-hint-card button {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 22px;
+  background: #45697f;
+  color: #fff;
+  font-size: 14px;
+}
+@keyframes em-rotate-hint {
+  0%,
+  25% {
+    transform: rotate(0deg);
+  }
+  50%,
+  85% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #epsilon-review-material .em-rotate-hint-icon {
+    animation: none;
+    transform: rotate(-90deg);
+  }
+}

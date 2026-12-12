@@ -21,8 +21,8 @@ enum class LayerRole : int32_t { kAllTokens, kFixedTokens };
 // FFN を通るトークンの組（Java の TokenGroup）。トークンの軸の上で、局・席は [0, (1 + 席の数)·R)、牌はその後ろの 牌の数·R 個。
 enum class TokenGroup : int32_t { kAll, kContext, kTile, kCount };
 
-// 候補層の段（Java の CandidateStages）。
-enum class CandidateStages : int32_t { kOne, kReread };
+// 候補層の段（Java の CandidateStages）。2 段目は、局・席・牌とイベントを読む（kReread）か、局・席・牌だけを読む（kFixedReread）。
+enum class CandidateStages : int32_t { kOne, kReread, kFixedReread };
 
 constexpr int kTokenGroups = static_cast<int>(TokenGroup::kCount);
 
@@ -60,12 +60,14 @@ struct Architecture {
   int heads() const { return attention() / 16; }
   int headPairs() const { return heads() / 2; }
   LayerRole role(int l) const { return static_cast<LayerRole>(layer[l].role); }
-  bool reread() const { return stages == static_cast<int32_t>(CandidateStages::kReread); }
+  bool reread() const { return stages != static_cast<int32_t>(CandidateStages::kOne); }
+  // 2 段目がイベントも読むか。
+  bool eventReread() const { return stages == static_cast<int32_t>(CandidateStages::kReread); }
   // 行ごとの局・席・牌の数 F。
   int fixed() const { return 1 + seats + tiles; }
   int opponents() const { return seats - 1; }
-  // 2 段目のコードの表の行数（遷移のコード、牌の関係なしの 1 行、牌の関係の種類）。
-  int rereadCodes() const { return keyCodes + 1 + tileRelations; }
+  // 2 段目のコードの表の行数（遷移のコード。イベントも読む形は、その後ろに牌の関係なしの 1 行と牌の関係の種類）。
+  int rereadCodes() const { return eventReread() ? keyCodes + 1 + tileRelations : keyCodes; }
   int rowTokens() const { return fixed() + maxEvents; }
   // 1 行の関係のコードを、16 トークンずつのブロックに分けたときのブロックの数。
   int codeBlocks() const { return (rowTokens() + 15) / 16; }

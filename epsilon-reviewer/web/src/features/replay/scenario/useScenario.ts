@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   RiverEdit,
   ScenarioAnswer,
@@ -6,10 +5,11 @@ import type {
   ScenarioQuery,
 } from "@epsilon-reviewer/protocol/model";
 import type { TableState } from "@epsilon-reviewer/protocol/result";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScenarioClient } from "../../../review-entry.ts";
 import { readCandidates } from "../model/candidates.ts";
 import type { Candidate, DecisionStep, Snapshot } from "../model/types.ts";
-import type { Playback } from "../usePlayback.ts";
+import type { Playback } from "../playback/usePlayback.ts";
 import {
   NO_EDITS,
   applyEdits,

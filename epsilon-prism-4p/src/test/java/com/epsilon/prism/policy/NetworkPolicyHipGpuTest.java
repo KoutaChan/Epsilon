@@ -14,8 +14,8 @@ import com.epsilon.mahjong.action.Action;
 import com.epsilon.prism.TestSettings;
 import com.epsilon.prism.backend.HipFixtures;
 import com.epsilon.prism.backend.HipParity;
+import com.epsilon.prism.backend.KernelDevices;
 import com.epsilon.prism.input.InputSchema.ActionRole;
-import com.epsilon.prism.kernel.KernelProvider.Backend;
 import com.epsilon.prism.model.PrismNetwork;
 import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.run.Snapshot;
@@ -31,12 +31,12 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * HIP の方策と eager の方策で s が一致するかのテスト（テストグループ rocm。GPU 1 枚）。同じバージョンを 2 つの推論のバックエンドで開く。
+ * 専用カーネルの方策と eager の方策で s が一致するかのテスト（テストグループ gpu。GPU 1 枚）。同じバージョンを 2 つの推論のバックエンドで開く。
  * バージョンは -Dprism.snapshot で渡し、無ければ -Dprism.arm の形のネットワークに乱数を足して作る。乱数の種の違う半荘を並べた同じ受付を
  * 両方に送り、s の差（HIP − eager）の中央値・p99・最大、手の種類ごとの符号つきの平均、argmax の一致率を {@link HipParity} の基準で出す。
  *
  * <p>乱数のネットワークでは eager の BF16 の丸めの差が大きく、基準と比べる意味が薄い。だから基準の合否はログに書くだけにする。テストが
- * 求めるのは、HIP のバックエンドで開けたこと、全ての要求の答えが有限なこと、行の取り違えが無いと言える差（相対 RMS
+ * 求めるのは、この機械の GPU のランタイムのバックエンドで開けたこと、全ての要求の答えが有限なこと、行の取り違えが無いと言える差（相対 RMS
  * {@value #SANITY_LIMIT} 以下）の 3 つだけ。
  */
 public class NetworkPolicyHipGpuTest {
@@ -48,7 +48,7 @@ public class NetworkPolicyHipGpuTest {
   /** -Dprism.snapshot が無いときに作るバージョンの形のアームを渡すシステムプロパティ（{@link HipFixtures.Arm} の名前。既定は v2 の本番の形）。 */
   private static final String ARM_PROPERTY = "prism.arm";
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void hipPolicyMatchesEager() throws Exception {
     if (Engine.getInstance().getGpuCount() == 0) {
       throw new SkipException("needs a GPU");
@@ -78,7 +78,7 @@ public class NetworkPolicyHipGpuTest {
           var eager = open(snapshot, gpu, execution, maxBatch, Kernels.EAGER);
           var hip = open(snapshot, gpu, execution, maxBatch, Kernels.NATIVE)) {
         assertEquals(eager.inference(), Kernels.EAGER);
-        assertEquals(hip.backend(), Optional.of(Backend.HIP));
+        assertEquals(hip.backend(), Optional.of(KernelDevices.backend()));
         NetworkPolicyTest.walk(
             games,
             batches,

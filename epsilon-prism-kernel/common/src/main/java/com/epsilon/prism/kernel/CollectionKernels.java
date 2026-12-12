@@ -12,14 +12,39 @@ import java.util.Set;
 public final class CollectionKernels {
   private CollectionKernels() {}
 
+  /** 静的な共有メモリが 48 KB のバックエンドは、NarrowSharedMaxWidth を超える幅のカーネルを持たない。 */
+  private static boolean compiledWidth(int hidden, Backend backend) {
+    return backend != Backend.CUDA
+        || hidden <= CollectionCapabilities.limit("NarrowSharedMaxWidth");
+  }
+
+  /** 盤の段を実行できる形か（全トークンの層が 1 つ・ΣC と区分の表を持つ候補層・因果マスク無し）。 */
+  private static boolean supportsBoard(ModelSchema.Model m) {
+    var board = m.boards().getFirst();
+    long allTokenLayers =
+        m.layers().stream()
+            .filter(layer -> layer.queries() == ModelSchema.Queries.ALL_TOKENS)
+            .count();
+    boolean typedLast = m.layers().getLast().ffn() == ModelSchema.FeedForward.BY_TOKEN;
+    return !m.segments().isEmpty()
+        && m.layers().getFirst().mask() == ModelSchema.Mask.ALL_KEYS
+        && allTokenLayers == 1
+        && (board.layerStages() == 0 || !typedLast)
+        && board.channels() % CollectionArchitecture.HEAD_WIDTH == 0
+        && board.channels() <= CollectionCapabilities.limit("MaxBoardChannels")
+        && board.entryStages() <= CollectionArchitecture.MAX_DEPTH;
+  }
+
   public static Capabilities capabilities(Request request, Backend backend) {
     var m = request.model();
     boolean segments = !m.segments().isEmpty();
-    boolean reread = m.stages().contains(ModelSchema.Stage.EVENT_REREAD);
+    CandidateStages stages = CandidateStages.of(m.stages());
+    boolean reread = stages.reread();
     if (request.backend() != backend
         || request.use() != Use.COLLECTION
         || request.precision() != ModelSchema.Element.BF16
-        || !CollectionCapabilities.supports(m.hidden(), segments, reread)
+        || !CollectionCapabilities.supports(m.hidden(), segments, stages)
+        || !compiledWidth(m.hidden(), backend)
         || m.headWidth() != CollectionArchitecture.HEAD_WIDTH
         || m.heads() * (long) m.headWidth() != m.hidden() / 2
         || m.layers().size() < CollectionArchitecture.MIN_DEPTH
@@ -27,11 +52,12 @@ public final class CollectionKernels {
       return new Capabilities(
           Set.of(), "The compiled collection kernels do not support this model, use or precision");
     boolean causal = m.layers().getFirst().mask() == ModelSchema.Mask.PUBLIC_PREFIX;
-    if (!m.stages().equals(CollectionOrder.stages(segments, reread))
+    boolean board = !m.boards().isEmpty();
+    if (!m.stages().equals(CollectionOrder.stages(segments, stages))
         || !m.arithmetic()
             .equals(
                 CollectionOrder.arithmetic(
-                    CollectionCapabilities.foldsLayerZero(m.hidden()), causal, segments))
+                    CollectionCapabilities.foldsLayerZero(m.hidden()), causal, segments, board))
         || m.layers().stream().skip(1).anyMatch(layer -> layer.mask() != ModelSchema.Mask.ALL_KEYS))
       return new Capabilities(
           Set.of(), "The collection plan cannot reproduce the declared stages, mask or arithmetic");
@@ -70,6 +96,7 @@ public final class CollectionKernels {
         || m.roles().size() > CollectionArchitecture.MAX_ROLES
         || gates == 0
         || (causal && reread)
+        || (board && !supportsBoard(m))
         || (segments
             && (m.countWidth() != CollectionCapabilities.COUNT_WIDTH
                 || m.tileKeyFirstCode() >= m.keyCodes())))
@@ -100,7 +127,7 @@ public final class CollectionKernels {
       ops.add(Operation.COUNT_TILES);
       ops.add(Operation.SEGMENT_BIAS);
     }
-    if (reread) ops.add(Operation.EVENT_REREAD);
+    if (reread) ops.add(Operation.valueOf(stages.stage().name()));
     if (!reread
         && m.layers().getFirst().mask() == ModelSchema.Mask.PUBLIC_PREFIX
         && m.layers().stream()

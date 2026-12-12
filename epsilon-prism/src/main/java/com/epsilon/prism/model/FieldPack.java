@@ -16,10 +16,11 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * トークンのフィールドを、埋め込みの入力に並べる。
  *
- * <p>2 値のフィールド（{@link FieldSpec.Coding#FLAG}）は埋め込まず、0/1 の数値のまま使う。ほかのフィールドは {@link TokenLayout} の
- * 名前空間で表を引く。表の行の数は {@link TokenLayout#tableSize()} のままにして、入力ライターや推論カーネルと同じ行番号を使う（2 値のフィールドの
- * 名前空間の行は引かない）。並べる順は、埋め込むフィールドを列の順に並べた [埋め込み × d]、2 値のフィールドを列の順に並べたフラグ、
- * 呼び出し側が渡す数値の順。
+ * <p>2 値のフィールド（{@link FieldSpec.Coding#FLAG}）は埋め込まず、0/1 の数値のまま使う。段階のフィールド（{@link
+ * FieldSpec.Coding#LEVEL}）も埋め込まず、値を刻みで割った数値にして 2 値のフィールドと同じ所に並べる。ほかのフィールドは {@link
+ * TokenLayout} の名前空間で表を引く。表の行の数は {@link TokenLayout#tableSize()} のままにして、入力ライターや推論カーネルと同じ行番号を
+ * 使う（2 値・段階のフィールドの名前空間の行は引かない）。並べる順は、埋め込むフィールドを列の順に並べた [埋め込み × d]、2 値・段階の
+ * フィールドを列の順に並べたフラグ、呼び出し側が渡す数値の順。
  *
  * <p>列の添字は、順伝播ごとに {@link BatchIndex} が 1 回の転送にまとめて渡す（{@link Columns}）。並べ方は入力の形式ごとに 1 回だけ作る
  * （{@link #of(InputFormat)}）。
@@ -80,19 +81,22 @@ final class FieldPack {
    *
    * @param embedded 埋め込む列 [k]（INT64）
    * @param offsets 埋め込む列ごとの名前空間の先頭 [1, k]（INT32）
-   * @param flags 2 値の列 [m]（INT64）
+   * @param flags 2 値・段階の列 [m]（INT64）
+   * @param scales 2 値・段階の列ごとに掛ける、刻みの逆数 [m]（FP32）。段階の列が無ければ null
    */
-  record Columns(NDArray embedded, NDArray offsets, NDArray flags) {}
+  record Columns(NDArray embedded, NDArray offsets, NDArray flags, NDArray scales) {}
 
   private final long[] embedded;
   private final int[] offsets;
   private final long[] flags;
+  private final float[] scales;
   private final int tableRows;
 
-  private FieldPack(long[] embedded, int[] offsets, long[] flags, int tableRows) {
+  private FieldPack(long[] embedded, int[] offsets, long[] flags, float[] scales, int tableRows) {
     this.embedded = embedded;
     this.offsets = offsets;
     this.flags = flags;
+    this.scales = scales;
     this.tableRows = tableRows;
   }
 
@@ -100,10 +104,14 @@ final class FieldPack {
     int[] namespaces = layout.columnOffsets();
     long[] embedded = new long[layout.width()];
     long[] flags = new long[layout.width()];
+    float[] scales = new float[layout.width()];
     int embeddedCount = 0;
     int flagCount = 0;
+    boolean scaled = false;
     for (int column = 0; column < layout.width(); column++) {
-      if (layout.coding(column) == FieldSpec.Coding.FLAG) {
+      if (layout.coding(column).dense()) {
+        scales[flagCount] = 1f / layout.unit(column);
+        scaled |= layout.unit(column) != 1;
         flags[flagCount++] = column;
       } else {
         embedded[embeddedCount++] = column;
@@ -118,7 +126,11 @@ final class FieldPack {
       offsets[i] = namespaces[(int) embeddedColumns[i]];
     }
     return new FieldPack(
-        embeddedColumns, offsets, Arrays.copyOf(flags, flagCount), layout.tableSize());
+        embeddedColumns,
+        offsets,
+        Arrays.copyOf(flags, flagCount),
+        scaled ? Arrays.copyOf(scales, flagCount) : null,
+        layout.tableSize());
   }
 
   /** 表の行の数。 */
@@ -136,9 +148,14 @@ final class FieldPack {
     return offsets;
   }
 
-  /** 2 値の列。転送に載せる値で、書き換えてはならない。 */
+  /** 2 値・段階の列。転送に載せる値で、書き換えてはならない。 */
   long[] flagColumns() {
     return flags;
+  }
+
+  /** 2 値・段階の列ごとに掛ける、刻みの逆数。段階の列が無ければ null。転送に載せる値で、書き換えてはならない。 */
+  float[] flagScales() {
+    return scales;
   }
 
   /**
@@ -165,8 +182,14 @@ final class FieldPack {
     NDArray values = category.toType(DataType.INT32, false);
     NDArray ids = values.get(new NDIndex(":, {}", columns.embedded()));
     NDList features = new NDList(scalars.length + 1);
+    NDArray flags = values.get(new NDIndex(":, {}", columns.flags()));
     features.add(
-        values.get(new NDIndex(":, {}", columns.flags())).toType(table.getDataType(), false));
+        columns.scales() == null
+            ? flags.toType(table.getDataType(), false)
+            : flags
+                .toType(DataType.FLOAT32, false)
+                .mul(columns.scales())
+                .toType(table.getDataType(), false));
     features.addAll(new NDList(scalars));
     NDArray dense = features.size() == 1 ? features.get(0) : NDArrays.concat(features, 1);
     return NDArrays.embeddingFeaturePack(ids, columns.offsets(), table, dense);

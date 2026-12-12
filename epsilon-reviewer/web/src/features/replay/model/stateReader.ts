@@ -114,7 +114,8 @@ function applySplice<T>(
 }
 
 /**
- * 対局全体で最も広い席の列の幅（副露だけで測る）に、余白 0.4 を足して返す。両方のカメラは、対局の間ずっとこの幅で固定する。
+ * 対局全体で最も広い席の列を置く幅を返す。幅は、席の副露から measure で測る。両方のカメラは、対局の間ずっとこの幅で
+ * 固定する。
  */
 export function maximumPlayerRowWidth(
   model: ReplayModel,
@@ -132,5 +133,5 @@ export function maximumPlayerRowWidth(
           width = Math.max(width, measure(row));
         }
   }
-  return width + 0.4;
+  return width;
 }

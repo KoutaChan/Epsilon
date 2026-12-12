@@ -1,7 +1,7 @@
 package com.epsilon.reviewer.http;
 
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;

@@ -213,7 +213,7 @@ public final class PackedWeightLayout {
         case KEY_VALUE, REREAD_KEY_VALUE -> 2 * a * h;
         case KEY_VALUE_BIAS, REREAD_KEY_VALUE_BIAS -> 2 * a;
         case CODE_KEY, CODE_VALUE -> counts.keyCodes() * a;
-        case REREAD_CODE_KEY, REREAD_CODE_VALUE -> counts.rereadCodes() * a;
+        case REREAD_CODE_KEY, REREAD_CODE_VALUE -> architecture.rereadCodes() * a;
         case DISCARD_HIDDEN -> g * h;
         case DISCARD_HIDDEN_BIAS, DISCARD_OUTPUT, GATE_HIDDEN_BIAS -> g;
         case DISCARD_EXACT -> sectionWidth(InputSection.DISCARD_EXACT);

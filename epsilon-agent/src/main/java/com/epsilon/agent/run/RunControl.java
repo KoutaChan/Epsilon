@@ -147,6 +147,11 @@ public final class RunControl {
     }
   }
 
+  /** 停止のシグナルが来たか。見るだけで、止まるとは決めない。 */
+  public boolean signalled() {
+    return signalled.getAsBoolean();
+  }
+
   /** 止まると決めた理由。まだ決めていなければ空。 */
   public Optional<Halt> halt() {
     return Optional.ofNullable(halt);

@@ -8,10 +8,8 @@ import com.epsilon.prism.noise.LedgerCalibrationKind;
 import com.epsilon.prism.noise.LedgerCells;
 import com.epsilon.prism.noise.LedgerGroup;
 import com.epsilon.prism.noise.LedgerSettings;
-import com.epsilon.prism.noise.LossWeightSettings;
 import com.epsilon.prism.noise.PointUnit;
 import com.epsilon.prism.noise.SlopeRefresh;
-import com.epsilon.prism.noise.UraSettings;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -29,8 +27,6 @@ import java.util.Set;
  * @param slopeRefresh 傾きの列を作り直す時点
  * @param apply 補正に使う組
  * @param cells 係数を当てはめる区分
- * @param weighting 係数を当てはめるときの行の重み
- * @param ura 立直の和了で終わった局で、局末の値をどう作るか（設定に書く名前）
  * @param calibration 教師に掛ける帳簿の補正率の形（補正率を教師に使わないモードでは null）
  * @param pointUnit 点の列の単位
  */
@@ -44,8 +40,6 @@ public record LedgerMeaning(
     @Key(doc = "傾きの列を作り直す時点", presence = Presence.ABSENT) SlopeRefresh slopeRefresh,
     Set<LedgerGroup> apply,
     @Key(doc = "係数を当てはめる区分", presence = Presence.ABSENT) LedgerCells cells,
-    LossWeightSettings.Weighting weighting,
-    String ura,
     @Key(doc = "教師に掛ける帳簿の補正率の形（補正率を教師に使わなければ無い）", presence = Presence.ABSENT)
         LedgerCalibrationKind calibration,
     @Key(doc = "点の列の単位", value = "THOUSANDS") PointUnit pointUnit) {
@@ -55,8 +49,6 @@ public record LedgerMeaning(
     Objects.requireNonNull(mode, "mode");
     compute = LedgerRecording.groups(compute);
     apply = LedgerRecording.groups(apply);
-    Objects.requireNonNull(weighting, "weighting");
-    Objects.requireNonNull(ura, "ura");
     Objects.requireNonNull(pointUnit, "pointUnit");
   }
 
@@ -65,11 +57,7 @@ public record LedgerMeaning(
    *
    * @param catalog ルールで決まる帳簿の列の並び
    */
-  static LedgerMeaning of(
-      LedgerSettings ledger,
-      LedgerCatalog catalog,
-      LossWeightSettings lossWeight,
-      UraSettings ura) {
+  static LedgerMeaning of(LedgerSettings ledger, LedgerCatalog catalog) {
     LedgerSettings.Recording recording = ledger instanceof LedgerSettings.Recording r ? r : null;
     LedgerSettings.Fitting fitting = ledger instanceof LedgerSettings.Fitting f ? f : null;
     return new LedgerMeaning(
@@ -82,8 +70,6 @@ public record LedgerMeaning(
         recording == null ? null : recording.slopeRefresh(),
         fitting == null ? Set.of() : fitting.apply(),
         fitting == null ? null : fitting.cells(),
-        lossWeight.fit(),
-        caseName(ura),
         fitting != null && fitting.calibration() instanceof LedgerCalibration.Apply scale
             ? scale.kind()
             : null,
@@ -102,8 +88,6 @@ public record LedgerMeaning(
         slopeRefresh,
         apply,
         cells,
-        weighting,
-        ura,
         null,
         pointUnit);
   }
@@ -127,8 +111,6 @@ public record LedgerMeaning(
             new Item("slopeRefresh", previous.slopeRefresh, slopeRefresh),
             new Item("apply", previous.apply, apply),
             new Item("cells", previous.cells, cells),
-            new Item("weighting", previous.weighting, weighting),
-            new Item("ura", previous.ura, ura),
             new Item("calibration", previous.calibration, calibration),
             new Item("pointUnit", previous.pointUnit, pointUnit));
     for (Item item : items)

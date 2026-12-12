@@ -1,11 +1,11 @@
-import versions from "../../native-versions.json" with { type: "json" };
-import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
-import path from "node:path";
 import type { InvokeReply } from "@epsilon-reviewer/protocol/bridge";
 import type { StdioCommandName } from "@epsilon-reviewer/protocol/commands";
 import type { ErrorBody } from "@epsilon-reviewer/protocol/errors";
 import { ENGINE_ENV } from "@epsilon-reviewer/protocol/stdio";
+import { spawn, type ChildProcess } from "node:child_process";
+import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
+import path from "node:path";
+import versions from "../../native-versions.json" with { type: "json" };
 import { ENGINE_STOPPED, EngineClient } from "./client.ts";
 
 /**

@@ -1,24 +1,18 @@
 package com.epsilon.reviewer.scenario;
 
-import com.epsilon.reviewer.engine.load.LoadedRecord;
-import com.epsilon.reviewer.engine.load.RecordLoader;
-import com.epsilon.reviewer.engine.scenario.DecisionLocator;
-import com.epsilon.reviewer.engine.scenario.LocatedDecision;
-import com.epsilon.reviewer.engine.scenario.ScenarioAnswer;
-import com.epsilon.reviewer.engine.scenario.ScenarioEngine;
-import com.epsilon.reviewer.engine.scenario.ScenarioQuery;
+import com.epsilon.reviewer.document.DocumentDecisions;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.model.ModelCatalog;
 import com.epsilon.reviewer.model.ModelKey;
 import com.epsilon.reviewer.model.ModelLease;
 import com.epsilon.reviewer.model.ModelRegistry;
-import com.epsilon.reviewer.store.ResultId;
+import com.epsilon.reviewer.record.LoadedRecord;
+import com.epsilon.reviewer.record.RecordLoader;
 import com.epsilon.reviewer.store.ResultMeta;
 import com.epsilon.reviewer.store.ResultStore;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.NoSuchFileException;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,7 +22,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 保存した解析から判断を 1 つ選び、局面を変えて評価し直す（もしも）。同時に評価するのは 1 件だけで、待てるのは 4 件まで。それより
- * 多い要求はすぐに busy で断る。待つ順は公平で、3 秒待っても順番が来なければ busy で断る。
+ * 多いリクエストはすぐに busy で断る。待つ順は公平で、3 秒待っても順番が来なければ busy で断る。
  *
  * <p>モデルは、解析したときのバージョンが使えればそれを使い、使えなければ同じモデルの今のバージョン（models.json の最後のバージョン）を
  * 使う。モデルの借り方は解析と同じ。判断は、まず文書のインデックスで、その局でその席が何番目に行った判断かに読み替える。次に牌譜を
@@ -121,16 +115,8 @@ public final class ScenarioService {
         return cached;
       }
     }
-    byte[] recordBytes;
-    byte[] document;
-    try {
-      recordBytes = store.readRecord(meta);
-      document = store.readDocument(meta);
-    } catch (NoSuchFileException failure) {
-      throw new ReviewerException(ErrorCode.RESULT_NOT_FOUND);
-    } catch (IOException failure) {
-      throw new UncheckedIOException(failure);
-    }
+    byte[] recordBytes = store.readRecord(meta);
+    byte[] document = store.readDocument(meta, ErrorCode.RESULT_NOT_FOUND);
     LoadedRecord record;
     try {
       record = RecordLoader.load(recordBytes);

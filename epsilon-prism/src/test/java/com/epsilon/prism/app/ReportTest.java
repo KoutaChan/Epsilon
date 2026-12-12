@@ -295,7 +295,8 @@ public class ReportTest {
         11,
         new CollectionMetrics.Breakdown(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of()),
         new UraAudit.Summary(0, 0, 0, List.of(), 0, List.of()),
-        new Phi.Stats(0, 0, 0, 0, 0, new Phi.LateStats(0, 0, 0, 0, 0, 0, 0, 0, 0)));
+        new Phi.Stats(0, 0, 0, 0, 0, new Phi.LateStats(0, 0, 0, 0, 0, 0, 0, 0, 0)),
+        null);
   }
 
   private static LearnReport learned(int start, Double r2, double gain) {

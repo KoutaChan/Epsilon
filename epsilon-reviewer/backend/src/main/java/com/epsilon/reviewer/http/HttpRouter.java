@@ -1,23 +1,20 @@
 package com.epsilon.reviewer.http;
 
-import com.epsilon.reviewer.StoredDocument;
 import com.epsilon.reviewer.api.Access;
 import com.epsilon.reviewer.api.Caller;
 import com.epsilon.reviewer.api.Command;
 import com.epsilon.reviewer.api.Dispatcher;
+import com.epsilon.reviewer.api.Reply;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.epsilon.reviewer.http.RouteTable.Route;
 import com.epsilon.reviewer.json.Json;
-import com.epsilon.reviewer.json.StrictRecords;
 import com.epsilon.reviewer.record.RecordImporter;
 import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
-import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,7 +28,7 @@ final class HttpRouter implements HttpHandler {
   private static final Logger LOG = LoggerFactory.getLogger(HttpRouter.class);
 
   /** JSON のリクエスト本文の上限（バイト）。 */
-  static final int JSON_LIMIT = 16 * 1024;
+  private static final int JSON_LIMIT = 16 * 1024;
 
   private final Dispatcher dispatcher;
   private final RequestGuard guard;
@@ -93,13 +90,13 @@ final class HttpRouter implements HttpHandler {
     switch (command.requestBody()) {
       case NONE -> {}
       case JSON -> {
-        requireType(exchange, "application/json");
-        byte[] json = read(exchange, JSON_LIMIT, ErrorCode.INVALID_REQUEST);
+        HttpRequests.requireType(exchange, "application/json");
+        byte[] json = HttpRequests.body(exchange, JSON_LIMIT, ErrorCode.INVALID_REQUEST);
         fields = Json.readObject(json, JSON_LIMIT);
       }
       case BINARY -> {
-        requireType(exchange, "application/octet-stream");
-        body = read(exchange, RecordImporter.RECORD_LIMIT, ErrorCode.RECORD_TOO_LARGE);
+        HttpRequests.requireType(exchange, "application/octet-stream");
+        body = HttpRequests.body(exchange, RecordImporter.RECORD_LIMIT, ErrorCode.RECORD_TOO_LARGE);
       }
     }
     for (Map.Entry<String, String> parameter : route.parameters().entrySet()) {
@@ -109,43 +106,11 @@ final class HttpRouter implements HttpHandler {
             "The request has an unknown field: " + parameter.getKey() + ".");
       fields.addProperty(parameter.getKey(), parameter.getValue());
     }
-    Record request = StrictRecords.read(fields, command.requestType());
-    Object response = dispatcher.dispatch(command, caller, request, body);
-    switch (command.responseBody()) {
-      case JSON -> replies.json(Json.write(response));
-      case EMPTY -> replies.empty();
-      case DOCUMENT -> replies.document((StoredDocument) response);
-      case ATTACHMENT -> replies.attachment((StoredDocument) response);
-    }
-  }
-
-  private static void requireType(HttpExchange exchange, String type) {
-    String header = exchange.getRequestHeaders().getFirst("Content-Type");
-    if (header == null || !header.toLowerCase(Locale.ROOT).startsWith(type))
-      throw new ReviewerException(ErrorCode.INVALID_REQUEST, "Expected " + type + " content.");
-  }
-
-  /** 本文を上限まで読む。Content-Length があれば、その大きさの配列へ一度に読む。上限を超えたら {@code tooLarge} の例外を投げる。 */
-  private static byte[] read(HttpExchange exchange, int limit, ErrorCode tooLarge)
-      throws IOException {
-    String declared = exchange.getRequestHeaders().getFirst("Content-Length");
-    try (InputStream in = exchange.getRequestBody()) {
-      if (declared == null) {
-        byte[] body = in.readNBytes(limit + 1);
-        if (body.length > limit) throw new ReviewerException(tooLarge);
-        return body;
-      }
-      long length;
-      try {
-        length = Long.parseLong(declared.trim());
-      } catch (NumberFormatException failure) {
-        throw new ReviewerException(ErrorCode.INVALID_REQUEST, "Invalid Content-Length.");
-      }
-      if (length > limit) throw new ReviewerException(tooLarge);
-      byte[] body = new byte[(int) length];
-      if (in.readNBytes(body, 0, body.length) != body.length)
-        throw new ReviewerException(ErrorCode.INVALID_REQUEST, "The request body ended early.");
-      return body;
+    switch (dispatcher.dispatch(command, caller, fields, body)) {
+      case Reply.Json json -> replies.json(Json.write(json.value()));
+      case Reply.Empty empty -> replies.empty();
+      case Reply.Document document -> replies.document(document.document());
+      case Reply.Attachment attachment -> replies.attachment(attachment.document());
     }
   }
 

@@ -70,8 +70,12 @@ public class PrismNetworkTest {
     }
 
     NDArray scores(HostBatch batch) {
+      return scores(batch, Precision.FLOAT32);
+    }
+
+    NDArray scores(HostBatch batch, Precision precision) {
       NetworkInputs inputs = NetworkInputs.of(manager, PinnedUploads.on(manager), batch);
-      return network.forward(store, inputs, Pass.inference(Precision.FLOAT32)).scores();
+      return network.forward(store, inputs, Pass.inference(precision)).scores();
     }
 
     NDArray parameter(String suffix) {
@@ -87,13 +91,6 @@ public class PrismNetworkTest {
       NDArray parameter = parameter(suffix);
       float[] values = new float[Math.toIntExact(parameter.size())];
       Arrays.fill(values, value);
-      parameter.set(values);
-    }
-
-    void unitWeight(String suffix, int index) {
-      NDArray parameter = parameter(suffix);
-      float[] values = new float[Math.toIntExact(parameter.size())];
-      values[index] = 1f;
       parameter.set(values);
     }
 
@@ -125,13 +122,15 @@ public class PrismNetworkTest {
 
   @DataProvider
   public Object[][] candidateStages() {
-    return new Object[][] {{ShapeArm.V3_ONE_STAGE, ShapeArm.V3}};
+    return new Object[][] {
+      {new PrismShape.V3(256, 512, 512, 768, 1536, 1024, false), ShapeArm.V3.shape()}
+    };
   }
 
   @Test(dataProvider = "candidateStages")
-  public void blankSecondStageKeepsTheOneStageFunction(ShapeArm oneStage, ShapeArm twoStages) {
-    try (Net one = new Net(oneStage.shape(), 11);
-        Net two = new Net(twoStages.shape(), 13)) {
+  public void blankSecondStageKeepsTheOneStageFunction(PrismShape oneStage, PrismShape twoStages) {
+    try (Net one = new Net(oneStage, 11);
+        Net two = new Net(twoStages, 13)) {
       Batches.perturb(one.network, 0.05f, 43);
       Map<String, Parameter> shared = new HashMap<>();
       one.network
@@ -147,12 +146,11 @@ public class PrismNetworkTest {
           target.set(shared.get(name).getArray().toFloatArray());
         }
       }
-      Batch batch = Batches.build(Batches.allKinds(5), 47);
+      HostBatch batch = HipFixtures.encode(HipFixtures.mixedRows(6, 47), oneStage);
       for (Precision precision : Precision.values()) {
-        Pass pass = Pass.inference(precision);
         Assert.assertEquals(
-            two.forward(two.manager, batch, pass).scores().toByteBuffer(),
-            one.forward(one.manager, batch, pass).scores().toByteBuffer());
+            two.scores(batch, precision).toByteBuffer(),
+            one.scores(batch, precision).toByteBuffer());
       }
     }
   }
@@ -161,63 +159,6 @@ public class PrismNetworkTest {
     return InputSamples.encode(
         HostInputs.allocate(
             net.network.format(), InputSamples.CAPACITY, ByteBuffer::allocateDirect));
-  }
-
-  @Test
-  public void smallBidirectionalCoreUsesBothCandidatePathsAndMatchesV2WhenMuted() {
-    checkSmallCore(Device.cpu());
-  }
-
-  @Test(groups = "rocm")
-  public void gpuSmallBidirectionalCoreUsesBothCandidatePathsAndMatchesV2WhenMuted() {
-    checkSmallCore(Device.gpu());
-  }
-
-  /** 比較時だけ追加経路の出力を消す。通常の S は両方の経路を学習可能な初期値で使う。 */
-  private static void checkSmallCore(Device device) {
-    try (Net control = new Net(ShapeArm.V2.shape(), 311, device);
-        Net core = new Net(ModelShapes.bidirectional(256), 311, device)) {
-      for (var shared : control.network.getParameters()) {
-        Assert.assertEquals(
-            core.network.getParameters().get(shared.getKey()).getArray().toByteBuffer(),
-            shared.getValue().getArray().toByteBuffer(),
-            shared.getKey());
-      }
-      Batches.perturb(control.network, 0.05f, 313);
-      control
-          .network
-          .getParameters()
-          .forEach(
-              shared ->
-                  core.network
-                      .getParameters()
-                      .get(shared.getKey())
-                      .getArray()
-                      .set(shared.getValue().getArray().toFloatArray()));
-      NetworkInputs inputs =
-          NetworkInputs.of(core.manager, PinnedUploads.on(core.manager), sample(core));
-      NetworkInputs base =
-          NetworkInputs.of(control.manager, PinnedUploads.on(control.manager), sample(control));
-      backwardScores(core, inputs);
-      for (var pair : core.network.getParameters()) {
-        if (!pair.getKey().contains("candidateFeatures_")) continue;
-        NDArray parameter = pair.getValue().getArray();
-        Assert.assertTrue(parameter.abs().max().getFloat() > 0f, pair.getKey());
-        Assert.assertTrue(parameter.getGradient().abs().max().getFloat() > 0f, pair.getKey());
-        if (pair.getKey().contains("segments_") || pair.getKey().endsWith("count_output")) {
-          core.fill(pair.getKey(), 0f);
-        }
-      }
-      for (Precision precision : Precision.values()) {
-        Pass pass = Pass.inference(precision);
-        NDArray expected = control.network.forward(control.store, base, pass).scores();
-        Assert.assertTrue(expected.abs().max().getFloat() > 0f);
-        Assert.assertEquals(
-            core.network.forward(core.store, inputs, pass).scores().toByteBuffer(),
-            expected.toByteBuffer(),
-            precision.name());
-      }
-    }
   }
 
   private static void backwardScores(Net net, NetworkInputs inputs) {
@@ -232,46 +173,62 @@ public class PrismNetworkTest {
     }
   }
 
-  @Test
-  public void causalEventStatesReadThePastAndIgnoreFutureAndFixedTokens() {
-    checkCausalStates(Device.cpu(), ShapeArm.V4_S);
+  @Test(dataProvider = "precisions")
+  public void allTokensReadBothDirections(Precision precision) {
+    checkBidirectionalStates(Device.cpu(), precision);
   }
 
-  @Test(groups = "rocm")
-  public void gpuCausalEventStatesReadThePastAndIgnoreFutureAndFixedTokens() {}
+  @Test(groups = "gpu", dataProvider = "precisions")
+  public void gpuAllTokensReadBothDirections(Precision precision) {
+    checkBidirectionalStates(Device.gpu(), precision);
+  }
 
-  private static void checkCausalStates(Device device, ShapeArm arm) {
-    try (Net net = new Net(arm.shape(), 229, device)) {
+  private static void checkBidirectionalStates(Device device, Precision precision) {
+    try (Net net = new Net(ShapeArm.V4.shape(), 229, device)) {
       Batches.perturb(net.network, 0.05f, 233);
       HostBatch host = sample(net);
       NetworkInputs inputs = NetworkInputs.of(net.manager, PinnedUploads.on(net.manager), host);
-      BatchIndex index = inputs.index(Pass.inference(Precision.FLOAT32));
-      Context ctx = new Context(net.store, net.manager, Precision.FLOAT32, false);
+      BatchIndex index = inputs.index(Pass.inference(precision));
+      Context ctx = new Context(net.store, net.manager, precision, false);
       int fixed = inputs.format().fixedTokens();
       int row = 0;
       while (host.plan().events(row) < 3) row++;
+      int last = fixed + host.plan().events(row) - 1;
       NDArray tokens = net.network.tokens(ctx, inputs, index);
       var layer = (EncoderLayer) net.network.getChildren().values().get(1);
       var mask = index.tokenMask.array();
       var codes = RelationClass.codes(inputs, index, index.tokens);
       NDArray original = layer.forward(ctx, tokens, mask, codes, index.tokens);
-      int last = fixed + host.plan().events(row) - 1;
-      NDArray perturbed = tokens.duplicate();
-      perturbed.set(new NDIndex("{}, {}, 0", row, last), 9f);
-      NDArray changed = layer.forward(ctx, perturbed, mask, codes, index.tokens);
-      NDIndex prefix = new NDIndex("{}, {}:{}", row, fixed, last);
-      Assert.assertEquals(changed.get(prefix).toByteBuffer(), original.get(prefix).toByteBuffer());
-      NDIndex round = new NDIndex("{}, 0", row);
-      Assert.assertTrue(changed.get(round).sub(original.get(round)).abs().max().getFloat() > 0f);
-      perturbed.set(new NDIndex("{}, :{}, 1", row, fixed), 7f);
-      changed = layer.forward(ctx, perturbed, mask, codes, index.tokens);
-      Assert.assertEquals(changed.get(prefix).toByteBuffer(), original.get(prefix).toByteBuffer());
-      perturbed.set(new NDIndex("{}, {}, 2", row, fixed), 8f);
-      changed = layer.forward(ctx, perturbed, mask, codes, index.tokens);
-      NDIndex second = new NDIndex("{}, {}", row, fixed + 1);
-      Assert.assertTrue(changed.get(second).sub(original.get(second)).abs().max().getFloat() > 0f);
+      NDIndex first = new NDIndex("{}, {}", row, fixed);
+      NDIndex latest = new NDIndex("{}, {}", row, last);
+      NDArray future = tokens.duplicate();
+      future.set(new NDIndex("{}, {}, 0", row, last), 9f);
+      NDArray changed = layer.forward(ctx, future, mask, codes, index.tokens);
+      Assert.assertNotEquals(
+          changed.get(first).toByteBuffer(), original.get(first).toByteBuffer(), "later event");
+      int otherRow = (row + 1) % inputs.rows();
+      NDIndex other = new NDIndex("{}", otherRow);
+      Assert.assertEquals(changed.get(other).toByteBuffer(), original.get(other).toByteBuffer());
+      NDArray earlier = tokens.duplicate();
+      earlier.set(new NDIndex("{}, {}, 1", row, fixed), 7f);
+      changed = layer.forward(ctx, earlier, mask, codes, index.tokens);
+      Assert.assertNotEquals(
+          changed.get(latest).toByteBuffer(), original.get(latest).toByteBuffer(), "earlier event");
+      NDArray round = tokens.duplicate();
+      round.set(new NDIndex("{}, 0, 2", row), 8f);
+      changed = layer.forward(ctx, round, mask, codes, index.tokens);
+      Assert.assertNotEquals(
+          changed.get(first).toByteBuffer(), original.get(first).toByteBuffer(), "round");
+      NDArray hidden = mask.duplicate();
+      hidden.set(new NDIndex("{}, {}", row, last), 0);
+      NDArray masked = layer.forward(ctx, tokens, hidden, codes, index.tokens);
+      NDArray maskedChanged = layer.forward(ctx, future, hidden, codes, index.tokens);
+      Assert.assertEquals(
+          masked.get(first).toByteBuffer(), maskedChanged.get(first).toByteBuffer());
       backwardScores(net, inputs);
-      Assert.assertTrue(net.parameter("encoder0_qkv").getGradient().abs().max().getFloat() > 0f);
+      for (String name : List.of("encoder0_qkv", "board0_mix", "board1_mix")) {
+        Assert.assertTrue(net.parameter(name).getGradient().abs().max().getFloat() > 0f, name);
+      }
     }
   }
 
@@ -316,7 +273,7 @@ public class PrismNetworkTest {
     }
   }
 
-  @Test(dataProvider = "eagerArms", dataProviderClass = ModelShapes.class)
+  @Test(dataProvider = "boardArms", dataProviderClass = ModelShapes.class)
   public void legalScoresAreIndependentOfBatchPadding(PrismShape shape) {
     List<long[]> rows = HipFixtures.mixedRows(2, 900);
     HostBatch mixed = HipFixtures.encode(rows, shape);

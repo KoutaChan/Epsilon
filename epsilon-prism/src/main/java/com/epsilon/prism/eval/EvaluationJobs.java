@@ -244,8 +244,7 @@ public final class EvaluationJobs implements JobRunner {
             launched.maxBatch(),
             launched.encoders(),
             launched.slots(),
-            launched.readyBatches(),
-            launched.eventCache());
+            launched.readyBatches());
     PolicyOptions options =
         new PolicyOptions(
             device != null ? device : settings.module().opponents().defaultDevice(),

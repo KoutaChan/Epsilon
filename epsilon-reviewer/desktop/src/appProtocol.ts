@@ -1,7 +1,7 @@
+import { net, protocol } from "electron";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { net, protocol } from "electron";
 
 export const APP_SCHEME = "epsilon-reviewer";
 export const APP_HOST = "app";

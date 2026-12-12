@@ -2,6 +2,7 @@ package com.epsilon.prism.collect;
 
 import com.epsilon.prism.core.DecisionClass;
 import com.epsilon.prism.core.Openness;
+import java.util.concurrent.atomic.LongAdder;
 
 /**
  * 経路（{@link CollectionPath}）1 本が推論を要求するときに数える判断の件数。経路の種類ごとに数える。書くのは、その経路を今進めている
@@ -11,7 +12,7 @@ import com.epsilon.prism.core.Openness;
  *
  * <p>経路の種類は作ってから変わらないので、作るときに決める。手の形とクラスごとの件数は、metrics でも主経路の分しか持たない
  * （mainDecisions）ので、その配列は主経路だけが持つ。写しは合計と、逸脱した席の判断（根の判断のクラスごと）を数える。分岐は合計だけを
- * 数え、作るたびに配列を作らない。
+ * 数え、作るたびに配列を作らない。分岐の配り方を掛けたラベル行の分岐は、合計を行のクラスの件数にも足す。
  */
 final class DecisionCounts {
   private final Role role;
@@ -28,14 +29,28 @@ final class DecisionCounts {
   /** 写しで逸脱した席の NN 推論の判断のうち、同値な打牌をまとめても候補が 2 つ以上残るものの数。 */
   private long deviator;
 
+  /** 分岐の判断の合計を重ねて足す先。分岐の配り方を掛けたラベル行の分岐でなければ null。 */
+  private final LongAdder allocated;
+
   /**
    * @param root 写しの根の判断のクラス（写しでなければ null）
    */
   DecisionCounts(Role role, DecisionClass root) {
+    this(role, root, null);
+  }
+
+  /**
+   * @param root 写しの根の判断のクラス（写しでなければ null）
+   * @param allocated 分岐の判断の合計を重ねて足す先（分岐の配り方を掛けたラベル行の分岐でなければ null）
+   */
+  DecisionCounts(Role role, DecisionClass root, LongAdder allocated) {
     if ((role == Role.COPY) != (root != null))
       throw new IllegalArgumentException("Only copies have a root class: " + role + " " + root);
+    if (allocated != null && role != Role.FORK)
+      throw new IllegalArgumentException("Only forks measure an allocated action: " + role);
     this.role = role;
     this.root = root;
+    this.allocated = allocated;
     mainByHand = role == Role.MAIN ? new long[Openness.COUNT * DecisionClass.COUNT] : null;
   }
 
@@ -64,7 +79,10 @@ final class DecisionCounts {
         metrics.copyDecisions.add(model);
         if (deviator > 0) metrics.deviatorDecisions[root.ordinal()].add(deviator);
       }
-      case FORK -> metrics.forkDecisions.add(model);
+      case FORK -> {
+        metrics.forkDecisions.add(model);
+        if (allocated != null) allocated.add(model);
+      }
     }
     model = 0;
     deviator = 0;

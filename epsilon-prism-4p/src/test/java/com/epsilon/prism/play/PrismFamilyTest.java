@@ -16,6 +16,8 @@ import com.epsilon.agent.policy.Policy;
 import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.mahjong.engine.Decisions;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.TableWalk;
 import com.epsilon.prism.backend.HipFixtures;
@@ -26,9 +28,11 @@ import com.epsilon.prism.model.PrismShape;
 import com.epsilon.prism.policy.PolicyParams;
 import com.epsilon.prism.policy.PrismPolicy;
 import com.epsilon.prism.run.Snapshot;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -55,6 +59,27 @@ public class PrismFamilyTest {
   @Test
   public void serviceLoaderFindsThePrismFamily() {
     Assert.assertTrue(ModelFamily.of(Series.PRISM) instanceof PrismFamily);
+  }
+
+  /** 系列の入口は、バージョンの打つネットワークに書いた報酬を、方策を開かずに読む。書いていなければ空を返す。 */
+  @Test
+  public void familyReadsTheRewardOfASnapshot() throws Exception {
+    Path root = Files.createTempDirectory("prism-family-reward");
+    try {
+      RankReward reward = RankUtility.TENHOU.reward(TENHOU_4P);
+      Path rewarded = root.resolve("rewarded");
+      Path plain = root.resolve("plain");
+      try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+        Snapshot.fill(rewarded, HipFixtures.network(manager, 2, 17), reward, PolicyParams.of(1));
+        Snapshot.write(plain, HipFixtures.network(manager, 2, 17), PolicyParams.of(1));
+      }
+      ModelFamily family = ModelFamily.of(Series.PRISM);
+      Assert.assertEquals(family.reward(rewarded), Optional.of(reward));
+      Assert.assertEquals(family.reward(plain), Optional.empty());
+      Assert.assertThrows(IOException.class, () -> family.reward(root.resolve("missing")));
+    } finally {
+      Snapshot.deleteTree(root);
+    }
   }
 
   @Test(timeOut = 300_000)

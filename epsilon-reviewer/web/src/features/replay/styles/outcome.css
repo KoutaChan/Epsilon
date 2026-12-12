@@ -1,0 +1,820 @@
+/* 結果の画面も、再生のタイムラインの 1 つの位置として出す。その間も卓の描画領域を残しておき、卓に戻るときに配置し直さなくて済むようにする。 */
+#epsilon-review-material:not([data-stage="table"])
+  :is(.em-playback, .em-review-detail, .em-dora-hud, .em-player-label) {
+  visibility: hidden;
+}
+/* 解析の欄（候補・解析の指標・再生の操作）のある形では、結果の画面を卓の側にだけ重ね、欄は卓の画面と同じに出して
+   使えるようにする。欄から開いたメニューは卓の側へはみ出すので、開いている間は欄を結果の画面より手前に置く。 */
+#epsilon-review-material
+  .em-device[data-panel]
+  :is(.em-playback, .em-review-detail) {
+  visibility: visible;
+}
+#epsilon-review-material:not([data-stage="table"])
+  .em-device[data-panel]
+  .em-review-detail:has(details[open]) {
+  z-index: 31;
+}
+/* 結果の画面は、枠の外に余る画面も覆う。中の並べ方は置き場の幅と高さで変えるので、置き場をコンテナにする。 */
+#epsilon-review-material .em-outcome {
+  position: absolute;
+  inset: calc(-1 * var(--em-frame-top)) calc(-1 * var(--em-frame-right)) 0
+    calc(-1 * var(--em-frame-left));
+  z-index: 30;
+  container: em-outcome / size;
+  display: grid;
+  place-items: center;
+  padding: clamp(8px, 2.2vmin, 28px);
+}
+#epsilon-review-material .em-device[data-panel="below"] .em-outcome {
+  bottom: calc(100% - var(--em-review-top, 550px));
+}
+#epsilon-review-material .em-device[data-sidebar] .em-outcome {
+  right: var(--em-sidebar);
+}
+#epsilon-review-material .em-outcome :is(h1, h2, p, ol, dl, dd) {
+  margin: 0;
+}
+#epsilon-review-material :is(.em-score-list, .em-final-ranking) {
+  padding: 0;
+  list-style: none;
+}
+/* 字と牌の大きさは、卓の部品と同じ倍率（--em-pc-ui-scale）に合わせる。置き場の幅が狭いときは、倍率によらず
+   スマホの縦の画面に合う大きさにする。字には、読める下限の大きさを付ける。 */
+#epsilon-review-material .em-outcome-panel {
+  --em-o: var(--em-pc-ui-scale, 1);
+  --em-text-xs: max(10px, calc(13px * var(--em-o)));
+  --em-text-s: max(11px, calc(15px * var(--em-o)));
+  --em-text-m: max(12px, calc(18px * var(--em-o)));
+  --em-text-l: max(15px, calc(24px * var(--em-o)));
+  --em-text-xl: max(22px, calc(38px * var(--em-o)));
+  --em-text-title: max(24px, calc(44px * var(--em-o)));
+  --em-result-tile-max: calc(50px * var(--em-o));
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--em-text-m);
+  line-height: 1.35;
+}
+@container em-outcome (max-width: 620px) {
+  #epsilon-review-material .em-outcome-panel {
+    --em-o: 0.74;
+  }
+}
+/* 置き場の高さが低いときは、牌を少し小さくして、送らずに収まりやすくする。 */
+@container em-outcome (max-height: 400px) {
+  #epsilon-review-material .em-outcome-panel {
+    --em-result-tile-max: calc(46px * var(--em-o));
+  }
+}
+#epsilon-review-material .em-outcome-header {
+  flex-shrink: 0;
+  min-width: 0;
+}
+#epsilon-review-material .em-outcome-header p {
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material .em-outcome-header h1 {
+  font-size: var(--em-text-title);
+  line-height: 1.15;
+  outline: none;
+}
+#epsilon-review-material .em-outcome-scroll {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#epsilon-review-material .em-round-outcome,
+#epsilon-review-material .em-wins {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* 席の風の印。卓の中央の表示の風の札と同じ色にする。 */
+#epsilon-review-material .em-seat-wind {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.7em;
+  height: 1.7em;
+  border-radius: 0.2em;
+  background: #697784;
+  color: #e1e8ec;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* 和了の欄。広い所では、上の段に和了した席と和了の大きさ、中の段に手、下の段に役と表示牌を並べる。
+   右の列（和了の大きさ・表示牌）の幅の決め方は --em-win-side で替えられる。 */
+#epsilon-review-material .em-win {
+  container-type: inline-size;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--em-win-side, auto);
+  grid-template-areas:
+    "who value"
+    "hand hand"
+    "yaku indicators";
+  align-items: center;
+}
+/* 牌の幅は、手を 1 列に並べた幅（--em-result-row-units。牌の幅を 1 とした比）が欄の幅に収まる大きさで、上限は
+   --em-result-tile-max。欄が狭いときは副露を次の列に送り、長い方の列（--em-result-wrap-units）で決める。
+   --em-result-inset は、手を置く枠の左右の余白の合計。 */
+#epsilon-review-material .em-win > * {
+  --em-result-units: var(--em-result-row-units);
+  --em-result-tile-width: min(
+    var(--em-result-tile-max),
+    calc((100cqw - 3px - var(--em-result-inset, 0px)) / var(--em-result-units))
+  );
+  --em-result-tile-gap: calc(
+    var(--em-result-tile-width) * var(--em-result-tile-gap-units)
+  );
+  --em-result-group-gap: calc(
+    var(--em-result-tile-width) * var(--em-result-group-gap-units)
+  );
+  min-width: 0;
+}
+#epsilon-review-material .em-win-who {
+  grid-area: who;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2em 0.6em;
+  font-size: var(--em-text-s);
+}
+#epsilon-review-material .em-win-who h2 {
+  min-width: 0;
+  font-size: var(--em-text-l);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material .em-win-who p {
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material .em-win-value {
+  grid-area: value;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0 0.7em;
+  font-size: var(--em-text-s);
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-win-value > * {
+  white-space: nowrap;
+}
+#epsilon-review-material .em-win-limit {
+  font-size: var(--em-text-l);
+}
+#epsilon-review-material .em-win-points {
+  font-size: var(--em-text-xl);
+  font-weight: 700;
+  line-height: 1.1;
+}
+#epsilon-review-material .em-win-points small {
+  margin-left: 0.15em;
+  font-size: var(--em-text-s);
+  font-weight: 500;
+}
+/* 手は下の端をそろえて並べる。和了牌の下に「和了牌」の字の分の高さ（--em-result-caption）を空ける。 */
+#epsilon-review-material .em-result-hand {
+  --em-result-caption: calc(var(--em-text-xs) + 10px);
+  grid-area: hand;
+  display: flex;
+  align-items: flex-end;
+  column-gap: var(--em-result-group-gap);
+  row-gap: var(--em-result-caption);
+  padding-bottom: var(--em-result-caption);
+}
+#epsilon-review-material .em-result-closed {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: var(--em-result-group-gap);
+}
+#epsilon-review-material .em-result-concealed {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--em-result-tile-gap);
+}
+#epsilon-review-material .em-result-hand .em-face {
+  width: var(--em-result-tile-width);
+}
+#epsilon-review-material .em-result-winning-tile {
+  flex-shrink: 0;
+}
+/* 「和了牌」の字は和了牌の下に置き、牌の右の端にそろえる。字の枠は鳴いていない手牌の左の端から和了牌の右の端までで、
+   手牌が少なくて字が収まらないときは、左の端から右へ伸ばす。手の下にほかの字は無いので、どれとも重ならない。 */
+#epsilon-review-material .em-result-winning-tile > span:last-child {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: 0;
+  font-size: var(--em-text-xs);
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-result-melds {
+  display: flex;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: var(--em-result-group-gap);
+}
+/* 加槓で足した牌は、鳴いた牌の上に重ねる。その分の高さを副露の上に空ける。 */
+#epsilon-review-material .em-result-hand[data-stacked="true"] .em-result-melds {
+  padding-top: calc(var(--em-result-tile-width) * 0.72);
+}
+#epsilon-review-material .em-result-meld {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--em-result-tile-gap);
+}
+#epsilon-review-material .em-result-meld-tile {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: var(--em-result-tile-width);
+}
+#epsilon-review-material .em-result-meld-tile[data-sideways="true"] {
+  width: calc(var(--em-result-tile-width) * 4 / 3);
+  height: var(--em-result-tile-width);
+}
+#epsilon-review-material .em-result-meld-tile[data-sideways="true"] > .em-face,
+#epsilon-review-material .em-result-added-tile > .em-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+#epsilon-review-material .em-result-added-tile {
+  position: absolute;
+  inset: auto 0 calc(100% + var(--em-result-tile-gap));
+  height: var(--em-result-tile-width);
+}
+@container (max-width: 480px) {
+  #epsilon-review-material .em-win > * {
+    --em-result-units: var(--em-result-wrap-units);
+  }
+  #epsilon-review-material .em-result-hand {
+    flex-wrap: wrap;
+  }
+}
+/* 役の一覧。役の名前と翻を 1 行にし、行は欄の幅に入る数だけ横に並べる。 */
+#epsilon-review-material .em-win-yaku {
+  grid-area: yaku;
+  align-self: start;
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--em-yaku-column, 9.5em)), 1fr)
+  );
+  gap: 0.15em 1.6em;
+  font-size: var(--em-text-s);
+}
+#epsilon-review-material .em-win-yaku > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.8em;
+  min-width: 0;
+}
+#epsilon-review-material .em-win-yaku dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material .em-win-yaku dd {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* ドラ・裏ドラの表示牌と、抜いた北。名前を上、牌を下にしたまとまりを横に並べ、入らなければ次の行に送る。
+   牌は手牌に近い大きさにする。 */
+#epsilon-review-material .em-win-indicators {
+  --em-indicator-tile: max(
+    18px,
+    calc(var(--em-result-tile-width) * var(--em-indicator-ratio, 0.84))
+  );
+  grid-area: indicators;
+  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5em 1.3em;
+  font-size: var(--em-text-xs);
+}
+#epsilon-review-material .em-win-indicator {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+  min-width: 0;
+}
+#epsilon-review-material .em-win-indicator > span {
+  line-height: 1.2;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-win-indicator > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--em-indicator-tile) * 0.06);
+  padding: 0 3px 7px 0;
+}
+#epsilon-review-material .em-win-indicator .em-face {
+  width: var(--em-indicator-tile);
+}
+/* 和了が 2 つ以上あるときは、牌を少し小さくし、表示牌の名前を牌の左に置いて、縦に詰める。 */
+#epsilon-review-material .em-outcome:not([data-winners="1"]) .em-outcome-panel {
+  --em-result-tile-max: calc(42px * var(--em-o));
+}
+#epsilon-review-material .em-outcome:not([data-winners="1"]) .em-win-indicator {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6em;
+}
+/* 置き場の幅がスマホの縦の画面ほどに狭いときは、和了の欄の中身を縦に並べる。 */
+@container em-outcome (max-width: 480px) {
+  #epsilon-review-material .em-win {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "who"
+      "value"
+      "hand"
+      "yaku"
+      "indicators";
+  }
+  #epsilon-review-material .em-win-value {
+    justify-content: flex-start;
+  }
+}
+/* 点数の増減。数字は桁をそろえる。 */
+#epsilon-review-material .em-score-list {
+  display: grid;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-score-list > li {
+  min-width: 0;
+}
+#epsilon-review-material .em-score-who {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-width: 0;
+  font-size: var(--em-text-s);
+}
+#epsilon-review-material .em-score-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-score-mark {
+  flex: none;
+  font-size: var(--em-text-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+#epsilon-review-material
+  .em-score-list
+  :is(.em-score-change, .em-score-total, .em-score-rank) {
+  white-space: nowrap;
+}
+#epsilon-review-material .em-score-change {
+  font-size: var(--em-text-l);
+  font-weight: 700;
+  line-height: 1.15;
+}
+#epsilon-review-material .em-score-rank {
+  font-size: var(--em-text-xs);
+}
+#epsilon-review-material .em-outcome button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5em;
+  min-height: max(40px, calc(54px * var(--em-o)));
+  padding: 0.3em 1.1em;
+  font-size: var(--em-text-m);
+  line-height: 1.25;
+}
+#epsilon-review-material .em-outcome button svg {
+  flex-shrink: 0;
+  width: 1.2em;
+  height: 1.2em;
+}
+#epsilon-review-material .em-outcome button small {
+  display: block;
+  font-size: var(--em-text-xs);
+  font-weight: 400;
+}
+#epsilon-review-material .em-outcome-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+}
+#epsilon-review-material .em-outcome-final-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6em;
+  margin-left: auto;
+}
+/* 対局の結果。順位、名前、最後の持ち点を 1 行に並べる。 */
+#epsilon-review-material .em-final-ranking {
+  display: grid;
+  margin: 0;
+}
+#epsilon-review-material .em-final-ranking li {
+  display: grid;
+  grid-template-columns: 2.2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9em;
+  min-width: 0;
+}
+#epsilon-review-material .em-final-rank {
+  font-size: var(--em-text-xl);
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#epsilon-review-material .em-final-name {
+  min-width: 0;
+  font-size: var(--em-text-l);
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material .em-final-name small {
+  display: block;
+  font-size: var(--em-text-xs);
+}
+#epsilon-review-material .em-final-ranking strong {
+  font-size: var(--em-text-xl);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#epsilon-review-material .em-final-ranking strong small {
+  margin-left: 0.2em;
+  font-size: var(--em-text-s);
+  font-weight: 500;
+}
+/* 対局の結果の操作は、1 段に入らなければ右の 3 つを次の段に送る。置き場の幅がスマホの縦の画面ほどに狭いときは、
+   2 段に決めて幅いっぱいに並べる。 */
+#epsilon-review-material [data-outcome="match"] .em-outcome-footer {
+  flex-wrap: wrap;
+}
+@container em-outcome (max-width: 480px) {
+  #epsilon-review-material [data-outcome="match"] .em-outcome-back {
+    width: 100%;
+  }
+  #epsilon-review-material .em-outcome-final-actions {
+    width: 100%;
+  }
+  #epsilon-review-material .em-outcome-final-actions > button {
+    flex: 1;
+  }
+}
+/* 出るときに、少しだけ下から浮かせる。動きを減らす設定のときは動かさない。 */
+@keyframes em-outcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #epsilon-review-material .em-outcome-panel {
+    animation: em-outcome-in 160ms ease-out;
+  }
+}
+
+/* 見た目: 枠を置かず、濃い幕の上に字と牌だけを広い余白で並べる。区切りは細い線だけにする。
+   幕は、字の後ろに卓の牌や点数が透けて読みにくくならないように真ん中を濃くし、端では卓の枠が見えるように少し薄くする。 */
+#epsilon-review-material .em-outcome {
+  background: radial-gradient(
+    ellipse 75% 70% at 50% 50%,
+    #071730f9 0%,
+    #071730f6 60%,
+    #06142ae0 100%
+  );
+}
+#epsilon-review-material .em-outcome-panel {
+  --em-rule: #4660768c;
+  width: min(100%, calc(1040px * var(--em-o)));
+  gap: calc(14px * var(--em-o));
+}
+#epsilon-review-material [data-outcome="match"] .em-outcome-panel {
+  width: min(100%, calc(880px * var(--em-o)));
+}
+#epsilon-review-material .em-outcome-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 1.2em;
+  text-align: center;
+}
+#epsilon-review-material .em-outcome-header p {
+  color: #b5c9d7;
+  font-size: var(--em-text-s);
+  letter-spacing: 0.2em;
+}
+#epsilon-review-material .em-outcome-header h1 {
+  font-weight: 600;
+  letter-spacing: 0.26em;
+}
+#epsilon-review-material .em-round-outcome {
+  gap: calc(14px * var(--em-o));
+}
+#epsilon-review-material .em-wins {
+  gap: calc(16px * var(--em-o));
+}
+#epsilon-review-material .em-win + .em-win {
+  padding-top: calc(16px * var(--em-o));
+  border-top: 1px solid var(--em-rule);
+}
+#epsilon-review-material .em-win {
+  --em-win-side: fit-content(58%);
+  gap: calc(10px * var(--em-o)) calc(18px * var(--em-o));
+}
+#epsilon-review-material .em-seat-wind {
+  border: 1px solid #6f8598;
+  background: none;
+  color: #c6d9e6;
+  font-weight: 600;
+}
+#epsilon-review-material :is(.em-win-who, li[data-mark="win"]) .em-seat-wind {
+  border-color: #a3dff1;
+  color: #a3dff1;
+}
+#epsilon-review-material .em-win-who h2 {
+  font-weight: 600;
+}
+#epsilon-review-material .em-win-who p {
+  color: #b5c9d7;
+}
+#epsilon-review-material .em-win-limit {
+  color: #a3dff1;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+#epsilon-review-material .em-win-points {
+  color: #ecd59c;
+  font-weight: 600;
+}
+#epsilon-review-material .em-win-hanfu {
+  color: #b5c9d7;
+}
+#epsilon-review-material .em-result-hand {
+  justify-content: center;
+}
+#epsilon-review-material .em-result-winning-tile > span:last-child {
+  color: #a3dff1;
+}
+#epsilon-review-material .em-win-yaku dt {
+  color: #dbe7ef;
+}
+#epsilon-review-material .em-win-yaku dd {
+  color: #ecd59c;
+}
+#epsilon-review-material .em-win-yaku [data-bonus="true"] dt {
+  color: #b5c9d7;
+}
+#epsilon-review-material .em-win-indicators {
+  color: #b5c9d7;
+}
+/* 高さのある所では、局の名前と和了の種類を上下に重ねる。和了が 1 つなら、和了の欄の中身も真ん中にそろえて縦に並べる。 */
+@container em-outcome (min-height: 521px) or (max-width: 620px) {
+  #epsilon-review-material .em-outcome-header {
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1em;
+  }
+  #epsilon-review-material .em-outcome-header p {
+    padding-left: 0.2em;
+  }
+  #epsilon-review-material .em-outcome-header h1 {
+    padding-left: 0.26em;
+  }
+  #epsilon-review-material .em-outcome-header h1::after {
+    content: "";
+    display: block;
+    width: calc(44px * var(--em-o));
+    height: 2px;
+    margin: calc(8px * var(--em-o)) auto 0;
+    translate: -0.13em;
+    background: #a3dff1;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "who"
+      "value"
+      "hand"
+      "yaku"
+      "indicators";
+    justify-items: center;
+    text-align: center;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-who,
+  #epsilon-review-material [data-winners="1"] .em-win-value,
+  #epsilon-review-material [data-winners="1"] .em-win-indicators {
+    justify-content: center;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-value {
+    gap: 0 0.9em;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-points {
+    font-size: var(--em-text-title);
+  }
+  #epsilon-review-material [data-winners="1"] .em-result-hand {
+    justify-self: stretch;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-yaku {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.15em 1.8em;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-yaku > div {
+    gap: 0.5em;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-indicator {
+    align-items: center;
+  }
+  #epsilon-review-material [data-winners="1"] .em-win-indicator > div {
+    justify-content: center;
+    padding-right: 0;
+  }
+}
+/* 点数は枠で囲まず、席ごとの列を細い線で区切って横に並べる。 */
+#epsilon-review-material .em-outcome-scores {
+  padding-top: calc(14px * var(--em-o));
+  border-top: 1px solid var(--em-rule);
+}
+#epsilon-review-material [data-result="draw"] .em-outcome-scores {
+  padding-top: 0;
+  border-top: 0;
+}
+#epsilon-review-material .em-outcome-scores h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#epsilon-review-material .em-score-list {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+#epsilon-review-material .em-score-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "who who"
+    "change change"
+    "total rank";
+  align-items: baseline;
+  justify-items: center;
+  gap: calc(2px * var(--em-o)) 0.8em;
+  padding: 0 calc(12px * var(--em-o));
+}
+#epsilon-review-material .em-score-list > li + li {
+  border-left: 1px solid var(--em-rule);
+}
+#epsilon-review-material .em-score-who {
+  grid-area: who;
+  max-width: 100%;
+  align-self: center;
+}
+#epsilon-review-material .em-score-change {
+  grid-area: change;
+  color: #b5c9d7;
+  font-size: calc(var(--em-text-l) * 1.15);
+  font-weight: 600;
+}
+#epsilon-review-material li[data-change="gain"] .em-score-change {
+  color: #a5e1d1;
+}
+#epsilon-review-material li[data-change="loss"] .em-score-change {
+  color: #f1b2b2;
+}
+#epsilon-review-material .em-score-total {
+  grid-area: total;
+  justify-self: end;
+  color: #dbe7ef;
+  font-size: var(--em-text-s);
+}
+#epsilon-review-material .em-score-rank {
+  grid-area: rank;
+  justify-self: start;
+  color: #b5c9d7;
+}
+#epsilon-review-material .em-score-rank[data-rank="1"] {
+  color: #ecd59c;
+  font-weight: 700;
+}
+#epsilon-review-material .em-score-mark {
+  color: #b5c9d7;
+}
+#epsilon-review-material li[data-mark="win"] .em-score-mark {
+  color: #a3dff1;
+  font-weight: 700;
+}
+#epsilon-review-material li[data-mark="deal-in"] .em-score-mark {
+  color: #f1b2b2;
+}
+#epsilon-review-material li[data-mark="tenpai"] .em-score-mark {
+  color: #b9ebce;
+}
+/* 置き場の幅が狭いときは、席ごとの列を 1 行ずつの行にして縦に並べる。 */
+@container em-outcome (max-width: 620px) {
+  #epsilon-review-material .em-score-list {
+    grid-auto-flow: row;
+  }
+  #epsilon-review-material .em-score-list > li {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-areas: "who change total rank";
+    justify-items: stretch;
+    padding: 6px 0;
+  }
+  #epsilon-review-material .em-score-list > li + li {
+    border-top: 1px solid var(--em-rule);
+    border-left: 0;
+  }
+  #epsilon-review-material .em-score-change {
+    min-width: 4.4em;
+    font-size: var(--em-text-m);
+    text-align: right;
+  }
+  #epsilon-review-material .em-score-total {
+    min-width: 3.9em;
+    text-align: right;
+  }
+  #epsilon-review-material .em-score-rank {
+    min-width: 2.2em;
+    justify-self: end;
+    text-align: right;
+  }
+}
+#epsilon-review-material .em-outcome button {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: #c6d9e6;
+}
+#epsilon-review-material .em-outcome button:hover {
+  background: #a3dff11f;
+  color: #edf4f9;
+}
+#epsilon-review-material
+  .em-outcome-final-actions
+  > button:not(.em-outcome-primary) {
+  border-color: var(--em-rule);
+}
+#epsilon-review-material .em-outcome-footer > .em-outcome-primary {
+  min-width: min(46%, calc(250px * var(--em-o)));
+}
+#epsilon-review-material .em-outcome button.em-outcome-primary {
+  border-color: #a3dff1;
+  background: #a3dff11a;
+  color: #a3dff1;
+  font-weight: 600;
+}
+#epsilon-review-material .em-outcome button.em-outcome-primary:hover {
+  background: #a3dff133;
+}
+#epsilon-review-material .em-outcome-primary > span {
+  text-align: left;
+}
+#epsilon-review-material .em-final-ranking li {
+  padding: calc(14px * var(--em-o)) calc(6px * var(--em-o));
+}
+#epsilon-review-material .em-final-ranking li + li {
+  border-top: 1px solid var(--em-rule);
+}
+#epsilon-review-material .em-final-rank {
+  color: #b5c9d7;
+  font-weight: 500;
+}
+#epsilon-review-material li[data-rank="1"] .em-final-rank {
+  color: #ecd59c;
+}
+#epsilon-review-material .em-final-name small {
+  color: #a3dff1;
+}
+#epsilon-review-material .em-final-ranking strong {
+  color: #ecd59c;
+  font-weight: 600;
+}
+#epsilon-review-material .em-final-ranking strong small {
+  color: #b5c9d7;
+}

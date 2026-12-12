@@ -1,5 +1,6 @@
 package com.epsilon.prism.run;
 
+import com.epsilon.agent.run.RunControl;
 import com.epsilon.agent.run.SafePoint;
 import com.epsilon.agent.run.Step;
 import com.epsilon.agent.run.StepReport;
@@ -16,7 +17,7 @@ import org.slf4j.LoggerFactory;
 /**
  * Φ の段。自分の GRP を学ぶ run では、GRP のバックグラウンドの作業が反復 t − 1 の区切り（監視と関門）を終えるのを待ってから、
  * 反復 t で使う項目を phi.jsonl から決める。項目のモードは mode.jsonl から決め、求めたモードと実際に使ったモードを報告に書く（点数だけの
- * Φ のモードはいつも GRP）。待つ間は {@link com.epsilon.agent.run.RunControl#CHECK_INTERVAL} ごとにセーフポイントの確かめを行い、
+ * Φ のモードはいつも GRP）。待つ間は {@link RunControl#CHECK_INTERVAL} ごとにセーフポイントの確かめを行い、
  * 止めるなら何も書かずに抜ける。完了マーカーは、決めた値を書いた work の {@value #FILE} の rename。
  */
 final class PhiStep implements Step<PrismIteration> {

@@ -24,7 +24,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
- * GPU のスモークテスト（テストグループ rocm。GPU 1 枚）。evaluate でバージョンを Nano 3 席と -Dprism.games 半荘（既定 2048）打たせ、
+ * GPU のスモークテスト（テストグループ gpu。GPU 1 枚）。evaluate でバージョンを Nano 3 席と -Dprism.games 半荘（既定 2048）打たせ、
  * 平均着順と秒数を出す。バージョンは -Dprism.snapshot で渡し、無ければ標準の形・深さ 2 の初期化したままのバージョンを作る。Nano は
  * -Dprism.nano に classic の checkpoint の絶対パスを渡し、classic の系列で開く。
  *
@@ -34,7 +34,7 @@ import org.testng.annotations.Test;
 public class NetworkPolicyGpuSmokeTest {
   private static final Logger log = LoggerFactory.getLogger(NetworkPolicyGpuSmokeTest.class);
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void playsAgainstNano() throws Exception {
     String nano = System.getProperty("prism.nano");
     if (Engine.getInstance().getGpuCount() == 0 || nano == null) {

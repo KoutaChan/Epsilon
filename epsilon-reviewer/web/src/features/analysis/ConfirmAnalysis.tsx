@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, Check, LoaderCircle } from "lucide-react";
 import type { ImportedRecord } from "@epsilon-reviewer/protocol/model";
+import { ArrowLeft, ArrowRight, Check, LoaderCircle } from "lucide-react";
 import { playerName, seatName, sourceLabel } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import { ModelSelect } from "../models/ModelSelect";
@@ -59,7 +59,7 @@ export function ConfirmAnalysis({
             </button>
           ))}
         </div>
-        <p>{t("confirm.allPlayers")}</p>
+        <p>{t("confirm.allPlayers", { count: seats })}</p>
       </fieldset>
       <div className="confirm-footer">
         <p>{t("confirm.saved")}</p>

@@ -1,9 +1,11 @@
 package com.epsilon.agent.policy;
 
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Optional;
 
 /**
  * 方策を開く入口。系列ごとに 1 つある。実装は META-INF/services/com.epsilon.agent.policy.ModelFamily に登録し、{@link #of} が
@@ -38,6 +40,18 @@ public interface ModelFamily {
    */
   default Policy open(Path checkpoint, Variant variant, PolicyOptions options) throws IOException {
     return open(checkpoint, variant, options, null);
+  }
+
+  /**
+   * チェックポイントのモデルが学んだ順位の報酬を、方策を開かずに読む。評価の価値（{@link Evaluation#values}）に報酬の scale を掛けると、
+   * 報酬の単位の値になる。
+   *
+   * @param checkpoint 読むチェックポイント
+   * @return 学んだ報酬。チェックポイントに書いていないか、価値を出さない系列なら空
+   * @throws IOException チェックポイントを読めないか、書いてある報酬が正しくないとき
+   */
+  default Optional<RankReward> reward(Path checkpoint) throws IOException {
+    return Optional.empty();
   }
 
   /** 系列の実装をクラスパスから探す。見つからないか、2 つ以上あれば IllegalStateException を投げる。 */

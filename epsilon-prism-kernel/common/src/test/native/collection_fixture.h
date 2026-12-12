@@ -49,7 +49,8 @@ inline schema::Model collectionModel(WidthCapability width, RuleCapability rule,
     m.stages = {S::COUNT_TILES, S::SEGMENT_BIAS};
   }
   m.stages.insert(m.stages.end(), {S::CANDIDATE_ATTENTION, S::CANDIDATE_FFN});
-  if (reread) m.stages.push_back(S::EVENT_REREAD);
+  // ΣC と K を持つ候補層の後の 2 段目は、局・席・牌だけを読む。
+  if (reread) m.stages.push_back(m.countWidth ? S::FIXED_REREAD : S::EVENT_REREAD);
   m.stages.insert(m.stages.end(), {S::DISCARD_VALUE, S::COMPOSE_VALUES});
   for (const auto& s : schema::sections) m.inputs.push_back({s.name, s.axis, s.element, 1, {}});
   for (auto section : {Section::kRoundCategory, Section::kSeatCategory, Section::kTileCategory, Section::kEventCategory,

@@ -11,7 +11,12 @@
       "options": {
         "device": "cpu"
       },
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "reward": {
+        "unit": "TENHOU_PT",
+        "scale": 135,
+        "ranks": [90, 45, 0, -135]
+      }
     },
     {
       "modelId": "epsilon-nano",
@@ -47,6 +52,11 @@
       "checkpoint": "models/prism3p-u3-v355",
       "options": {
         "device": "cpu"
+      },
+      "reward": {
+        "unit": "TENHOU_PT",
+        "scale": 135,
+        "ranks": [135, 0, -135]
       }
     }
   ],

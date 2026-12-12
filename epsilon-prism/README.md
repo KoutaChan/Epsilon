@@ -8,7 +8,7 @@
 
 [![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
 [![DJL / PyTorch](https://img.shields.io/badge/DJL-PyTorch-EE4C2C?logo=pytorch&logoColor=white)](https://djl.ai/)
-[![Parameters: 1.94M](https://img.shields.io/badge/Parameters-1.94M-7c3aed)](../README.md#epsilon-シリーズ)
+[![Parameters: 3.96M](https://img.shields.io/badge/Parameters-3.96M-7c3aed)](../README.md#epsilon-シリーズ)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](../LICENSE)
 
 </div>

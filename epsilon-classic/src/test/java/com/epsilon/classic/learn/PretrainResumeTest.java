@@ -1,5 +1,6 @@
 package com.epsilon.classic.learn;
 
+import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
 import ai.djl.nn.Parameter;
 import ai.djl.util.Pair;
@@ -113,7 +114,7 @@ public class PretrainResumeTest {
       Path state,
       BooleanSupplier pause)
       throws IOException {
-    try (NDManager manager = NDManager.newBaseManager("PyTorch")) {
+    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
       ClassicNetwork network = ClassicCheckpoint.read(checkpoint, VARIANT, manager);
       Pretrainer.Result result =
           new Pretrainer(network, manager, Precision.FLOAT32, rows, null, settings)

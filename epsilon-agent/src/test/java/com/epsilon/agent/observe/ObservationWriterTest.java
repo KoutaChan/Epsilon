@@ -148,20 +148,6 @@ public class ObservationWriterTest {
     for (int slot = 0; slot < decisions.size(); slot++) {
       SeatView view = engine.view(decisions.seat(slot));
       int a = writer.capture(view, decisions, slot, appended, path, attached);
-      var tip = path.prefix(view.seat(), attached.kanDoraIndicators());
-      appended.rememberEvents(a, tip);
-      Assert.assertSame(appended.eventPrefix(a), tip);
-      if (tip != null) {
-        Assert.assertEquals(tip.records, attached.events());
-        Assert.assertEquals(tip.end, attached.publicEvents());
-        if (slot == 0 && tip.end % 19 == 0) {
-          EventRecords fork = new EventRecords(path);
-          Assert.assertSame(fork.prefix(view.seat(), attached.kanDoraIndicators()), tip);
-          fork.reset();
-          Assert.assertNull(fork.prefix(view.seat(), 0));
-          Assert.assertSame(path.prefix(view.seat(), attached.kanDoraIndicators()), tip);
-        }
-      }
       int f = writer.capture(view, decisions, slot, full);
       assertEquals(
           Arrays.copyOfRange(

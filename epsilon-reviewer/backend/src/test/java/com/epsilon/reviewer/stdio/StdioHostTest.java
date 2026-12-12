@@ -2,11 +2,11 @@ package com.epsilon.reviewer.stdio;
 
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.FixtureFamily;
-import com.epsilon.reviewer.Reviewer;
-import com.epsilon.reviewer.ReviewerConfig;
 import com.epsilon.reviewer.TestFiles;
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.engine.Format6;
+import com.epsilon.reviewer.api.Reviewer;
+import com.epsilon.reviewer.api.ReviewerConfig;
+import com.epsilon.reviewer.document.ResultReader;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.GZIPInputStream;
@@ -25,7 +26,7 @@ import org.testng.annotations.Test;
 
 /**
  * stdio の操作をパイプ越しに一通り送る。モデルの一覧、本文付きの取り込み、解析、本文で返る結果、失敗の応答、知らない操作を確かめ、
- * stdin が閉じたらホストが終わることも確かめる。
+ * stdin が閉じたらホストが終わることも確かめる。応答のヘッダーのフィールドの名前と並びも確かめる。
  */
 public class StdioHostTest {
   @Test
@@ -55,6 +56,7 @@ public class StdioHostTest {
 
       JsonObject models = session.call("models", "{}", null);
       Assert.assertTrue(models.get("ok").getAsBoolean(), models.toString());
+      Assert.assertEquals(fields(models), List.of("id", "ok", "response"));
       Assert.assertEquals(models.getAsJsonObject("response").getAsJsonArray("models").size(), 3);
 
       JsonObject imported =
@@ -79,7 +81,7 @@ public class StdioHostTest {
       String resultRequest = "{\"resultId\":\"" + resultId + "\"}";
       JsonObject result = session.call("result", resultRequest, null);
       Assert.assertTrue(result.get("ok").getAsBoolean());
-      Assert.assertFalse(result.has("response"));
+      Assert.assertEquals(fields(result), List.of("id", "ok"));
       try (var gzip = new GZIPInputStream(new ByteArrayInputStream(session.lastBody))) {
         JsonObject document =
             JsonParser.parseString(new String(gzip.readAllBytes(), StandardCharsets.UTF_8))
@@ -102,7 +104,7 @@ public class StdioHostTest {
       refused(session.call("importFile", "{\"path\":\"relative.xml\"}", null), "invalid_request");
       JsonObject deleted = session.call("deleteResult", resultRequest, null);
       Assert.assertTrue(deleted.get("ok").getAsBoolean());
-      Assert.assertFalse(deleted.has("response"));
+      Assert.assertEquals(fields(deleted), List.of("id", "ok"));
 
       requests.sink().close();
       engine.join(Duration.ofSeconds(30));
@@ -117,7 +119,7 @@ public class StdioHostTest {
 
   /**
    * もしもを続けて送っても、同じ数本のスレッドが評価する。Nano・Major の方策は評価を呼んだスレッドごとに作業領域を作り、方策を閉じるまで
-   * 持つので、要求ごとに新しいスレッドで評価すると、作業領域がもしもの数だけ増える。
+   * 持つので、リクエストごとに新しいスレッドで評価すると、作業領域がもしもの数だけ増える。
    */
   @Test
   public void repeatedScenariosAreEvaluatedOnTheSameFewThreads() throws Exception {
@@ -145,11 +147,13 @@ public class StdioHostTest {
       var session = new Session(requests, replies);
       String resultId = analyzed(session);
       session.call("result", "{\"resultId\":\"" + resultId + "\"}", null);
-      Format6.Located decision;
+      ResultReader.Located decision;
       try (var gzip = new GZIPInputStream(new ByteArrayInputStream(session.lastBody))) {
         String document = new String(gzip.readAllBytes(), StandardCharsets.UTF_8);
         decision =
-            Format6.decode(JsonParser.parseString(document).getAsJsonObject()).decisions().stream()
+            ResultReader.decode(JsonParser.parseString(document).getAsJsonObject())
+                .decisions()
+                .stream()
                 .filter(located -> located.step().candidates().size() > 1)
                 .findFirst()
                 .orElseThrow();
@@ -204,12 +208,19 @@ public class StdioHostTest {
     throw new AssertionError("The analysis did not complete before the deadline.");
   }
 
+  /** 失敗の応答が {id, ok: false, error: {code, message}} の形で、コードが合うことを確かめる。 */
   private static void refused(JsonObject reply, String code) {
     Assert.assertFalse(reply.get("ok").getAsBoolean(), reply.toString());
+    Assert.assertEquals(fields(reply), List.of("id", "ok", "error"), reply.toString());
+    Assert.assertEquals(fields(reply.getAsJsonObject("error")), List.of("code", "message"));
     Assert.assertEquals(reply.getAsJsonObject("error").get("code").getAsString(), code);
   }
 
-  /** 要求を 1 つずつ送り、同じ id の応答を待つ。応答は送った順に来るとは限らない。 */
+  private static List<String> fields(JsonObject object) {
+    return List.copyOf(object.keySet());
+  }
+
+  /** リクエストを 1 つずつ送り、同じ id の応答を待つ。応答は送った順に来るとは限らない。 */
   private static final class Session {
     private final FrameWriter out;
     private final FrameReader in;

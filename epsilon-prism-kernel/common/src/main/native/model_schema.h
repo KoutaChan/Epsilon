@@ -118,7 +118,8 @@ enum class Stage : int32_t {
   CANDIDATE_FFN = 4,
   EVENT_REREAD = 5,
   DISCARD_VALUE = 6,
-  COMPOSE_VALUES = 7
+  COMPOSE_VALUES = 7,
+  FIXED_REREAD = 8
 };
 inline Stage readStage(InputReader& in) {
   switch (in.positive()) {
@@ -136,6 +137,8 @@ inline Stage readStage(InputReader& in) {
       return Stage::DISCARD_VALUE;
     case 7:
       return Stage::COMPOSE_VALUES;
+    case 8:
+      return Stage::FIXED_REREAD;
     default:
       throw std::invalid_argument("Unknown Stage ID");
   }
@@ -171,7 +174,9 @@ enum class Arithmetic : int32_t {
   SEGMENT_DECLARATION_ORDER = 9,
   CANDIDATE_KEY_ORDER = 10,
   VALUE_ACTION_ORDER = 11,
-  FOLDED_QKV_UNROUNDED_RMS = 12
+  FOLDED_QKV_UNROUNDED_RMS = 12,
+  BOARD_GROUP_SUM_BF16 = 13,
+  BOARD_ROUNDED_RMS_QKV = 14
 };
 inline Arithmetic readArithmetic(InputReader& in) {
   switch (in.positive()) {
@@ -199,6 +204,10 @@ inline Arithmetic readArithmetic(InputReader& in) {
       return Arithmetic::VALUE_ACTION_ORDER;
     case 12:
       return Arithmetic::FOLDED_QKV_UNROUNDED_RMS;
+    case 13:
+      return Arithmetic::BOARD_GROUP_SUM_BF16;
+    case 14:
+      return Arithmetic::BOARD_ROUNDED_RMS_QKV;
     default:
       throw std::invalid_argument("Unknown Arithmetic ID");
   }
@@ -308,6 +317,52 @@ inline void write(OutputWriter& out, const Weight& value) {
     out.positive(item);
   }
 }
+// 牌のトークンを近傍の組ごとに足して混ぜる盤の段。nukiTile は抜きドラの牌のトークンの番号に 1 を足した値（無ければ 0）。
+struct Board {
+  int32_t entryStages;
+  int32_t layerStages;
+  int32_t channels;
+  int32_t groups;
+  int32_t rawChannels;
+  int32_t meldKinds;
+  int32_t hand;
+  int32_t unseen;
+  int32_t dora;
+  int32_t red;
+  int32_t green;
+  int32_t melds;
+  int32_t nukiTile;
+  std::vector<int32_t> memberships;
+};
+inline Board readBoard(InputReader& in) {
+  return Board{in.positive(), in.size(),
+               in.positive(), in.positive(),
+               in.positive(), in.size(),
+               in.size(),     in.size(),
+               in.size(),     in.size(),
+               in.size(),     in.size(),
+               in.size(),     in.list([&]() {
+                 return in.size(); })};
+}
+inline void write(OutputWriter& out, const Board& value) {
+  out.positive(value.entryStages);
+  out.size(value.layerStages);
+  out.positive(value.channels);
+  out.positive(value.groups);
+  out.positive(value.rawChannels);
+  out.size(value.meldKinds);
+  out.size(value.hand);
+  out.size(value.unseen);
+  out.size(value.dora);
+  out.size(value.red);
+  out.size(value.green);
+  out.size(value.melds);
+  out.size(value.nukiTile);
+  out.count(value.memberships.size());
+  for (const auto& item : value.memberships) {
+    out.size(item);
+  }
+}
 struct Model {
   int32_t seats;
   int32_t tiles;
@@ -337,6 +392,7 @@ struct Model {
   std::vector<Role> roles;
   std::vector<Arithmetic> arithmetic;
   std::vector<Weight> weights;
+  std::vector<Board> boards;
 };
 inline Model readModel(InputReader& in) {
   return Model{in.positive(),
@@ -366,7 +422,8 @@ inline Model readModel(InputReader& in) {
                in.list([&]() { return readStage(in); }),
                in.list([&]() { return readRole(in); }),
                in.list([&]() { return readArithmetic(in); }),
-               in.list([&]() { return readWeight(in); })};
+               in.list([&]() { return readWeight(in); }),
+               in.list([&]() { return readBoard(in); })};
 }
 inline void write(OutputWriter& out, const Model& value) {
   out.positive(value.seats);
@@ -416,6 +473,10 @@ inline void write(OutputWriter& out, const Model& value) {
   }
   out.count(value.weights.size());
   for (const auto& item : value.weights) {
+    write(out, item);
+  }
+  out.count(value.boards.size());
+  for (const auto& item : value.boards) {
     write(out, item);
   }
 }

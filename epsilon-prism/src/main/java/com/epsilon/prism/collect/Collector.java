@@ -104,7 +104,8 @@ public final class Collector {
     /**
      * 収集のログの 1 行。時間と速さ、写しと分岐の判断の数、半荘と局の数、書き出し先へ渡した行の数、ラベル行（MAIN・ROLLIN）、根の数（うち
      * 写しを作った数と d = played の数）、一様分布から出た手のために作らなかった根、分岐、|C ∪ {played}| の平均、ε_C で 1 手を足した判断、
-     * 打った手が候補集合の外だった判断、主経路で b が貪欲でない手を打った判断、主経路で副露している席のラベル行を並べる。
+     * 打った手が候補集合の外だった判断、主経路で b が貪欲でない手を打った判断、主経路で副露している席のラベル行を並べる。分岐の配り方を
+     * 掛けたラベル行があれば、その行の数、必ず測る手・乱数が当たった手・外れた手の数、作らなかった分岐の数を続ける。
      */
     public String summary() {
       long labels = 0, copyLabels = 0;
@@ -113,11 +114,24 @@ public final class Collector {
         copyLabels += counts.copyLabelRows()[c];
       }
       long rowsWithValues = labels + copyLabels;
+      CollectionMetrics.Allocated allocated = counts.allocation();
+      long allocatedRows = total(allocated.rows());
+      String allocation =
+          allocatedRows == 0
+              ? ""
+              : String.format(
+                  Locale.ROOT,
+                  " allocated=%d (always %d, sampled %d, skipped %d) spared forks=%d",
+                  allocatedRows,
+                  total(allocated.always()),
+                  total(allocated.sampled()),
+                  total(allocated.skipped()),
+                  total(allocated.sparedForks()));
       return String.format(
           Locale.ROOT,
           "collect %.1fs %.0f model decisions/s (copy %d, fork %d) games=%d hands=%d rows=%d"
               + " labels=%d rollin=%d roots=%d (copies %d, same %d, floor skipped %d) forks=%d"
-              + " |C|=%.2f explored=%d outside=%d mainNonGreedy=%d openLabels=%d",
+              + " |C|=%.2f explored=%d outside=%d mainNonGreedy=%d openLabels=%d%s",
           seconds,
           modelDecisionsPerSecond(),
           counts.copyDecisions(),
@@ -136,7 +150,14 @@ public final class Collector {
           counts.explored(),
           counts.playedOutside(),
           counts.mainNonGreedy(),
-          counts.breakdown().openLabels());
+          counts.breakdown().openLabels(),
+          allocation);
+    }
+
+    private static long total(long[] counts) {
+      long total = 0;
+      for (long count : counts) total += count;
+      return total;
     }
   }
 
@@ -153,16 +174,7 @@ public final class Collector {
    */
   public static Result collect(
       TableLoop table, Cohort cohort, PolicyService policy, Phi phi, RowSink rows) {
-    return play(table, cohort, policy, phi, Objects.requireNonNull(rows, "rows"), null);
-  }
-
-  static Result play(
-      TableLoop table,
-      Cohort cohort,
-      PolicyService policy,
-      Phi phi,
-      RowSink rows,
-      SplitTrial split) {
+    Objects.requireNonNull(rows, "rows");
     if (!PrismVariant.present(cohort.variant()) || phi.variant() != cohort.variant())
       throw new IllegalStateException(
           "Variant mismatch: the cohort holds "
@@ -186,8 +198,7 @@ public final class Collector {
             cohort.twinDiscard(),
             new CollectionMetrics(),
             new StageTimer<>(CollectStage.class),
-            rows,
-            split);
+            rows);
     List<TableSeat<PolicyRequest>> seats = Collections.nCopies(cohort.variant().seats(), policy);
     TableLoop.Result played =
         table.play(

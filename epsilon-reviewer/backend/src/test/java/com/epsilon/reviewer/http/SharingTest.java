@@ -2,9 +2,9 @@ package com.epsilon.reviewer.http;
 
 import com.epsilon.reviewer.TestFiles;
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.engine.Format6;
-import com.epsilon.reviewer.store.OwnerId;
-import com.epsilon.reviewer.store.ResultId;
+import com.epsilon.reviewer.document.ResultReader;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.ResultId;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.net.Socket;
@@ -71,8 +71,9 @@ public class SharingTest {
           "not_found");
 
       String body = server.send(server.request(path, null)).body();
-      Format6.Located decision =
-          HttpApiTest.firstChoice(Format6.decode(JsonParser.parseString(body).getAsJsonObject()));
+      ResultReader.Located decision =
+          HttpApiTest.firstChoice(
+              ResultReader.decode(JsonParser.parseString(body).getAsJsonObject()));
       String query =
           "{\"round\":"
               + decision.round()

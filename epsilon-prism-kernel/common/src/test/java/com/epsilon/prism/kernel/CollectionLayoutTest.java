@@ -69,6 +69,11 @@ public class CollectionLayoutTest {
     assertFalse(v3.holds(WeightField.UP, WeightField.ffnEntry(1, TokenGroup.ALL)));
     assertTrue(v3.holds(WeightField.UP, WeightField.CANDIDATE_FFN));
     assertTrue(v3.holds(WeightField.REREAD_OUTPUT, 0));
+    assertTrue(v3.holds(WeightField.REREAD_EVENT_NORM, 0));
+    CollectionArchitecture fixedReread =
+        typed(TestPack.FOUR_PLAYERS, CandidateStages.FIXED_REREAD, 6, 8);
+    assertTrue(fixedReread.holds(WeightField.REREAD_OUTPUT, 0));
+    assertFalse(fixedReread.holds(WeightField.REREAD_EVENT_NORM, 0));
     assertFalse(v3.holds(WeightField.FINAL_NORM, TokenGroup.ALL.ordinal()));
     assertTrue(v3.holds(WeightField.FINAL_NORM, TokenGroup.CONTEXT.ordinal()));
     assertEquals(v3.ffnWidth(WeightField.ffnEntry(1, TokenGroup.CONTEXT)), 1536);
@@ -131,6 +136,7 @@ public class CollectionLayoutTest {
     assertEquals(v3.fixedLayers(), 2);
     assertEquals(v3.fixedIndex(2), 1);
     assertTrue(v3.reread());
+    assertTrue(typed(TestPack.FOUR_PLAYERS, CandidateStages.FIXED_REREAD, 6, 8).reread());
     assertFalse(oneStage.reread());
     assertFalse(v2.reread());
   }
@@ -169,6 +175,12 @@ public class CollectionLayoutTest {
           () -> header.role(0, ScoreComposition.TURN_GATE, gateKinds));
       assertEquals(architecture.copiedEventLayers(), 1);
     }
+    CollectionArchitecture fixedReread =
+        typed(TestPack.FOUR_PLAYERS, CandidateStages.FIXED_REREAD, 6, 8);
+    assertEquals(fixedReread.rereadCodes(), 109);
+    assertEquals(
+        TestPack.header(fixedReread).elements(WeightField.REREAD_CODE_KEY, 0),
+        109L * fixedReread.attention());
     assertEquals(THREE_PLAYERS.codeBlocks() * TokenCounts.CODE_BLOCK, 128);
     CollectionArchitecture oneStage = typed(THREE_PLAYERS, CandidateStages.ONE, 7, 9);
     assertThrows(

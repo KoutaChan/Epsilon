@@ -26,7 +26,7 @@ public interface TrainingProvider extends KernelProvider {
         || (long) m.seats() + m.tiles() + 1 + m.maxEvents() > RelationAttention.MAX_TOKENS
         || m.hidden() % 8 != 0
         || m.hidden() > RmsNormKernels.MAX_WIDTH
-        || (segments && !CollectionCapabilities.supports(m.hidden(), true, false)))
+        || (segments && !CollectionCapabilities.supports(m.hidden(), true, CandidateStages.ONE)))
       return new Capabilities(
           Set.of(), backend + " training kernels are not available for this request");
     var available =

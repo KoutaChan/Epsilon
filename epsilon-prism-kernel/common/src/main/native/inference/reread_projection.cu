@@ -17,12 +17,13 @@ namespace {
 
 using tile::kThreads;
 
-// ワークグループが受け持つトークンの数（最終 FFN と同じ）。再読射影は幅 kWidthFolded だけにある。
-constexpr int kKeyRows = MlpTileFor<kWidthFolded.width>::tile.rows;
+// ワークグループが受け持つトークンの数（最終 FFN と同じ）。
+template <int H>
+constexpr int kKeyRows = MlpTileFor<H>::tile.rows;
 
 template <int H>
 struct alignas(16) KeyValueShared {
-  uint16_t stream[kKeyRows][H + tile::kPad];
+  uint16_t stream[kKeyRows<H>][H + tile::kPad];
 };
 
 template <int H>
@@ -32,8 +33,8 @@ __global__ __launch_bounds__(kThreads) void keyValueKernel(KeyValueArgs args) {
   __shared__ KeyValueShared<H> shared;
 
   const int tid = threadIdx.x;
-  const int token0 = static_cast<int>(blockIdx.x) * kKeyRows;
-  const int rows = min(kKeyRows, args.layout.fixed() * args.layout.rows - token0);
+  const int token0 = static_cast<int>(blockIdx.x) * kKeyRows<H>;
+  const int rows = min(kKeyRows<H>, args.layout.fixed() * args.layout.rows - token0);
 
   Bounds bounds;
   tile::stageTile<H>(shared.stream, args.state.data, args.state.limit, token0, rows, tid, bounds);
@@ -54,17 +55,14 @@ void launchKeyValue(int hidden, const KeyValueArgs& args, gpu::Stream stream) {
     throw std::invalid_argument("reread projection needs a [2A, H] key and value weight copy, a [2A] bias and the " +
                                 std::to_string(tokens) + " fixed tokens of y and of the memory");
   }
-  const int blocks = static_cast<int>((tokens + kKeyRows - 1) / kKeyRows);
-  if (blocks == 0) {
+  if (tokens == 0) {
     return;
   }
-  switch (hidden) {
-    case kWidthFolded.width:
-      keyValueKernel<kWidthFolded.width><<<dim3(blocks), dim3(kThreads), 0, stream>>>(args);
-      break;
-    default:
-      throw std::invalid_argument("reread projection has no specialisation for hidden " + std::to_string(hidden));
-  }
+  forRereadWidth(hidden, [&](auto width) {
+    constexpr int H = decltype(width)::value;
+    const int blocks = static_cast<int>((tokens + kKeyRows<H> - 1) / kKeyRows<H>);
+    keyValueKernel<H><<<dim3(blocks), dim3(kThreads), 0, stream>>>(args);
+  });
   PRISM_GPU(gpu::lastError());
 }
 

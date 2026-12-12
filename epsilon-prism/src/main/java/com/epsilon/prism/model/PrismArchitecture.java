@@ -15,14 +15,16 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** ネットワークの形式。model.json の architecture に名前を書く。形の型（{@link PrismShape#architecture()}）が形式を決める。 */
+/**
+ * ネットワークの形式。model.json の architecture に名前を書く。形の型（{@link PrismShape#architecture()}）が形式を決める。
+ */
 public enum PrismArchitecture {
   /** 型ごとの FFN を持たない形（{@link PrismShape.V2}）。 */
   V2("epsilon-prism-v2", PrismShape.V2.class),
   /** 型ごとの FFN を持つ形（{@link PrismShape.V3}）。 */
   V3("epsilon-prism-v3", PrismShape.V3.class),
-  /** ΣC と K を備え、幅と深さを指定する V4。 */
-  V4("epsilon-prism-v4-core", PrismShape.V4.class);
+  /** 盤の近傍和と全トークンの双方向注意を備える V4。 */
+  V4("epsilon-prism-v4", PrismShape.V4.class);
 
   private final String id;
   private final Class<? extends PrismShape> type;
@@ -31,13 +33,10 @@ public enum PrismArchitecture {
   PrismArchitecture(String id, Class<? extends PrismShape> type) {
     this.id = id;
     this.type = type;
-    fields = fieldNames(type);
-  }
-
-  private static Set<String> fieldNames(Class<?> type) {
-    return Arrays.stream(type.getRecordComponents())
-        .map(RecordComponent::getName)
-        .collect(Collectors.toUnmodifiableSet());
+    fields =
+        Arrays.stream(type.getRecordComponents())
+            .map(RecordComponent::getName)
+            .collect(Collectors.toUnmodifiableSet());
   }
 
   /** 学習計画に保存する形。各 record の成分名の集合は互いに異なる。 */

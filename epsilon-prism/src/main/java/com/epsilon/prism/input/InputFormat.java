@@ -5,7 +5,6 @@ import static com.epsilon.prism.input.InputSchema.UTILITY;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.codec.SchemaDigest;
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.VariantScoped;
 import com.epsilon.mahjong.rules.Vocabulary;
@@ -77,15 +76,6 @@ public final class InputFormat {
   }
 
   /**
-   * イベントのトークンの全ての列が公開の時点で確定するか（公開順の形式）。確定するなら、同じ経路・観測席の後の判断でも、公開済みの
-   * イベントのバイトは変わらない（{@link HostBatch#eventPrefix}）。基本の形式は、判断ごとの色の正準化と、その席の今の位置を全ての
-   * イベントに書く関係の列があるので確定しない。
-   */
-  public boolean eventsSettleOnPublication() {
-    return has(InputFeature.PUBLIC_ORDER_EVENTS);
-  }
-
-  /**
    * 配布済みの四人打ちモデル（v714・v760）と同じフィンガープリントを作る。計算には牌の並び・動かせる色・効用の値を含めず、
    * {@link #MOVED} の型名には {@code InputSchema} の入れ子型としての名前を使う。
    * ほかのルールでは全項目を使う。
@@ -118,6 +108,7 @@ public final class InputFormat {
   private final TokenLayout<EventField> event;
   private final TokenLayout<TransitionField> transition;
   private final TokenLayout<RelationAttribute> relation;
+  private final TileRelations tileRelations;
 
   private final Set<InputFeature> features;
   private final CandidateCodes candidateCodes;
@@ -129,10 +120,14 @@ public final class InputFormat {
     roles = Vocabulary.of(ActionRole.class, variant);
     winFields = Vocabulary.of(WinExact.class, variant);
     round = TokenLayout.of(RoundField.class, variant);
-    seat = TokenLayout.of(SeatField.class, variant);
-    tile = TokenLayout.of(TileField.class, variant);
+    seat = TokenLayout.of(SeatField.class, variant, features);
+    tile = TokenLayout.of(TileField.class, variant, features);
+    tileRelations =
+        has(InputFeature.CROSS_SUIT_RANK_DELTA)
+            ? TileRelations.CROSS_SUIT_RANK_DELTA
+            : TileRelations.STANDARD;
     event = TokenLayout.of(EventField.class, variant);
-    transition = TokenLayout.of(TransitionField.class, variant);
+    transition = TokenLayout.of(TransitionField.class, variant, features);
     relation = TokenLayout.of(RelationAttribute.class, variant);
     int firstKey = 0;
     int firstCode = 0;
@@ -192,10 +187,6 @@ public final class InputFormat {
     return variant;
   }
 
-  public RankUtility utility() {
-    return UTILITY;
-  }
-
   public String fingerprint() {
     return fingerprint;
   }
@@ -222,6 +213,20 @@ public final class InputFormat {
 
   public TokenLayout<RelationAttribute> relation() {
     return relation;
+  }
+
+  /** 牌のトークンどうしの関係の集合。 */
+  public TileRelations tileRelations() {
+    return tileRelations;
+  }
+
+  /**
+   * 牌のトークンの組ごとに、関係の種類の番号を返す。添字は「クエリ × トークンの数 ＋ キー」。
+   *
+   * @return 表の写し
+   */
+  public int[] tileRelationTable() {
+    return tileRelations.table(tileTokens());
   }
 
   public int width(Tensor tensor) {
@@ -378,9 +383,9 @@ public final class InputFormat {
     StringBuilder fields = new StringBuilder();
     for (Object constant : type.getEnumConstants()) {
       if (constant instanceof VariantScoped scoped && !scoped.in(variant)) continue;
+      if (((BoundedField) constant).feature() != null) continue;
       FieldSpec spec = ((BoundedField) constant).spec(variant);
-      fields.append(constant).append(':').append(spec.coding()).append(':');
-      fields.append(spec.vocabulary()).append('x').append(spec.repeats()).append(',');
+      fields.append(constant).append(':').append(spec.describe()).append(',');
       if (spec.values() != null) {
         valueTypes.putIfAbsent(spec.values().type(), spec.values());
       }
@@ -501,17 +506,6 @@ public final class InputFormat {
      * @param row バッチの中の行の位置
      */
     void write(Observation o, HostInputs batch, int row);
-
-    /**
-     * {@link #write(Observation, HostInputs, int)} と同じ行を、同じ経路・観測席の前の判断の履歴の続きから書く。履歴の確定したイベントの
-     * 行を写し、新しいイベントだけを符号化して、履歴を書き足す。履歴が O と合わなければ、全てを書いて履歴を作り直す。出力のバイトは
-     * どちらでも同じ。
-     *
-     * @param history 履歴（null なら履歴を使わない）
-     */
-    default void write(Observation o, EventHistory history, HostInputs batch, int row) {
-      write(o, batch, row);
-    }
 
     /**
      * 物理の牌の種類を、色を正規化した順の牌のトークンに直す。色の置き換えは、直前に書いた行のものを使う。

@@ -1,8 +1,8 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron";
 import {
   BRIDGE_CHANNELS,
   type ReviewerBridge,
 } from "@epsilon-reviewer/protocol/bridge";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 const bridge: ReviewerBridge = {
   invoke: (command, request, body) =>

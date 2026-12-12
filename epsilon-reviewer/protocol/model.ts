@@ -1,5 +1,6 @@
 import type { ErrorBody } from "./errors.ts";
 import type { CandidateSet, TableState } from "./result.ts";
+import { isFields } from "./values.ts";
 
 // 操作の要求と応答の中身。書く側は、値の無いフィールドを書かない（null も書かない）。
 
@@ -15,11 +16,44 @@ export interface ModelInfo extends ModelKey {
   version: string;
 }
 
+/** 最終順位の報酬を表す単位。TENHOU_PT は天鳳の段位 pt、RANK は順位（平均の順位より何位良いか）。 */
+export const REWARD_UNITS = ["TENHOU_PT", "RANK"] as const;
+export type RewardUnit = (typeof REWARD_UNITS)[number];
+
+/**
+ * モデルが学んだ最終順位の報酬。モデルの価値と、その差（損失）に scale を掛けると、unit の単位の数になる。
+ * 例: 天鳳の段位 pt で学んだ四人打ちのモデルは { unit: "TENHOU_PT", scale: 135, ranks: [90, 45, 0, -135] }。
+ */
+export interface RankReward {
+  unit: RewardUnit;
+  /** モデルの価値 1 が、この単位でいくつに当たるか（正の数）。 */
+  scale: number;
+  /** 1 位からの順位ごとの報酬（この単位での数）。人数と同じ数だけ並び、下の順位ほど小さいか同じ。 */
+  ranks: readonly number[];
+}
+
+/** 値が RankReward の形なら true。 */
+export function isRankReward(value: unknown): value is RankReward {
+  if (!isFields(value)) return false;
+  const { unit, scale, ranks } = value;
+  return (
+    REWARD_UNITS.some((known) => known === unit) &&
+    typeof scale === "number" &&
+    Number.isFinite(scale) &&
+    scale > 0 &&
+    Array.isArray(ranks) &&
+    ranks.length > 0 &&
+    ranks.every((rank) => typeof rank === "number" && Number.isFinite(rank))
+  );
+}
+
 /** カタログの 1 つのモデル。使えない理由は Java のログに残し、画面には送らない。 */
 export interface CatalogModel extends ModelInfo {
   /** モデルが読む牌譜の人数（4 人か 3 人）。 */
   seats: number;
   available: boolean;
+  /** モデルが学んだ報酬。モデルが報酬を示していなければ書かない（価値を推定しないモデルも書かない）。 */
+  reward?: RankReward;
 }
 
 export interface ModelCatalog {

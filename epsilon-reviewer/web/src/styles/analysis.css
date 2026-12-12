@@ -1,0 +1,147 @@
+/* 解析を始める前の確認と、解析の進み。 */
+.content-card {
+  max-width: 780px;
+  margin: 10px auto 30px;
+  background: var(--panel);
+  border-radius: 28px;
+  padding: 32px;
+}
+.content-card h2 {
+  font-size: 28px;
+  margin: 8px 0 22px;
+}
+.content-card > .text-button {
+  margin: -10px 0 24px -8px;
+}
+.eyebrow {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.player-options {
+  border: 0;
+  padding: 0;
+  margin: 30px 0;
+}
+.player-options legend {
+  font-size: 14px;
+  margin-bottom: 14px;
+  font-weight: 500;
+}
+.player-options > div {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.player-options button {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  min-height: 54px;
+  border: 1px solid var(--line);
+  background: none;
+  border-radius: 12px;
+  padding: 12px;
+}
+.player-options button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.player-options button > span {
+  font-size: 12px;
+  color: var(--muted);
+  flex: none;
+}
+.player-options button > strong {
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.player-options button svg {
+  width: 16px;
+  margin-left: auto;
+}
+.player-options > p,
+.confirm-footer p {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--muted);
+  margin-top: 12px;
+}
+.confirm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.confirm-footer p {
+  margin: 0;
+}
+.progress-card {
+  padding: 46px;
+  max-width: 720px;
+}
+.progress-card > p {
+  font-size: 14px;
+  color: var(--muted);
+}
+progress {
+  appearance: none;
+  width: 100%;
+  height: 7px;
+  display: block;
+  border: 0;
+  margin-top: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--field);
+}
+progress::-webkit-progress-bar {
+  background: var(--field);
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 8px;
+}
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.progress-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.progress-caption strong {
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.progress-actions {
+  margin-top: 34px;
+  display: flex;
+  justify-content: flex-end;
+}
+.job-connection-error {
+  margin-top: 22px;
+  padding: 18px;
+  background: var(--field);
+  border-radius: 14px;
+}
+.job-connection-error p {
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.job-connection-error p:first-child {
+  color: var(--danger);
+}

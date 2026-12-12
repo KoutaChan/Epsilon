@@ -9,7 +9,7 @@ import java.util.Optional;
  * 行）。効く行が無い反復は GRP のモード。前のモードに戻すときも、新しい行を足すだけにする。
  *
  * @param mode モード
- * @param cutoff LATE の数え上げの打ち切りの値（0 以上 1 未満。GRP の行では null）
+ * @param cutoff 数え上げの打ち切りの値（0 以上 1 未満。GRP の行では null）
  * @param effectiveFrom 効き始める反復（1 以上）
  * @param reason 書いた理由
  */
@@ -25,9 +25,9 @@ public record ModeLine(PhiMode mode, Double cutoff, int effectiveFrom, String re
       throw new IllegalArgumentException(
           "Mode line effectiveFrom must be positive: " + effectiveFrom);
     }
-    if (mode == PhiMode.LATE && (cutoff == null || !(cutoff >= 0 && cutoff < 1))) {
+    if (mode.enumerates() && (cutoff == null || !(cutoff >= 0 && cutoff < 1))) {
       throw new IllegalArgumentException(
-          "A LATE mode line needs a cutoff in [0, 1), got " + cutoff);
+          "A " + mode + " mode line needs a cutoff in [0, 1), got " + cutoff);
     }
     if (mode == PhiMode.GRP && cutoff != null) {
       throw new IllegalArgumentException("A GRP mode line takes no cutoff, got " + cutoff);

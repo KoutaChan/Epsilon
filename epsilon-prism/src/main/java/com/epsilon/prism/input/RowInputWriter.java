@@ -1,6 +1,5 @@
 package com.epsilon.prism.input;
 
-import com.epsilon.agent.observe.EventRecords.Prefix;
 import com.epsilon.agent.observe.codec.Bfloat16;
 import com.epsilon.agent.observe.codec.UnsignedBytes;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
@@ -111,8 +110,6 @@ public final class RowInputWriter {
   private int transitions;
   private int actions;
   private long actionsWritten;
-  private int eventPrefix;
-  private boolean published;
 
   /** 入力形式に合わせて各軸の下書きを確保する。 */
   public RowInputWriter(InputFormat format) {
@@ -200,9 +197,8 @@ public final class RowInputWriter {
   }
 
   void eventAges(int count) {
-    int start = published ? eventPrefix : 0;
     int first = schema.has(InputFeature.PUBLIC_ORDER_EVENTS) ? 0 : eventAgeValues.length - count;
-    System.arraycopy(eventAgeValues, first + start, eventScalars, start, count - start);
+    System.arraycopy(eventAgeValues, first, eventScalars, 0, count);
   }
 
   /**
@@ -229,7 +225,7 @@ public final class RowInputWriter {
       }
       // バッチが替わったときだけ、このスレッド用にバッファの複製を作る（書き込みは全て絶対位置で行う）。
       this.batch = batch;
-      bytes = batch.storage().duplicate().clear().order(ByteOrder.LITTLE_ENDIAN);
+      bytes = batch.blob().duplicate().clear().order(ByteOrder.LITTLE_ENDIAN);
       shorts = bytes.asShortBuffer();
       floats = bytes.asFloatBuffer();
       ints = bytes.asIntBuffer();
@@ -255,52 +251,7 @@ public final class RowInputWriter {
     Arrays.fill(priorShanten, 0, actions, 0f);
     Arrays.fill(priorUkeire, 0, actions, 0f);
     actionsWritten = 0L;
-    eventPrefix = 0;
-    published = false;
-    batch.bindEvents(row, null);
     return this;
-  }
-
-  /**
-   * 履歴の確定した公開の位置までの、イベントの行と関係のイベントの行を下書きに写す。付け替えの後、列を書く前に呼ぶ。
-   *
-   * @param positions 写す公開の位置の数（履歴の確定した位置の数と同じこと）
-   */
-  void restoreEvents(EventHistory history, int positions) {
-    if (positions != history.positions()) {
-      throw new IllegalStateException(
-          "history holds " + history.positions() + " settled positions, not " + positions);
-    }
-    System.arraycopy(history.eventRows(), 0, event.draft, 0, positions * event.width);
-    System.arraycopy(
-        history.relationRows(),
-        0,
-        relation.draft,
-        schema.fixedTokens() * relation.width,
-        positions * relation.width);
-    eventPrefix = positions;
-  }
-
-  /** 既に公開したトークンは CPU の下書きにも戻さず、新しい位置だけを同じ列のライターで符号化する。 */
-  void writePublished(RowFacts facts, EventHistory.Bytes previous, Prefix prefix) {
-    published = true;
-    eventPrefix = facts.fromPosition;
-    writeColumns(facts);
-    batch.bindEvents(
-        row,
-        EventHistory.Bytes.publish(
-            schema, previous, prefix, event.draft, eventScalars, relation.draft));
-  }
-
-  /** 列を書き終えた下書きの、確定した公開の位置 {@code to} までの行を履歴に写す。 */
-  void saveEvents(EventHistory history, int to) {
-    history.saveRows(
-        event.draft,
-        event.width,
-        relation.draft,
-        schema.fixedTokens() * relation.width,
-        relation.width,
-        to);
   }
 
   void prepareCodes(RowFacts facts) {
@@ -319,6 +270,16 @@ public final class RowInputWriter {
    */
   public TokenWriter<SeatField> seat(int relativeSeat) {
     return seat.at(relativeSeat);
+  }
+
+  /**
+   * 牌のトークンのフィールドを書くライターを返す。
+   *
+   * @param token 牌のトークンの番号
+   * @return その牌のトークンに付けたライター
+   */
+  public TokenWriter<TileField> tile(int token) {
+    return tile.at(token);
   }
 
   /**
@@ -499,8 +460,7 @@ public final class RowInputWriter {
     round.copyTo(bytes, plan.offset(Tensor.ROUND_CATEGORY), row, 0, 1);
     seat.copyTo(bytes, plan.offset(Tensor.SEAT_CATEGORY), seats * row, 0, seats);
     tile.copyTo(bytes, plan.offset(Tensor.TILE_CATEGORY), tiles * row, 0, tiles);
-    int from = published ? eventPrefix : 0;
-    event.copyTo(bytes, plan.offset(Tensor.EVENT_CATEGORY), firstEvent + from, from, events - from);
+    event.copyTo(bytes, plan.offset(Tensor.EVENT_CATEGORY), firstEvent, 0, events);
     transition.copyTo(
         bytes, plan.offset(Tensor.TRANSITION_CATEGORY), firstTransition, 0, transitions);
     int relations = plan.offset(Tensor.RELATION);
@@ -508,29 +468,23 @@ public final class RowInputWriter {
     for (int type = 0; type < Axis.TOKEN.ordinal(); type++) {
       Axis axis = AXES[type];
       int count = rowTokens(axis);
-      int skip = axis == Axis.EVENT ? from : 0;
-      relation.copyTo(
-          bytes,
-          relations,
-          plan.tokenStart(axis) + rowTokenStart(axis) + skip,
-          token + skip,
-          count - skip);
+      relation.copyTo(bytes, relations, plan.tokenStart(axis) + rowTokenStart(axis), token, count);
       token += count;
     }
     int codeStart = plan.offset(Tensor.TRANSITION_CODE) + firstTransition * transitionCodeWidth;
     if (candidate == null) {
       bytes.put(codeStart, codes, 0, codeCount);
     } else {
-      batch.writeBasicCodes(firstTransition, codes, codeCount);
       candidate.write(bytes, codeStart, codes, transitions);
     }
     put(shorts, Tensor.ROUND_SCALAR, row * roundScalarWidth, roundScalars, roundScalarWidth);
     put(shorts, Tensor.SEAT_SCALAR, seats * row * seatScalarWidth, seatScalars, seatScalars.length);
-    shorts.put(
-        element(Tensor.EVENT_SCALAR) + (firstEvent + from) * eventScalarWidth,
+    put(
+        shorts,
+        Tensor.EVENT_SCALAR,
+        firstEvent * eventScalarWidth,
         eventScalars,
-        from * eventScalarWidth,
-        (events - from) * eventScalarWidth);
+        events * eventScalarWidth);
     put(
         shorts,
         Tensor.TRANSITION_SCALAR,
@@ -553,7 +507,6 @@ public final class RowInputWriter {
         0,
         actions * actionColumnWidth);
     ints.put(element(Tensor.ROW_COLUMN) + row * rowColumnWidth, rowColumns, 0, rowColumnWidth);
-    batch.eventPrefix(row, eventPrefix);
     for (int action = 0; action < actions; action++) {
       batch.prior(firstAction + action, priorShanten[action], priorUkeire[action]);
     }
@@ -690,6 +643,17 @@ public final class RowInputWriter {
     }
 
     /**
+     * 繰り返しのある、2 値のフィールドを書く。
+     *
+     * @param field {@link Coding#FLAG} のフィールド
+     * @param index 繰り返しの番号
+     * @param value 値
+     */
+    public void flag(F field, int index, boolean value) {
+      draft[base + column(field, index, Coding.FLAG)] = value ? (byte) 1 : (byte) 0;
+    }
+
+    /**
      * 数え上げのフィールドを書く。上限で頭打ちにするフィールドは、呼び出し元が先に {@link Ids#saturated} を通す。
      *
      * @param field {@link Coding#COUNT} のフィールド
@@ -710,6 +674,29 @@ public final class RowInputWriter {
      */
     public void count(F field, int index, int value) {
       draft[base + column(field, index, Coding.COUNT)] = checkedCount(field, index, value);
+    }
+
+    /**
+     * 段階のフィールドを書く。
+     *
+     * @param field {@link Coding#LEVEL} のフィールド
+     * @param value 段階
+     * @throws IllegalStateException 段階がフィールドの語彙の外のとき
+     */
+    public void level(F field, int value) {
+      draft[base + column(field, Coding.LEVEL)] = checkedCount(field, 0, value);
+    }
+
+    /**
+     * 繰り返しのある、段階のフィールドを書く。
+     *
+     * @param field {@link Coding#LEVEL} のフィールド
+     * @param index 繰り返しの番号
+     * @param value 段階
+     * @throws IllegalStateException 段階がフィールドの語彙の外のとき
+     */
+    public void level(F field, int index, int value) {
+      draft[base + column(field, index, Coding.LEVEL)] = checkedCount(field, index, value);
     }
 
     /**
@@ -798,7 +785,7 @@ public final class RowInputWriter {
       return value;
     }
 
-    /** 数え上げの値がフィールドの語彙に収まるかを確かめる（{@link TokenLayout#requireValid} と同じ「値 &lt; 語彙」）。 */
+    /** 数え上げ・段階の値がフィールドの語彙に収まるかを確かめる（{@link TokenLayout#requireValid} と同じ「値 &lt; 語彙」）。 */
     private byte checkedCount(F field, int index, int value) {
       if (value < 0 || value > kinds[field.ordinal()]) {
         throw new IllegalStateException(

@@ -1,5 +1,3 @@
-import path from "node:path";
-import type { IpcMainInvokeEvent } from "electron";
 import {
   BRIDGE_CHANNELS,
   type BridgeReply,
@@ -13,10 +11,12 @@ import {
 } from "@epsilon-reviewer/protocol/commands";
 import type { ErrorBody } from "@epsilon-reviewer/protocol/errors";
 import { jobFinished } from "@epsilon-reviewer/protocol/model";
+import { isFields, type Fields } from "@epsilon-reviewer/protocol/values";
+import type { IpcMainInvokeEvent } from "electron";
+import path from "node:path";
 import type { Languages } from "./language.ts";
 import type { SettingsStore } from "./settings.ts";
 import { errorMessage } from "./values.ts";
-import { isFields, type Fields } from "@epsilon-reviewer/protocol/values";
 
 /** ブリッジから Java のエンジンを呼ぶためのインターフェース。実装は EngineProcess。 */
 export interface Engine {

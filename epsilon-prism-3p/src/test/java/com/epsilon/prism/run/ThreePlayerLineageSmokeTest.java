@@ -39,7 +39,7 @@ import org.testng.annotations.Test;
  * 使った値と同じ。その run のコホートで fit-cohorts を回すと、三人打ちのネットワークができる。帳簿の補正率（SHADOW）は三人打ちの格子
  * （3 席 × 9 × 3 の係数）で当てはめて持ち越し、反復 2 はコホート 1 の補正率を掛けて測る。帳簿の係数が付くように、1 コホートを 4 半荘、
  * 区分に要る行を列 1 つあたり 1 行にする。コホート 2 は学習したバージョン 2 で集めるので、その行に補正の分散が無ければ補正率を作らず、
- * 持ち越さない。
+ * 持ち越さない。まとめ直し（周期 2・たどり直すコホート 2）は、2 反復を閉じた後にコホート 1・2 をたどり直して、三人打ちのネットワークを置く。
  */
 public class ThreePlayerLineageSmokeTest {
 
@@ -59,7 +59,10 @@ public class ThreePlayerLineageSmokeTest {
               "phi.grp.threads=1",
               "schedule.cohorts=[{from = 1, games = 4}]",
               "noise.ledger.minRowsPerColumn=1",
-              "noise.ledger.calibration.mode=SHADOW");
+              "noise.ledger.calibration.mode=SHADOW",
+              "fit.consolidate.enabled=true",
+              "fit.consolidate.period=2",
+              "fit.consolidate.window=2");
       Assert.assertEquals(created.schedule().iterations(), 2);
       Assert.assertEquals(PrismRun.runner(run, null, () -> false).train(), Ending.FINISHED);
       Assert.assertEquals(state(run).get("next").getAsInt(), 3);
@@ -143,6 +146,27 @@ public class ThreePlayerLineageSmokeTest {
       }
       String phi = Files.readString(new GrpFiles(run).phiHistory());
       Assert.assertTrue(phi.contains("TENHOU_3P"), phi);
+
+      // まとめ直しは、三人打ちのコホート 1・2 を古い順にたどって、三人打ちのネットワークを置く
+      Assert.assertEquals(Main.run(new String[] {"consolidate", "--run", run.toString()}), 0);
+      Path consolidated = Consolidated.student(directory, 3);
+      Assert.assertEquals(PrismNetwork.readFormat(consolidated).variant(), Variant.TENHOU_3P);
+      Assert.assertEquals(PrismNetwork.readShape(consolidated), created.network().shape());
+      Assert.assertFalse(
+          Arrays.equals(
+              Files.readAllBytes(consolidated.resolve("weights.bin")), weights(directory, 3)),
+          "the consolidation learned nothing");
+      JsonObject retraced =
+          JsonParser.parseString(
+                  Files.readString(
+                      Consolidated.directory(directory, 3).resolve(Consolidated.REPORT)))
+              .getAsJsonObject();
+      Assert.assertEquals(retraced.getAsJsonArray("cohorts").size(), 2);
+      for (int t = 1; t <= 2; t++) {
+        JsonObject cohort = retraced.getAsJsonArray("cohorts").get(t - 1).getAsJsonObject();
+        Assert.assertEquals(cohort.get("cohort").getAsInt(), t);
+        Assert.assertEquals(cohort.get("lrPeak").getAsDouble(), created.fit().lrPeak());
+      }
 
       // fit-cohorts は三人打ちのコホートから三人打ちのネットワークを作る
       Path refit = Files.createTempDirectory("prism-3p-refit");

@@ -14,6 +14,7 @@ import type {
   Candidate,
   DecisionStep,
   PlayerSnapshot,
+  ReplayRound,
   Snapshot,
 } from "../model/types.ts";
 
@@ -29,8 +30,9 @@ export type ScenarioTarget =
   | { kind: "hand"; index: number }
   | { kind: "score"; seat: number }
   | { kind: "honba" }
-  | { kind: "kyotaku" };
-/** 元の局面と違う所。並びは河・ドラ・手牌・点数（席の順）・本場・供託。 */
+  | { kind: "kyotaku" }
+  | { kind: "nuki"; seat: number };
+/** 元の局面と違う所。並びは河・ドラ・手牌・点数（席の順）・本場・供託・北抜き（席の順）。 */
 export type ScenarioChange =
   | {
       kind: "river";
@@ -43,7 +45,8 @@ export type ScenarioChange =
   | { kind: "hand"; index: number; from: string; to: string }
   | { kind: "score"; seat: number; from: number; to: number }
   | { kind: "honba"; from: number; to: number }
-  | { kind: "kyotaku"; from: number; to: number };
+  | { kind: "kyotaku"; from: number; to: number }
+  | { kind: "nuki"; seat: number; from: number; to: number };
 /** 牌の一覧から牌を選び直す所。 */
 export type TileTarget = Extract<
   ScenarioTarget,
@@ -63,14 +66,15 @@ export const NO_EDITS: ScenarioEdits = {};
 export const SCORE_STEP = 100;
 const SCORE_LIMIT = 200_000;
 export const STICK_LIMIT = 20;
+export const NUKI_LIMIT = 4;
 
 export const targetKey = (target: ScenarioTarget) =>
   target.kind === "river"
     ? `river:${target.seat}:${target.index}`
     : target.kind === "dora" || target.kind === "hand"
       ? `${target.kind}:${target.index}`
-      : target.kind === "score"
-        ? `score:${target.seat}`
+      : target.kind === "score" || target.kind === "nuki"
+        ? `${target.kind}:${target.seat}`
         : target.kind;
 
 /** 表示の並びで指定した位置にある手牌が、判断の局面で手牌のどこにあったかを返す。ツモ牌の位置はそのまま返す。 */
@@ -91,6 +95,7 @@ function normalize(
   scores: readonly number[] | undefined,
   honba: number | undefined,
   kyotaku: number | undefined,
+  nuki: readonly number[] | undefined,
 ): ScenarioEdits {
   const edits: ScenarioEdits = {};
   const changedRivers = rivers
@@ -112,6 +117,8 @@ function normalize(
   if (honba !== undefined && honba !== original.honba) edits.honba = honba;
   if (kyotaku !== undefined && kyotaku !== original.kyotaku)
     edits.kyotaku = kyotaku;
+  if (nuki?.some((count, seat) => count !== original.players[seat]!.nuki))
+    edits.nuki = nuki;
   return Object.keys(edits).length > 0 ? edits : NO_EDITS;
 }
 
@@ -135,6 +142,7 @@ export function setRiver(
     edits.scores,
     edits.honba,
     edits.kyotaku,
+    edits.nuki,
   );
 }
 
@@ -155,6 +163,7 @@ export function setDora(
     edits.scores,
     edits.honba,
     edits.kyotaku,
+    edits.nuki,
   );
 }
 
@@ -177,6 +186,7 @@ export function setHand(
     edits.scores,
     edits.honba,
     edits.kyotaku,
+    edits.nuki,
   );
 }
 
@@ -198,6 +208,7 @@ export function setScore(
     scores,
     edits.honba,
     edits.kyotaku,
+    edits.nuki,
   );
 }
 
@@ -216,6 +227,30 @@ export function setSticks(
     edits.scores,
     kind === "honba" ? value : edits.honba,
     kind === "kyotaku" ? value : edits.kyotaku,
+    edits.nuki,
+  );
+}
+
+/** 三人打ちで、席ごとの抜いた北の数を変える。 */
+export function setNuki(
+  edits: ScenarioEdits,
+  original: Snapshot,
+  seat: number,
+  count: number,
+): ScenarioEdits {
+  const nuki = (
+    edits.nuki ?? original.players.map((player) => player.nuki)
+  ).slice();
+  nuki[seat] = Math.max(0, Math.min(NUKI_LIMIT, count));
+  return normalize(
+    original,
+    edits.rivers ?? [],
+    edits.dora ?? [],
+    edits.hand ?? [],
+    edits.scores,
+    edits.honba,
+    edits.kyotaku,
+    nuki,
   );
 }
 
@@ -248,6 +283,7 @@ export function revert(
         edits.scores,
         edits.honba,
         edits.kyotaku,
+        edits.nuki,
       );
     case "score":
       return setScore(
@@ -259,6 +295,13 @@ export function revert(
     case "honba":
     case "kyotaku":
       return setSticks(edits, original, target.kind, original[target.kind]);
+    case "nuki":
+      return setNuki(
+        edits,
+        original,
+        target.seat,
+        original.players[target.seat]!.nuki,
+      );
   }
 }
 
@@ -286,8 +329,14 @@ export function applyEdits(
     const rivers =
       edits.rivers?.filter((edit) => edit.seat === player.seat) ?? [];
     const score = edits.scores?.[player.seat] ?? player.score;
+    const nuki = edits.nuki?.[player.seat] ?? player.nuki;
     const hand = player === viewer ? (edits.hand ?? []) : [];
-    if (rivers.length === 0 && score === player.score && hand.length === 0)
+    if (
+      rivers.length === 0 &&
+      score === player.score &&
+      nuki === player.nuki &&
+      hand.length === 0
+    )
       return player;
     let river = player.river;
     if (rivers.length > 0) {
@@ -310,7 +359,7 @@ export function applyEdits(
       tiles = origins.map((index) => replaced[index]!);
       handOrigins = origins;
     }
-    return { ...player, score, river, hand: tiles, draw };
+    return { ...player, score, nuki, river, hand: tiles, draw };
   });
   let dora = snapshot.dora;
   if (edits.dora) {
@@ -318,6 +367,12 @@ export function applyEdits(
     for (const edit of edits.dora) indicators[edit.index] = edit.tile;
     dora = indicators;
   }
+  const nukiDelta = edits.nuki
+    ? edits.nuki.reduce(
+        (sum, count, seat) => sum + count - snapshot.players[seat]!.nuki,
+        0,
+      )
+    : 0;
   return {
     snapshot: {
       ...snapshot,
@@ -325,6 +380,7 @@ export function applyEdits(
       dora,
       honba: edits.honba ?? snapshot.honba,
       kyotaku: edits.kyotaku ?? snapshot.kyotaku,
+      remaining: Math.max(0, snapshot.remaining - nukiDelta),
     },
     handOrigins,
   };
@@ -387,6 +443,10 @@ export function listChanges(
       from: original.kyotaku,
       to: edits.kyotaku,
     });
+  edits.nuki?.forEach((count, seat) => {
+    const from = original.players[seat]!.nuki;
+    if (count !== from) changes.push({ kind: "nuki", seat, from, to: count });
+  });
   return changes;
 }
 
@@ -448,7 +508,9 @@ function visibleTiles(
       if (!tile.called && !river) add(tile.tile);
     });
     for (const meld of player.melds) meld.tiles.forEach(add);
-    for (let index = 0; index < player.nuki; index++) add("N");
+    const nukiCount =
+      skip.kind === "nuki" && skip.seat === player.seat ? 0 : player.nuki;
+    for (let index = 0; index < nukiCount; index++) add("N");
   }
   snapshot.dora.forEach((tile, index) => {
     if (!(skip.kind === "dora" && skip.index === index)) add(tile);
@@ -524,6 +586,83 @@ export function tileChoices(
   );
 }
 
+export type NukiLimitReason = "full" | "wall" | "no_draw" | "response";
+
+export interface NukiBounds {
+  readonly min: number;
+  readonly max: number;
+  /** 見えていない残りの北の枚数（この席の現在の北抜きは除かずに数えた空き枚数）。 */
+  readonly freeNorths: number;
+  readonly decreaseReason: NukiLimitReason | null;
+  readonly increaseReason: NukiLimitReason | null;
+}
+
+/** 抜いた北の数を編集できる下限・上限と、増減できない理由を返す。 */
+export function nukiBounds(
+  board: EditedBoard,
+  original: Snapshot,
+  viewSeat: number,
+  round: ReplayRound | null,
+  decision: DecisionStep | null,
+  seat: number,
+): NukiBounds {
+  const current = board.snapshot.players[seat]!.nuki;
+  const origCount = original.players[seat]!.nuki;
+  const counts = visibleTiles(board, viewSeat, { kind: "nuki", seat });
+  const visibleWithoutSelf = counts.get("N") ?? 0;
+  const freeNorths = Math.max(0, NUKI_LIMIT - visibleWithoutSelf - current);
+  let hasDrawn = origCount > 0;
+  let activeResponse = false;
+  let minWallRemaining = 0;
+  if (round && decision) {
+    if (!hasDrawn) {
+      hasDrawn = round.steps.some(
+        (step) =>
+          !step.decision &&
+          step.eventIndex < decision.eventIndex &&
+          step.eventType === "tsumo" &&
+          step.actor === seat,
+      );
+    }
+    const causeStep = round.steps.find(
+      (step) => !step.decision && step.eventIndex === decision.causeEventIndex,
+    );
+    if (causeStep && !causeStep.decision) {
+      activeResponse =
+        causeStep.eventType === "kita" && causeStep.actor === seat;
+      minWallRemaining =
+        causeStep.eventType === "kita" || causeStep.eventType === "kakan"
+          ? 1
+          : 0;
+    }
+  } else {
+    hasDrawn = true;
+  }
+  const min = activeResponse ? 1 : 0;
+  const byNorths = current + freeNorths;
+  const availableWall = Math.max(
+    0,
+    board.snapshot.remaining - minWallRemaining,
+  );
+  const byWall = current + availableWall;
+  const max = hasDrawn
+    ? Math.max(current, Math.min(NUKI_LIMIT, byNorths, byWall))
+    : Math.min(current, NUKI_LIMIT);
+  const decreaseReason: NukiLimitReason | null =
+    current > min ? null : activeResponse ? "response" : null;
+  const increaseReason: NukiLimitReason | null =
+    current < max
+      ? null
+      : !hasDrawn
+        ? "no_draw"
+        : freeNorths <= 0
+          ? "full"
+          : board.snapshot.remaining <= minWallRemaining
+            ? "wall"
+            : null;
+  return { min, max, freeNorths, decreaseReason, increaseReason };
+}
+
 /** 変えた所を元に戻せるか。牌は、元の牌を牌の一覧で選べるときだけ戻せる。 */
 export function canRevert(
   board: EditedBoard,
@@ -545,6 +684,17 @@ export function canRevert(
     case "honba":
     case "kyotaku":
       return true;
+    case "nuki": {
+      const current = board.snapshot.players[target.seat]!.nuki;
+      const wanted = original.players[target.seat]!.nuki;
+      const delta = wanted - current;
+      if (delta <= 0) return true;
+      const counts = visibleTiles(board, viewSeat, target);
+      return (
+        (counts.get("N") ?? 0) + wanted <= NUKI_LIMIT &&
+        board.snapshot.remaining >= delta
+      );
+    }
   }
 }
 

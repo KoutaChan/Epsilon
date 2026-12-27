@@ -2,8 +2,10 @@ import * as THREE from "three";
 import { createComposition, type Anchors } from "./composition.ts";
 import { createLabels } from "./labels.ts";
 import { createTableScene } from "./scene.ts";
+import { tableDimensions } from "./projection.ts";
 import {
   handTargets,
+  nukiTargets,
   riverTargets,
   sameTargets,
   scoreTargets,
@@ -224,6 +226,14 @@ export function createTableRenderer(
             height,
             current.viewSeat,
             current.snapshot.players.length,
+          ),
+          nukis: nukiTargets(
+            current.snapshot,
+            tableDimensions(current.layout, rowWidth),
+            table.camera,
+            width,
+            height,
+            current.viewSeat,
           ),
         }
       : null;

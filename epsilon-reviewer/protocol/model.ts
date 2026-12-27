@@ -123,7 +123,7 @@ export interface HandEdit {
 }
 
 /**
- * 判断の局面に加える変更。点数・本場・供託は、判断の局面で見えている値で書く。省いたフィールドは元のまま。
+ * 判断の局面に加える変更。点数・本場・供託・抜いた北の数は、判断の局面で見えている値で書く。省いたフィールドは元のまま。
  * 画面は変えた所だけを送る。河は (席, 位置) の順に、ドラと手牌は位置の順に並べる。
  */
 export interface ScenarioEdits {
@@ -134,6 +134,30 @@ export interface ScenarioEdits {
   scores?: readonly number[];
   honba?: number;
   kyotaku?: number;
+  /** 三人打ちでの全ての席の抜いた北の数。 */
+  nuki?: readonly number[];
+}
+
+/** 北抜きの変更に伴って発生し得る盤面・局状態の副作用コード。 */
+export const SCENARIO_WARNING_CODES = [
+  "double_riichi_lost",
+  "double_riichi_gained",
+  "ippatsu_lost",
+  "ippatsu_gained",
+  "first_turn_lost",
+  "first_turn_gained",
+  "rinshan_gained",
+  "rinshan_lost",
+  "haitei_gained",
+  "haitei_lost",
+  "kan_dora_shifted",
+] as const;
+export type ScenarioWarningCode = (typeof SCENARIO_WARNING_CODES)[number];
+
+/** もしもの評価で生じた副作用。席ごとの副作用では seat が絶対席を指す。 */
+export interface ScenarioWarning {
+  code: ScenarioWarningCode;
+  seat?: number;
 }
 
 /** もしもで評価する 1 つの判断。seat は判断する席（画面で見ている席）。 */
@@ -151,6 +175,8 @@ export interface ScenarioQuery {
 /** もしもの結果。table は鳴いた後の局面で、call のときだけ書く（それ以外は画面が変更から局面を作る）。 */
 export interface ScenarioAnswer extends CandidateSet {
   table?: TableState;
+  /** 北抜きの変更に伴って発生した副作用。無ければ省略される。 */
+  warnings?: readonly ScenarioWarning[];
 }
 
 /** フィールドを持たない要求の型。 */

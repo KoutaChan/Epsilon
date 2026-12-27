@@ -7,6 +7,7 @@ import { useLanguage } from "../../language/LanguageProvider";
 import {
   DoraEditor,
   HandEditor,
+  NukiEditor,
   RiverEditor,
   ScoreEditor,
   SticksEditor,
@@ -193,6 +194,8 @@ export function ScenarioEditor({
         <HandEditor target={target} {...props} />
       ) : target.kind === "score" ? (
         <ScoreEditor target={target} {...props} />
+      ) : target.kind === "nuki" ? (
+        <NukiEditor target={target} {...props} />
       ) : (
         <SticksEditor target={target} {...props} />
       )}

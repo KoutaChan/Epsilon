@@ -178,6 +178,9 @@ export function TableOverlay({
               <CandidateList
                 candidates={candidates}
                 comparison={comparison}
+                warnings={scenario.warnings}
+                round={round}
+                snapshot={snapshot}
                 onCall={scenario.branchTo}
                 afterCall={
                   scenario.branch?.status === "done"

@@ -1,12 +1,32 @@
 import type { KeyboardEvent } from "react";
-import { ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
+import type {
+  ScenarioWarning,
+  ScenarioWarningCode,
+} from "@epsilon-reviewer/protocol/model";
 import { Tile } from "../../components/Tile";
 import { actionMessage } from "../../language/actionMessages";
+import type { MessageKey } from "../../language/catalog";
+import { playerName, seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import { listedCandidates } from "./model/candidates.ts";
 import { gradeLoss, hasValueLoss } from "./model/decisionGrade.ts";
-import type { Candidate } from "./model/types.ts";
+import type { Candidate, ReplayRound, Snapshot } from "./model/types.ts";
 import { compareCandidates, isCall } from "./scenario/scenario.ts";
+
+const WARNING_KEYS: Record<ScenarioWarningCode, MessageKey> = {
+  double_riichi_lost: "scenario.warning.double_riichi_lost",
+  double_riichi_gained: "scenario.warning.double_riichi_gained",
+  ippatsu_lost: "scenario.warning.ippatsu_lost",
+  ippatsu_gained: "scenario.warning.ippatsu_gained",
+  first_turn_lost: "scenario.warning.first_turn_lost",
+  first_turn_gained: "scenario.warning.first_turn_gained",
+  rinshan_gained: "scenario.warning.rinshan_gained",
+  rinshan_lost: "scenario.warning.rinshan_lost",
+  haitei_gained: "scenario.warning.haitei_gained",
+  haitei_lost: "scenario.warning.haitei_lost",
+  kan_dora_shifted: "scenario.warning.kan_dora_shifted",
+};
 
 /**
  * 候補の一覧。元の局面の候補（comparison）を渡すと、もしもの候補と比べて順位の動きを出す。onCall を渡すと、チー・ポンの行を押して鳴いた後の打牌へ進める。
@@ -15,6 +35,9 @@ import { compareCandidates, isCall } from "./scenario/scenario.ts";
 export function CandidateList({
   candidates,
   comparison = null,
+  warnings = [],
+  round = null,
+  snapshot = null,
   portrait = false,
   onCall = null,
   afterCall = null,
@@ -22,6 +45,9 @@ export function CandidateList({
 }: {
   candidates: readonly Candidate[];
   comparison?: readonly Candidate[] | null;
+  warnings?: readonly ScenarioWarning[];
+  round?: ReplayRound | null;
+  snapshot?: Snapshot | null;
   portrait?: boolean;
   onCall?: ((candidate: Candidate) => void) | null;
   afterCall?: Candidate | null;
@@ -59,6 +85,33 @@ export function CandidateList({
           <small>{t("candidate.top", { count: top.length })}</small>
         )}
       </div>
+      {warnings.length > 0 && (
+        <ul
+          className="em-scenario-warnings"
+          role="status"
+          aria-label={t("scenario.warningsTitle")}
+        >
+          {warnings.map((warning, index) => {
+            const values =
+              warning.seat !== undefined && round && snapshot
+                ? {
+                    name: playerName(
+                      snapshot.players[warning.seat]!.name,
+                      warning.seat,
+                      t,
+                    ),
+                    seat: seatName(warning.seat, round, t),
+                  }
+                : undefined;
+            return (
+              <li key={`${warning.code}:${warning.seat ?? "table"}:${index}`}>
+                <AlertTriangle aria-hidden="true" />
+                <span>{t(WARNING_KEYS[warning.code], values)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <ol className={portrait ? "em-review-list" : "em-action-list"}>
         {rows.map((candidate) => {
           const rank = candidates.indexOf(candidate) + 1;

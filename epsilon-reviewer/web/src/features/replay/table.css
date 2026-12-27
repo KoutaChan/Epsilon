@@ -1292,8 +1292,17 @@
   stroke: var(--em-scenario);
   filter: drop-shadow(0 0 5px #b8a3ffb0);
 }
+#epsilon-review-material .em-scenario-targets polygon[data-empty="true"] {
+  stroke: #a3dff188;
+  stroke-dasharray: 4 3;
+}
+#epsilon-review-material .em-scenario-targets polygon[data-empty="true"]:hover {
+  stroke: #a3dff1;
+  stroke-dasharray: none;
+}
 #epsilon-review-material .em-scenario-targets polygon[aria-pressed="true"] {
   stroke: #f2f6fa;
+  stroke-dasharray: none;
   filter: drop-shadow(0 0 6px #a3dff1cc);
 }
 #epsilon-review-material .em-dora > .em-scenario-pick {
@@ -1611,6 +1620,74 @@
 }
 #epsilon-review-material .em-scenario-restore:hover:not(:disabled) {
   background: #ffffff12;
+}
+#epsilon-review-material .em-scenario-hint {
+  display: grid;
+  gap: calc(2 * var(--w));
+  color: #b6c9d5;
+  font-size: calc(12 * var(--w));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-scenario-hint-reason {
+  color: #f3c48f;
+}
+#epsilon-review-material .em-scenario-warnings {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  list-style: none;
+  border-radius: 5px;
+  background: #3d2c14d9;
+  box-shadow: inset 0 0 0 1px #f3c48f66;
+  color: #fde3be;
+  font-size: 12px;
+  line-height: 1.4;
+}
+#epsilon-review-material .em-scenario-warnings li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+#epsilon-review-material .em-scenario-warnings svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: #f3c48f;
+}
+#epsilon-review-material
+  .em-device:not([data-layout="portrait"])
+  .em-scenario-warnings {
+  max-height: 58px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+#epsilon-review-material
+  .em-device[data-layout="landscape"]
+  .em-scenario-warnings {
+  gap: 3px;
+  margin-bottom: 5px;
+  padding: 4px 6px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+#epsilon-review-material
+  .em-device[data-layout="landscape"]
+  .em-scenario-warnings
+  svg {
+  width: 12px;
+  height: 12px;
+  margin-top: 1px;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-scenario-warnings {
+  max-height: calc(92px * var(--em-pc-ui-scale));
+  margin-bottom: calc(8px * var(--em-pc-ui-scale));
+  padding: calc(7px * var(--em-pc-ui-scale)) calc(9px * var(--em-pc-ui-scale));
+  font-size: calc(13px * var(--em-pc-ui-scale));
 }
 
 /* もしも: 候補欄。見出しにバッジを付け、その下に元の局面との比較を 1 行足す。 */

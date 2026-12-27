@@ -51,6 +51,12 @@ export interface TableTargets {
     readonly seat: number;
     readonly points: readonly ScreenPoint[];
   }[];
+  /** 三人打ちでの各席の北抜き領域（0 枚のときは 1 枚ぶんの空き枠）。四人打ちでは空。 */
+  readonly nukis: readonly {
+    readonly seat: number;
+    readonly empty: boolean;
+    readonly points: readonly ScreenPoint[];
+  }[];
 }
 
 /** 描画が読み書きする、React が作った要素。描画は class 名で DOM を探さない。 */

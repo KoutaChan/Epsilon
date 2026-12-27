@@ -4,6 +4,7 @@ import type {
   ScenarioAnswer,
   ScenarioEdits,
   ScenarioQuery,
+  ScenarioWarning,
 } from "@epsilon-reviewer/protocol/model";
 import type { TableState } from "@epsilon-reviewer/protocol/result";
 import type { ScenarioClient } from "../../../review-entry.ts";
@@ -18,6 +19,7 @@ import {
   revert,
   setDora,
   setHand,
+  setNuki,
   setRiver,
   setScore,
   setSticks,
@@ -37,7 +39,12 @@ export type ScenarioStatus =
   | "error";
 type Analysis =
   | { status: "loading"; key: string }
-  | { status: "done"; key: string; candidates: readonly Candidate[] }
+  | {
+      status: "done";
+      key: string;
+      candidates: readonly Candidate[];
+      warnings: readonly ScenarioWarning[];
+    }
   | { status: "error"; key: string; error: unknown };
 /** 打牌への応答でチー・ポンしたとして、その後の打牌を解析した結果。`call` はそのチー・ポンの候補。 */
 export type ScenarioBranch =
@@ -47,6 +54,7 @@ export type ScenarioBranch =
       status: "done";
       candidates: readonly Candidate[];
       table: TableState | undefined;
+      warnings: readonly ScenarioWarning[];
     };
 interface Draft {
   edits: ScenarioEdits;
@@ -98,6 +106,8 @@ export interface Scenario {
   readonly candidates: readonly Candidate[];
   /** もしもの候補を出しているときの、比べる元の候補。鳴いた後の打牌には元が無いので null。 */
   readonly comparison: readonly Candidate[] | null;
+  /** 今の解析結果に伴う副作用の一覧。 */
+  readonly warnings: readonly ScenarioWarning[];
   setRiver(
     seat: number,
     index: number,
@@ -107,6 +117,7 @@ export interface Scenario {
   setHand(index: number, tile: string): void;
   setScore(seat: number, score: number): void;
   setSticks(kind: "honba" | "kyotaku", count: number): void;
+  setNuki(seat: number, count: number): void;
   revert(target: ScenarioTarget): void;
   /** 元に戻せるか。元の牌に戻すと、見えている枚数が物理牌の数を超える所は戻せない。 */
   canRevert(target: ScenarioTarget): boolean;
@@ -250,6 +261,7 @@ export function useScenario(
             status: "done",
             key: requestKey,
             candidates: readCandidates(answer, model.temperature),
+            warnings: answer.warnings ?? [],
           },
         })),
       (error) =>
@@ -290,6 +302,7 @@ export function useScenario(
             status: "done",
             candidates: readCandidates(answer, model.temperature),
             table: answer.table,
+            warnings: answer.warnings ?? [],
           },
         }),
       (error) => settle({ branch: null, callError: error }),
@@ -352,6 +365,12 @@ export function useScenario(
         ? branch.candidates
         : (outcome ?? playback.candidates),
     comparison: outcome && !branched ? playback.candidates : null,
+    warnings:
+      branched && branch.status === "done"
+        ? branch.warnings
+        : outcome && analysis?.status === "done"
+          ? analysis.warnings
+          : [],
     setRiver: (target, index, change) =>
       edit((edits) => setRiver(edits, snapshot, target, index, change)),
     setDora: (index, tile) =>
@@ -362,6 +381,8 @@ export function useScenario(
       edit((edits) => setScore(edits, snapshot, target, score)),
     setSticks: (kind, count) =>
       edit((edits) => setSticks(edits, snapshot, kind, count)),
+    setNuki: (target, count) =>
+      edit((edits) => setNuki(edits, snapshot, target, count)),
     revert: (target) => edit((edits) => revert(edits, snapshot, target)),
     canRevert: (target) => canRevert(edited, snapshot, seat, target),
     revertAll: () => edit(() => NO_EDITS),

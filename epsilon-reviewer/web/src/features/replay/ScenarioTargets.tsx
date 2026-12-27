@@ -66,11 +66,13 @@ function TargetShape({
   target,
   points,
   label,
+  empty,
 }: {
   scenario: Scenario;
   target: ScenarioTarget;
   points: readonly ScreenPoint[];
   label: string;
+  empty?: boolean;
 }) {
   const { description, ...state } = useTargetState(scenario, target, label);
   const choose = () => scenario.select(target);
@@ -79,6 +81,7 @@ function TargetShape({
       points={points.map((point) => point.join(",")).join(" ")}
       role="button"
       tabIndex={0}
+      data-empty={empty ? "true" : undefined}
       {...state}
       onClick={choose}
       onKeyDown={(event: KeyboardEvent) => {
@@ -134,6 +137,24 @@ export function ScenarioTargets({
             t("scenario.points", {
               points:
                 snapshot.players[shape.seat]!.score.toLocaleString(locale),
+            }),
+          )}
+        />
+      ))}
+      {targets.nukis.map((shape) => (
+        <TargetShape
+          key={`nuki:${shape.seat}`}
+          scenario={scenario}
+          target={{ kind: "nuki", seat: shape.seat }}
+          points={shape.points}
+          empty={shape.empty}
+          label={label(
+            t("scenario.nuki", {
+              name: name(shape.seat),
+              seat: seatName(shape.seat, round, t),
+            }),
+            t("scenario.nukiCount", {
+              count: snapshot.players[shape.seat]!.nuki,
             }),
           )}
         />

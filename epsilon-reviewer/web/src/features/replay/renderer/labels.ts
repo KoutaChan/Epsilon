@@ -297,17 +297,21 @@ export function createLabels(
     // 候補欄は上家（左の席）の名札より下に置き、卓の投影は動かさない。横長の小さな画面で手牌の上に十分な高さが
     // 無いときも、見出しが画面の上で切れないようにする。
     if (mode !== "portrait") {
-      const name = domBox(playerLabels.west),
-        top =
-          mode === "desktop"
-            ? Math.max(height * 0.35, name.y + name.h + 12 * u)
-            : Math.max(
-                4,
-                Math.min(
-                  name.y + name.h + 6,
-                  handTop - (host.candidates()?.offsetHeight ?? 0) - 8,
-                ),
-              );
+      const name = domBox(playerLabels.west);
+      const candidatesH = host.candidates()?.offsetHeight ?? 0;
+      const top =
+        mode === "desktop"
+          ? (() => {
+              const minTop = name.y + name.h + 8 * u;
+              const baseTop = Math.max(height * 0.35, name.y + name.h + 12 * u);
+              return candidatesH > 0
+                ? Math.max(minTop, Math.min(baseTop, height - candidatesH - 8))
+                : baseTop;
+            })()
+          : Math.max(
+              4,
+              Math.min(name.y + name.h + 6, handTop - candidatesH - 8),
+            );
       device.style.setProperty("--em-action-candidates-top", top + "px");
     }
   }

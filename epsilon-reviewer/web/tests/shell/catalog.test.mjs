@@ -93,3 +93,30 @@ test("errors map to their message key and anything else to operation_failed", ()
   ])
     assert.equal(catalog.errorKey(error), "errors.operation_failed");
 });
+
+test("all nuki warning and disabled-reason keys resolve in en and ja", () => {
+  const keys = [
+    "scenario.warning.double_riichi_lost",
+    "scenario.warning.double_riichi_gained",
+    "scenario.warning.ippatsu_lost",
+    "scenario.warning.ippatsu_gained",
+    "scenario.warning.first_turn_lost",
+    "scenario.warning.first_turn_gained",
+    "scenario.warning.rinshan_gained",
+    "scenario.warning.rinshan_lost",
+    "scenario.warning.haitei_gained",
+    "scenario.warning.haitei_lost",
+    "scenario.warning.kan_dora_shifted",
+    "scenario.nukiReasonFull",
+    "scenario.nukiReasonWall",
+    "scenario.nukiReasonNoDraw",
+    "scenario.nukiReasonResponse",
+  ];
+  for (const lang of ["en", "ja"]) {
+    const t = catalog.translator(lang);
+    for (const key of keys) {
+      const text = t(key, { player: "A" });
+      assert.ok(text && text !== key, `Missing key ${key} for ${lang}`);
+    }
+  }
+});

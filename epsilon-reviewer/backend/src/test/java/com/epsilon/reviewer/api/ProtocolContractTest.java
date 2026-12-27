@@ -1,6 +1,7 @@
 package com.epsilon.reviewer.api;
 
 import com.epsilon.mahjong.action.Action;
+import com.epsilon.reviewer.engine.scenario.ScenarioWarning;
 import com.epsilon.reviewer.error.ErrorCode;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -15,8 +16,8 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
- * protocol/commands.ts の COMMANDS と protocol/errors.ts の SERVER_ERROR_CODES を読み、Java の Command と
- * ErrorCode と、並びの順も中身も一致することを確かめる。
+ * protocol/commands.ts の COMMANDS、protocol/errors.ts の SERVER_ERROR_CODES、protocol/result.ts の
+ * ACTION_TYPES、protocol/model.ts の SCENARIO_WARNING_CODES を読み、Java の各 enum と並びの順も中身も一致することを確かめる。
  */
 public class ProtocolContractTest {
   private static final Path PROTOCOL = Path.of("..", "protocol");
@@ -62,6 +63,13 @@ public class ProtocolContractTest {
     Assert.assertEquals(
         strings("result.ts", "ACTION_TYPES"),
         Arrays.stream(Action.Type.values()).map(Enum::name).toList());
+  }
+
+  @Test
+  public void scenarioWarningCodesMatchTheProtocol() throws IOException {
+    Assert.assertEquals(
+        strings("model.ts", "SCENARIO_WARNING_CODES"),
+        Arrays.stream(ScenarioWarning.Code.values()).map(ScenarioWarning.Code::wire).toList());
   }
 
   private static List<String> strings(String file, String name) throws IOException {

@@ -3,6 +3,7 @@ package com.epsilon.reviewer.json;
 import com.epsilon.reviewer.engine.format.CandidateJson;
 import com.epsilon.reviewer.engine.format.TableJson;
 import com.epsilon.reviewer.engine.scenario.ScenarioAnswer;
+import com.epsilon.reviewer.engine.scenario.ScenarioWarning;
 import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
@@ -20,6 +21,19 @@ final class ScenarioAnswerJson extends TypeAdapter<ScenarioAnswer> {
       if (answer.table() != null) {
         out.name("table");
         TableJson.write(out, answer.table());
+      }
+      if (!answer.warnings().isEmpty()) {
+        out.name("warnings");
+        out.beginArray();
+        for (ScenarioWarning warning : answer.warnings()) {
+          out.beginObject();
+          out.name("code").value(warning.code().wire());
+          if (warning.seat() != null) {
+            out.name("seat").value(warning.seat());
+          }
+          out.endObject();
+        }
+        out.endArray();
       }
       out.endObject();
     } finally {

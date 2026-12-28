@@ -384,7 +384,7 @@ export function useScenario(
     setNuki: (target, count) =>
       edit((edits) => setNuki(edits, snapshot, target, count)),
     revert: (target) => edit((edits) => revert(edits, snapshot, target)),
-    canRevert: (target) => canRevert(edited, snapshot, seat, target),
+    canRevert: (target) => canRevert(edited, snapshot, seat, target, playback.round, decision),
     revertAll: () => edit(() => NO_EDITS),
   };
 }

@@ -48,7 +48,7 @@ import java.util.Set;
  *   <li>他家の一発を消した唯一の北抜きを -1 すると、その一発が復活する。
  *   <li>他家の第一巡立直の前にあった唯一の北抜きを -1 すると、その立直が両立直に変わる。
  *   <li>自家が北抜き直後の補充ツモで判断しているときにその北抜きを -1 すると、現在のツモが通常ツモに戻る。
- *   <li>山の残りが 0 になる／0 から戻る場合は海底の状態が変わる。
+ *   <li>海底・河底の対象となる局面に入るか、そこから抜ける。
  *   <li>削除した北抜きの直後に保留の槓ドラ表示牌があった場合は、同じ手番の次の打牌・槓・北抜きへ移動する。
  * </ul>
  *
@@ -65,6 +65,7 @@ final class NukiRewriter {
   private static final Face NORTH = TileCode.face("N");
 
   // 副作用の回避優先度（大きいほど強く避ける）。
+  private static final int PENALTY_FURITEN = 10_000_000;
   private static final int PENALTY_DOUBLE_RIICHI = 1_000_000;
   private static final int PENALTY_IPPATSU = 100_000;
   private static final int PENALTY_FIRST_TURN = 10_000;
@@ -133,9 +134,12 @@ final class NukiRewriter {
       if (!origRinshan && newRinshan) result.add(ScenarioWarning.table(Code.RINSHAN_GAINED));
       else if (origRinshan && !newRinshan) result.add(ScenarioWarning.table(Code.RINSHAN_LOST));
     }
-    if (original.liveLeft() > 0 && rewritten.liveLeft() == 0)
+    if (original.furiten() != rewritten.furiten()) {
+      result.add(ScenarioWarning.table(rewritten.furiten() ? Code.FURITEN_GAINED : Code.FURITEN_LOST));
+    }
+    if (!isLastTileState(original) && isLastTileState(rewritten))
       result.add(ScenarioWarning.table(Code.HAITEI_GAINED));
-    else if (original.liveLeft() == 0 && rewritten.liveLeft() > 0)
+    else if (isLastTileState(original) && !isLastTileState(rewritten))
       result.add(ScenarioWarning.table(Code.HAITEI_LOST));
     if (kanDoraShifted) result.add(ScenarioWarning.table(Code.KAN_DORA_SHIFTED));
     return List.copyOf(result);
@@ -609,6 +613,7 @@ final class NukiRewriter {
     long key = wallSegment;
     key = (key << 1) | (reused ? 1L : 0L);
     key = (key << 1) | (isFirstTurn(view) ? 1L : 0L);
+    key = (key << 1) | (view.furiten() ? 1L : 0L);
     key = (key << 1) | (isRinshanDraw(view) ? 1L : 0L);
     int seats = view.variant().seats();
     for (int seat = 0; seat < seats; seat++) {
@@ -782,6 +787,7 @@ final class NukiRewriter {
     for (ScenarioWarning warning : warnings) {
       total +=
           switch (warning.code()) {
+            case FURITEN_GAINED, FURITEN_LOST -> PENALTY_FURITEN;
             case DOUBLE_RIICHI_LOST, DOUBLE_RIICHI_GAINED -> PENALTY_DOUBLE_RIICHI;
             case IPPATSU_LOST, IPPATSU_GAINED -> PENALTY_IPPATSU;
             case FIRST_TURN_LOST, FIRST_TURN_GAINED -> PENALTY_FIRST_TURN;
@@ -808,6 +814,13 @@ final class NukiRewriter {
 
   private static boolean isFirstTurn(SeatView view) {
     return view.events().interruptions() == 0 && view.events().riverSize(view.seat()) == 0;
+  }
+
+  private static boolean isLastTileState(SeatView view) {
+    if (view.liveLeft() != 0) return false;
+    TurnEvent last = view.last();
+    return last.kind() == TurnEvent.Kind.DISCARD
+        || (last.kind() == TurnEvent.Kind.DRAW && !last.rinshan());
   }
 
   private static boolean isRinshanDraw(SeatView view) {
@@ -847,9 +860,9 @@ final class NukiRewriter {
             throw new IllegalStateException(
                 "Seat " + k.seat() + " cannot declare a closed kan with no live tiles left.");
         case RecordEvent.Call c
-            when Meld.of(c.meld()).type() == Meld.Type.DAIMINKAN && liveLeft <= 0 ->
+            when liveLeft <= 0 ->
             throw new IllegalStateException(
-                "Seat " + c.seat() + " cannot call a kan with no live tiles left.");
+                "Seat " + c.seat() + " cannot call with no live tiles left.");
         default -> {}
       }
       event.applyTo(table, ws);

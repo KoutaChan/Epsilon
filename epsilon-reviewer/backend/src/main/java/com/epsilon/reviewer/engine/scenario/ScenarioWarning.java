@@ -8,11 +8,11 @@ import java.util.Objects;
  * <p>編集前の {@code SeatTable} と編集後の {@code SeatTable} を比較して決定論的に算出する。
  *
  * @param code 副作用の種類
- * @param seat 対象の絶対席。局全体の副作用（第一巡・嶺上・海底・槓ドラ位置）では null
+ * @param seat 対象の絶対席。局全体の副作用（第一巡・嶺上・海底・河底・槓ドラ位置）では null
  */
 public record ScenarioWarning(Code code, Integer seat) {
 
-  /** 北抜き編集で起こり得る全 11 種類の副作用。 */
+  /** 北抜き編集で起こり得る全 13 種類の副作用。 */
   public enum Code {
     /** 両立直が通常の立直に変わった（席ごと）。 */
     DOUBLE_RIICHI_LOST("double_riichi_lost", true),
@@ -30,9 +30,13 @@ public record ScenarioWarning(Code code, Integer seat) {
     RINSHAN_GAINED("rinshan_gained", false),
     /** 現在のツモが嶺上（補充）ツモから通常のツモに戻った。 */
     RINSHAN_LOST("rinshan_lost", false),
-    /** 山の残りが 0 になり海底の状態に入った。 */
+    /** 視点の席が振聴になった。 */
+    FURITEN_GAINED("furiten_gained", false),
+    /** 視点の席の振聴が解消した。 */
+    FURITEN_LOST("furiten_lost", false),
+    /** 海底・河底の対象となる局面に入った。 */
     HAITEI_GAINED("haitei_gained", false),
-    /** 山の残りが 1 以上になり海底の状態から抜けた。 */
+    /** 海底・河底の対象となる局面から抜けた。 */
     HAITEI_LOST("haitei_lost", false),
     /** 削除した北抜きに続いてめくられていた保留の槓ドラ表示牌が、同じ手番の後の位置へ移動した。 */
     KAN_DORA_SHIFTED("kan_dora_shifted", false);

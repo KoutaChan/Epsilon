@@ -148,6 +148,8 @@ export const SCENARIO_WARNING_CODES = [
   "first_turn_gained",
   "rinshan_gained",
   "rinshan_lost",
+  "furiten_gained",
+  "furiten_lost",
   "haitei_gained",
   "haitei_lost",
   "kan_dora_shifted",

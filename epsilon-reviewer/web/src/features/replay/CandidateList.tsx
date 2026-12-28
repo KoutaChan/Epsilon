@@ -1,32 +1,14 @@
-import type { KeyboardEvent } from "react";
-import { AlertTriangle, ChevronRight } from "lucide-react";
-import type {
-  ScenarioWarning,
-  ScenarioWarningCode,
-} from "@epsilon-reviewer/protocol/model";
+import { useRef, type KeyboardEvent } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, X } from "lucide-react";
+import type { ScenarioWarning } from "@epsilon-reviewer/protocol/model";
 import { Tile } from "../../components/Tile";
 import { actionMessage } from "../../language/actionMessages";
-import type { MessageKey } from "../../language/catalog";
 import { playerName, seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import { listedCandidates } from "./model/candidates.ts";
 import { gradeLoss, hasValueLoss } from "./model/decisionGrade.ts";
 import type { Candidate, ReplayRound, Snapshot } from "./model/types.ts";
 import { compareCandidates, isCall } from "./scenario/scenario.ts";
-
-const WARNING_KEYS: Record<ScenarioWarningCode, MessageKey> = {
-  double_riichi_lost: "scenario.warning.double_riichi_lost",
-  double_riichi_gained: "scenario.warning.double_riichi_gained",
-  ippatsu_lost: "scenario.warning.ippatsu_lost",
-  ippatsu_gained: "scenario.warning.ippatsu_gained",
-  first_turn_lost: "scenario.warning.first_turn_lost",
-  first_turn_gained: "scenario.warning.first_turn_gained",
-  rinshan_gained: "scenario.warning.rinshan_gained",
-  rinshan_lost: "scenario.warning.rinshan_lost",
-  haitei_gained: "scenario.warning.haitei_gained",
-  haitei_lost: "scenario.warning.haitei_lost",
-  kan_dora_shifted: "scenario.warning.kan_dora_shifted",
-};
 
 /**
  * 候補の一覧。元の局面の候補（comparison）を渡すと、もしもの候補と比べて順位の動きを出す。onCall を渡すと、チー・ポンの行を押して鳴いた後の打牌へ進める。
@@ -86,31 +68,7 @@ export function CandidateList({
         )}
       </div>
       {warnings.length > 0 && (
-        <ul
-          className="em-scenario-warnings"
-          role="status"
-          aria-label={t("scenario.warningsTitle")}
-        >
-          {warnings.map((warning, index) => {
-            const values =
-              warning.seat !== undefined && round && snapshot
-                ? {
-                    name: playerName(
-                      snapshot.players[warning.seat]!.name,
-                      warning.seat,
-                      t,
-                    ),
-                    seat: seatName(warning.seat, round, t),
-                  }
-                : undefined;
-            return (
-              <li key={`${warning.code}:${warning.seat ?? "table"}:${index}`}>
-                <AlertTriangle aria-hidden="true" />
-                <span>{t(WARNING_KEYS[warning.code], values)}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <WarningSummary warnings={warnings} round={round} snapshot={snapshot} />
       )}
       <ol className={portrait ? "em-review-list" : "em-action-list"}>
         {rows.map((candidate) => {
@@ -251,5 +209,83 @@ export function CandidateList({
         })}
       </ol>
     </>
+  );
+}
+
+function WarningSummary({
+  warnings,
+  round,
+  snapshot,
+}: {
+  warnings: readonly ScenarioWarning[];
+  round: ReplayRound | null;
+  snapshot: Snapshot | null;
+}) {
+  const { t } = useLanguage();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = t("scenario.warningsTitle");
+  const items = warnings.map(({ code, seat }, index) => {
+    const values =
+      seat !== undefined && round && snapshot
+        ? {
+            name: playerName(snapshot.players[seat]!.name, seat, t),
+            seat: seatName(seat, round, t),
+          }
+        : undefined;
+    return {
+      key: `${code}:${seat ?? "table"}:${index}`,
+      summary: t(`scenario.warningShort.${code}`),
+      detail: t(`scenario.warning.${code}`, values),
+      seat: values?.seat,
+    };
+  });
+  return (
+    <div className="em-scenario-warnings">
+      <ul role="status" aria-label={title}>
+        {items.map(({ key, summary, seat }) => (
+          <li key={key}>
+            <AlertTriangle aria-hidden="true" />
+            <span>{seat && `${seat} · `}{summary}</span>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+      >
+        {t("scenario.warningDetails")}
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <dialog
+        className="em-warning-details"
+        ref={dialog}
+        aria-label={title}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) dialog.current?.close();
+        }}
+      >
+        <div>
+          <header>
+            {title}
+            <button
+              type="button"
+              aria-label={t("common.close")}
+              onClick={() => dialog.current?.close()}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </header>
+          <ul>
+            {items.map(({ key, summary, detail }) => (
+              <li key={key}>
+                <strong>{summary}</strong>
+                <div>{detail}</div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </dialog>
+    </div>
   );
 }

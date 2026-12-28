@@ -307,6 +307,7 @@ export function ScoreEditor({
 
 const NUKI_REASON_KEYS: Record<NukiLimitReason, Parameters<ReturnType<typeof useLanguage>["t"]>[0]> = {
   full: "scenario.nukiReasonFull",
+  reserved: "scenario.nukiReasonReserved",
   wall: "scenario.nukiReasonWall",
   no_draw: "scenario.nukiReasonNoDraw",
   response: "scenario.nukiReasonResponse",

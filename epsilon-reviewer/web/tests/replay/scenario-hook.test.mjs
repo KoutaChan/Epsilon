@@ -112,7 +112,7 @@ test("analyse surfaces warnings and clears them when edits change or revert", as
   const client = {
     evaluate: async () => ({
       candidates: [],
-      warnings: [{ code: "first_turn_lost" }, { code: "rinshan_gained" }],
+      warnings: [{ code: "first_turn_lost" }, { code: "rinshan_gained" }, { code: "furiten_gained" }],
     }),
   };
   const hook = await mountHook((value) => useScenario(value, client), sanma);
@@ -123,6 +123,7 @@ test("analyse surfaces warnings and clears them when edits change or revert", as
   assert.deepEqual(hook.current.warnings, [
     { code: "first_turn_lost" },
     { code: "rinshan_gained" },
+    { code: "furiten_gained" },
   ]);
   await hook.act(() => hook.current.setNuki(0, 2));
   assert.deepEqual(hook.current.warnings, []);

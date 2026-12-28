@@ -51,7 +51,7 @@ import java.util.Set;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
-/** 三人打ちもしもの北抜き編集、最小変更リライト、全 11 種の副作用警告、および物理的制約のテスト。 */
+/** 三人打ちもしもの北抜き編集、最小変更リライト、全 13 種の副作用警告、および物理的制約のテスト。 */
 public class ScenarioNukiTest {
   private static final Variant SANMA = Variant.TENHOU_3P;
   private static final int[] SCORES_3P = {35000, 35000, 35000};
@@ -1466,5 +1466,104 @@ public class ScenarioNukiTest {
                           || x.code() == Code.RINSHAN_LOST),
           w.toString());
     }
+  }
+
+  @Test
+  public void opponentPonRequiresLiveTileAtCall() {
+    for (int remaining : List.of(1, 2)) {
+      Pool pool = new Pool();
+      int[] wait = {0, 32, 36, 68, 72, 104, 108, 112, 116, N0, 124, 128, 129};
+      int[] discarder = {48};
+      int[] caller = {49, 50, 132};
+      int[][] deal = remaining == 1
+          ? pool.dealWith(wait, caller, discarder)
+          : pool.dealWith(wait, discarder, caller);
+      int indicator = pool.next();
+      List<RecordEvent> events = new ArrayList<>();
+      int draws = 55 - remaining;
+      for (int i = 0; i < draws; i++) {
+        int seat = i % 3;
+        int tile = pool.next();
+        events.add(new Draw(seat, tile));
+        events.add(new Discard(seat, i == draws - 1 ? 48 : tile, i != draws - 1, false));
+      }
+      int callerSeat = remaining == 1 ? 1 : 2;
+      int pon = Meld.pon(Tiles.P4, remaining == 1 ? Meld.RelativeSource.SHIMOCHA
+          : Meld.RelativeSource.KAMICHA, Meld.AkaSource.NONE).id();
+      events.add(new Call(callerSeat, pon, List.of(49, 50)));
+      events.add(new Discard(callerSeat, 132, false, false));
+      int nextSeat = (callerSeat + 1) % 3;
+      int nextTile = pool.next();
+      events.add(new Draw(nextSeat, nextTile));
+      events.add(new Discard(nextSeat, nextTile, true, false));
+      var start = new RoundStart(SANMA, 0, 0, 0, SCORES_3P);
+      var round = new RecordedRound(start, deal, indicator, events,
+          RoundResult.drawWithoutDetails(new int[] {-2000, 1000, 1000}));
+      var meta = new RecordedGame.Meta("synthetic-3p", RecordedGame.Source.MJAI, List.of("A", "B", "C"));
+      LoadedRecord record = TestRecords.unchecked(new RecordedGame(SANMA, List.of(round), SCORES_3P, meta));
+      int ordinal = (draws + 2) / 3;
+      if (remaining == 1) {
+        ReviewerException error = Assert.expectThrows(
+            ReviewerException.class, () -> replay(record, 0, ordinal, nuki(0, 1, 0)));
+        Assert.assertEquals(error.code(), ErrorCode.INVALID_EDIT);
+      } else {
+        Assert.assertEquals(replay(record, 0, ordinal, nuki(0, 1, 0)).view().liveLeft(), 1);
+      }
+    }
+  }
+
+  @Test
+  public void prefersKitaBeforeViewersDrawToPreserveRon() {
+    Pool pool = new Pool();
+    int[] pairs = {0, 1, 36, 37, 44, 45, 52, 53, 72, 73, 80, 81, N0};
+    int[][] deal = pool.dealWith(new int[] {N1}, pairs, null);
+    int indicator = pool.next();
+    List<RecordEvent> events = new ArrayList<>();
+    for (int seat = 0; seat < 3; seat++) {
+      int tile = pool.nextDistinctDiscard();
+      events.add(new Draw(seat, tile));
+      events.add(new Discard(seat, tile, true, false));
+    }
+    events.add(new Draw(0, pool.next()));
+    events.add(new Discard(0, N1, false, false));
+    LoadedRecord record = sanma(deal, indicator, events.toArray(RecordEvent[]::new));
+    SeatTable edited = replay(record, 1, 1, nuki(1, 0, 0));
+    Assert.assertFalse(edited.view().furiten());
+    Assert.assertEquals(edited.decisions().legal(0, 0), Action.code(Action.Type.RON_AGARI));
+    Assert.assertFalse(hasWarning(warnings(record, 1, 1, nuki(1, 0, 0)), Code.FURITEN_GAINED, null));
+  }
+
+  @Test
+  public void missedKitaRonChangesFuritenInBothDirections() {
+    Pool pool = new Pool();
+    int[] pairs = {0, 1, 36, 37, 44, 45, 52, 53, 72, 73, 80, 81, N0};
+    int[][] deal = pool.dealWith(new int[] {N1}, pairs, null);
+    int indicator = pool.next();
+    int draw = pool.next();
+    int next = pool.next();
+    LoadedRecord record = sanma(deal, indicator,
+        new Draw(0, draw), new Discard(0, N1, false, false),
+        new Draw(1, next), new Discard(1, next, true, false));
+    SeatTable original = replay(record, 1, 0, nuki(0, 0, 0));
+    Assert.assertFalse(original.view().furiten());
+    Assert.assertEquals(original.decisions().legal(0, 0), Action.code(Action.Type.RON_AGARI));
+    SeatTable edited = replay(record, 1, 0, nuki(1, 0, 0));
+    Assert.assertTrue(edited.view().furiten());
+    Assert.assertEquals(edited.decisions().size(), 0);
+    Assert.assertTrue(hasWarning(warnings(record, 1, 0, nuki(1, 0, 0)), Code.FURITEN_GAINED, null));
+
+    Pool doubleWait = new Pool();
+    int[] hand = {72, 76, 80, 84, 88, 92, 96, 97, 98, 100, 101, N0, N1};
+    int[][] doubleDeal = doubleWait.dealWith(new int[] {102}, hand, null);
+    doubleWait.take(N2);
+    int dora = doubleWait.next();
+    int replacement = doubleWait.next();
+    int nextDraw = doubleWait.next();
+    LoadedRecord withKita = sanma(doubleDeal, dora,
+        new Draw(0, N2), new Nuki(0, N2), new Draw(0, replacement),
+        new Discard(0, 102, false, false), new Draw(1, nextDraw),
+        new Discard(1, nextDraw, true, false));
+    List<ScenarioWarning> lost = warnings(withKita, 1, 1, nuki(0, 0, 0));
+    Assert.assertTrue(hasWarning(lost, Code.FURITEN_LOST, null), lost.toString());
   }
 }

@@ -586,7 +586,7 @@ export function tileChoices(
   );
 }
 
-export type NukiLimitReason = "full" | "wall" | "no_draw" | "response";
+export type NukiLimitReason = "full" | "reserved" | "wall" | "no_draw" | "response";
 
 export interface NukiBounds {
   readonly min: number;
@@ -595,6 +595,17 @@ export interface NukiBounds {
   readonly freeNorths: number;
   readonly decreaseReason: NukiLimitReason | null;
   readonly increaseReason: NukiLimitReason | null;
+}
+
+function nukiResponse(round: ReplayRound | null, decision: DecisionStep | null) {
+  const cause = round?.steps.find(
+    (step) => !step.decision && step.eventIndex === decision?.causeEventIndex,
+  );
+  const event = cause && !cause.decision ? cause : null;
+  return {
+    kitaSeat: event?.eventType === "kita" ? event.actor : null,
+    reserve: event?.eventType === "kita" || event?.eventType === "kakan" ? 1 : 0,
+  };
 }
 
 /** 抜いた北の数を編集できる下限・上限と、増減できない理由を返す。 */
@@ -612,8 +623,8 @@ export function nukiBounds(
   const visibleWithoutSelf = counts.get("N") ?? 0;
   const freeNorths = Math.max(0, NUKI_LIMIT - visibleWithoutSelf - current);
   let hasDrawn = origCount > 0;
-  let activeResponse = false;
-  let minWallRemaining = 0;
+  const { kitaSeat, reserve: minWallRemaining } = nukiResponse(round, decision);
+  const activeResponse = kitaSeat === seat;
   if (round && decision) {
     if (!hasDrawn) {
       hasDrawn = round.steps.some(
@@ -623,17 +634,6 @@ export function nukiBounds(
           step.eventType === "tsumo" &&
           step.actor === seat,
       );
-    }
-    const causeStep = round.steps.find(
-      (step) => !step.decision && step.eventIndex === decision.causeEventIndex,
-    );
-    if (causeStep && !causeStep.decision) {
-      activeResponse =
-        causeStep.eventType === "kita" && causeStep.actor === seat;
-      minWallRemaining =
-        causeStep.eventType === "kita" || causeStep.eventType === "kakan"
-          ? 1
-          : 0;
     }
   } else {
     hasDrawn = true;
@@ -658,7 +658,9 @@ export function nukiBounds(
         : freeNorths <= 0
           ? "full"
           : board.snapshot.remaining <= minWallRemaining
-            ? "wall"
+            ? board.snapshot.remaining === 0
+              ? "wall"
+              : "reserved"
             : null;
   return { min, max, freeNorths, decreaseReason, increaseReason };
 }
@@ -669,6 +671,8 @@ export function canRevert(
   original: Snapshot,
   viewSeat: number,
   target: ScenarioTarget,
+  round: ReplayRound | null = null,
+  decision: DecisionStep | null = null,
 ): boolean {
   switch (target.kind) {
     case "river":
@@ -692,7 +696,7 @@ export function canRevert(
       const counts = visibleTiles(board, viewSeat, target);
       return (
         (counts.get("N") ?? 0) + wanted <= NUKI_LIMIT &&
-        board.snapshot.remaining >= delta
+        board.snapshot.remaining - nukiResponse(round, decision).reserve >= delta
       );
     }
   }

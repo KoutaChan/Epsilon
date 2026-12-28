@@ -748,7 +748,31 @@ test("nuki bounds reserve one live tile during kita and kakan responses", () => 
       0,
     );
     assert.equal(blocked.max, 0, `${eventType} with 1 tile left`);
-    assert.equal(blocked.increaseReason, "wall", `${eventType} reason`);
+    assert.equal(blocked.increaseReason, "reserved", `${eventType} reason`);
+
+    const target = { kind: "nuki", seat: 2 };
+    const original = base(1);
+    original.players[2].nuki = 1;
+    const removed = setNuki(NO_EDITS, original, 2, 0);
+    const transferred = setNuki(removed, original, 0, 1);
+    const canRestore = (edits) =>
+      canRevert(applyEdits(original, edits, 0), original, 0, target, round, decision);
+    assert.equal(canRestore(transferred), false, eventType);
+    assert.equal(canRestore(removed), true, eventType);
+
+    const multiple = base(1);
+    multiple.players[2].nuki = 2;
+    const reduced = setNuki(NO_EDITS, multiple, 2, 0);
+    const partial = setNuki(reduced, multiple, 0, 1);
+    assert.equal(canRevert(applyEdits(multiple, partial, 0), multiple, 0, target, round, decision), false);
+    assert.equal(canRevert(applyEdits(multiple, reduced, 0), multiple, 0, target, round, decision), true);
+
+    const full = base(20);
+    full.players[2].nuki = 2;
+    full.players[0].hand = ["N"];
+    const freed = setNuki(NO_EDITS, full, 2, 1);
+    const filled = setNuki(freed, full, 0, 1);
+    assert.equal(canRevert(applyEdits(full, filled, 0), full, 0, target, round, decision), false);
 
     const twoLeft = base(2);
     const allowed = nukiBounds(

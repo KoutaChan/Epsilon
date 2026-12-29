@@ -112,7 +112,6 @@ function JumpButtons({ onJump }: { onJump: () => void }) {
           <button
             key={label}
             ref={elements.control}
-            className="em-jump"
             disabled={!target}
             onClick={() => {
               onJump();

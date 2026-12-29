@@ -6,7 +6,6 @@ import { errorText, playerName } from "../language/format.ts";
 import { useLanguage } from "../language/useLanguage";
 import { Dialog } from "../ui/Dialog";
 import { useResource } from "../ui/useResource.ts";
-import "./sharing.css";
 
 /**
  * 共有リンクのダイアログ。HTTP の接続やブラウザーの権限のためにコピーできなければ、リンクを選んだ状態にして、手で
@@ -54,8 +53,8 @@ export function ShareDialog({
         </div>
       )}
       {link.status === "error" && (
-        <div className="share-error" role="alert">
-          <p>{errorText(link.error, t)}</p>
+        <div role="alert">
+          <p className="error">{errorText(link.error, t)}</p>
           <button className="button" onClick={link.reload}>
             {t("common.retry")}
           </button>

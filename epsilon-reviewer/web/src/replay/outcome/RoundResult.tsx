@@ -43,7 +43,9 @@ function Settlement({ seats }: Pick<RoundSummary, "seats">) {
       className="em-outcome-scores"
       aria-labelledby="outcome-scores-title"
     >
-      <h2 id="outcome-scores-title">{t("outcome.settlement")}</h2>
+      <h2 id="outcome-scores-title" className="em-sr-only">
+        {t("outcome.settlement")}
+      </h2>
       <ol className="em-score-list">
         {seatsFromDealer(round.dealer, round.seats).map((seat) => {
           const { change, rank, mark } = seats[seat]!;

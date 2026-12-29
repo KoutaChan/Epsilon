@@ -38,7 +38,7 @@ export function HistoryList({
   );
   const loading = history.status === "loading";
   return (
-    <section className="history-section">
+    <section>
       <div className="history-heading">
         <div>
           <h2>

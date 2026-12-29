@@ -1,0 +1,188 @@
+/*
+ * 再生の画面の土台。画面の形は .em-device の class で分ける: 配置の is-desktop・is-portrait、卓の見せ方の
+ * is-modern・is-sidebar、横に持った電話の is-small。部品の寸法は、画面の縮尺を掛けた長さ --u（縮尺が 1 のとき 1px）の
+ * 倍数で書く。卓の上の座標は描画（renderer）が決め、変数で渡す。
+ */
+.review-root {
+  --em-primary: #a3dff1;
+  --em-secondary: #c6d9e6;
+  --em-muted: #9dafbf;
+  --em-container: #172d41;
+  --em-outline: #466076;
+  --em-backing: #72c4df;
+  /* 卓の外の欄の地と、欄を区切る線。 */
+  --em-panel: #0c192a;
+  --em-panel-line: #5f819c3d;
+  --em-row-line: #45607833;
+  /* 操作のボタンの、地・指しているときの地・字。 */
+  --em-control: #153149;
+  --em-control-hover: #294960;
+  --em-control-text: #d9ebf5;
+  /* もしもで変えた所の色。最善〜悪手の色（緑・水色・黄・桃）と見分けやすい色にする。 */
+  --em-scenario: #b8a3ff;
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: clip;
+  background: #0b203e;
+  color: #edf4f9;
+  color-scheme: dark;
+  font:
+    14px/20px "Noto Sans JP",
+    "Yu Gothic UI",
+    Meiryo,
+    sans-serif;
+}
+/* 要素の基本の形。部品の class の規則が勝つように、強さを上げずに書く。 */
+:where(.review-root) {
+  button:disabled {
+    opacity: 0.35;
+  }
+  :is(button, summary, input):focus-visible {
+    outline: 3px solid var(--em-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* 卓と部品を並べる枠。位置と大きさは画面の大きさと形から決めて、要素に直に書く。 */
+.em-device {
+  position: absolute;
+  isolation: isolate;
+}
+
+/* 画面には出さない、読み上げ用の文。 */
+.em-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* 牌。SVG の絵には、照明や色のフィルターをかけない。 */
+.em-face {
+  display: block;
+  position: relative;
+  aspect-ratio: 3/4;
+  min-width: 0;
+  flex-shrink: 0;
+  border-radius: 12% / 9%;
+  background: linear-gradient(110deg, #fffef3 2%, #ede9da 64%, #ddd6c1);
+  box-shadow:
+    inset 1px 1px 1px #fffef9,
+    inset -1px -1px 2px #b7aa8e88,
+    1px 2px 0 #d4c8a8,
+    1px 4px 0 var(--em-backing),
+    2px 6px 3px #03150da0;
+
+  &.is-back {
+    background: var(--em-backing);
+  }
+  img {
+    position: absolute;
+    inset: 8%;
+    display: block;
+    object-fit: contain;
+    width: 84%;
+    height: 84%;
+    pointer-events: none;
+    user-select: none;
+  }
+}
+
+/* 卓を描けなかったときの知らせ。 */
+.render-error {
+  position: absolute;
+  inset: auto 16px 16px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid #607b91;
+  border-radius: 12px;
+  background: #21384cf5;
+  box-shadow: 0 3px 22px #0008;
+  color: #fff;
+  font-size: 14px;
+
+  p {
+    width: 100%;
+    line-height: 1.7;
+    text-align: center;
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border-radius: 22px;
+    background: #45697f;
+  }
+}
+
+/* 縦に持った端末で、卓の上に重ねて横向きにするよう案内する。 */
+.em-rotate-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #07121ed9;
+}
+.em-rotate-hint-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: min(100%, 300px);
+  padding: 28px 20px 20px;
+  border: 1px solid #607b91;
+  border-radius: 12px;
+  background: #21384cf5;
+  box-shadow: 0 3px 22px #0008;
+  color: #fff;
+  text-align: center;
+
+  svg {
+    width: 56px;
+    height: 56px;
+    color: var(--em-control-text);
+    animation: em-rotate-hint 2.4s ease-in-out infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      transform: rotate(-90deg);
+    }
+  }
+  p {
+    font-size: 15px;
+    line-height: 1.7;
+    white-space: pre-line;
+  }
+  button {
+    min-height: 44px;
+    padding: 8px 18px;
+    border-radius: 22px;
+    background: #45697f;
+    font-size: 14px;
+  }
+}
+@keyframes em-rotate-hint {
+  0%,
+  25%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50%,
+  85% {
+    transform: rotate(-90deg);
+  }
+}

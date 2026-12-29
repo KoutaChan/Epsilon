@@ -21,7 +21,6 @@ function OptionToggle({
     <label className="em-option-toggle">
       <span>{label}</span>
       <input
-        className="em-option-check"
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
@@ -91,7 +90,6 @@ export function OptionsMenu({ menu }: { menu: PlaybackMenu }) {
         <div className="em-review-actions">
           {share && (
             <button
-              className="review-home-button"
               onClick={() => {
                 menu.close();
                 share();
@@ -101,7 +99,7 @@ export function OptionsMenu({ menu }: { menu: PlaybackMenu }) {
               {t("share.title")}
             </button>
           )}
-          <button className="review-home-button" onClick={back.leave}>
+          <button onClick={back.leave}>
             <ArrowLeft />
             {back.label}
           </button>

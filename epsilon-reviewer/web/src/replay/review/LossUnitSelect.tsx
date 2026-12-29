@@ -23,10 +23,9 @@ export function LossUnitSelect() {
     raw: "replay.lossUnitRaw",
   } as const satisfies Record<LossUnit, string>;
   return (
-    <div className="loss-unit-control">
+    <div>
       <SettingSelect
         icon={Ruler}
-        className="loss-unit-select"
         label={t("replay.lossUnit")}
         value={reward ? unit : "raw"}
         options={LOSS_UNITS.map((id) => ({ id, name: t(names[id]) }))}

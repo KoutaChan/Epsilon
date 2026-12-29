@@ -19,7 +19,7 @@ export function CurrentEvent() {
       ? t(action)
       : t("event.description", { name: nameOf(seat), action: t(action) });
   return (
-    <span className="em-current em-sr-only" aria-live="polite">
+    <span className="em-sr-only" aria-live="polite">
       {t("replay.current", {
         round: roundName(round, t),
         event: [label, ...tiles.map((tile) => tileName(tile, t))].join(
@@ -42,14 +42,11 @@ export function RecentEvents() {
         <h2>{t("replay.recent")}</h2>
         <span>{t("replay.perspective", { name: nameOf(viewer) })}</span>
       </div>
-      <ol className="em-review-list em-recent-events">
+      <ol className="em-review-list">
         {game.positions.slice(first, index + 1).map((position, offset) => {
           const { seat, action, tiles } = describeEvent(round, position, sees);
           return (
-            <li
-              key={first + offset}
-              className="em-review-row em-review-action em-event-row"
-            >
+            <li key={first + offset} className="em-review-row em-event-row">
               <div className="em-review-copy">
                 {seat >= 0 && (
                   <span className="em-event-player" title={nameOf(seat)}>

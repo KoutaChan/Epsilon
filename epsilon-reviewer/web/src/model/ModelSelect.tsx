@@ -66,7 +66,7 @@ export function ModelSelect({
             })}
           </select>
         </span>
-        <ChevronDown className="field-chevron" aria-hidden="true" />
+        <ChevronDown aria-hidden="true" />
       </label>
       <div
         id={`${id}-status`}

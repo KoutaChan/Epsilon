@@ -1,0 +1,560 @@
+/*
+ * 候補の一覧の見出し。左にもしものボタン、右に件数か、鳴く前へ戻るボタンを置く。見出しは単語の途中で折り返さず、もしもの
+ * バッジが入らなければ次の行へ送る。
+ */
+.em-action-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: calc(3 * var(--u));
+  color: #b8cddd;
+  font-size: calc(18 * var(--u));
+  line-height: 1.4;
+
+  small {
+    flex: none;
+    color: #92a9ba;
+    font-size: calc(16 * var(--u));
+    white-space: nowrap;
+  }
+  .is-portrait & {
+    column-gap: 4px;
+    font-size: 12px;
+    line-height: 18px;
+
+    small {
+      font-size: 11px;
+    }
+  }
+}
+.em-action-title {
+  flex: 1 1 auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.em-scenario-chip {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #b8a3ff26;
+  box-shadow: inset 0 0 0 1px #b8a3ff88;
+  color: #dcd2ff;
+  font-size: 0.65em;
+  line-height: 1.45;
+}
+.em-scenario-back {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--em-primary);
+  font-size: calc(16 * var(--u));
+  pointer-events: auto;
+
+  &:hover {
+    background: #ffffff12;
+  }
+  .is-portrait & {
+    font-size: 11px;
+  }
+}
+
+/* 候補と直近の行動の一覧。解析の結果を待つ間は元の候補を薄くして、古い数字と取り違えないようにする。 */
+.em-review-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  [data-scenario="loading"] & {
+    opacity: 0.4;
+  }
+}
+.em-review-row {
+  display: grid;
+  grid-template-columns: calc(16 * var(--u)) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(14 * var(--u));
+  min-height: calc(76 * var(--u));
+  border-bottom: 1px solid var(--em-row-line);
+
+  &.is-callable:hover {
+    background: #ffffff08;
+  }
+}
+.em-review-rank {
+  color: #7891a7;
+  font-size: max(10px, calc(14 * var(--u)));
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.em-review-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+.em-choice-name {
+  max-width: 100%;
+  font-size: calc(16 * var(--u));
+  font-weight: 500;
+  line-height: 1.4;
+  word-break: keep-all;
+
+  .is-desktop & {
+    min-height: calc(26 * var(--u));
+  }
+}
+.em-choice-tiles {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-height: 25px;
+  margin-top: 3px;
+
+  .em-face {
+    width: 17px;
+    border-radius: 2px;
+    box-shadow:
+      0 1px 0 #c9cec9,
+      0 2px 0 var(--em-backing),
+      0 3px 2px #0005;
+
+    img {
+      inset: 4%;
+      width: 92%;
+      height: 92%;
+    }
+  }
+  .is-desktop & {
+    min-height: calc(30.667 * var(--u));
+    margin-top: calc(3 * var(--u));
+
+    .em-face {
+      width: calc(21 * var(--u));
+    }
+  }
+}
+/* 実際の選択の印。 */
+.em-choice-tail {
+  margin-left: 4px;
+  color: #b2c7d5;
+  font-size: max(10px, calc(13 * var(--u)));
+  line-height: 1.4;
+  white-space: nowrap;
+}
+/* 選択率か、価値の損失。損失は等級ごとに色を変え、選択率を推奨度としてその下に小さく添える。 */
+.em-choice-value {
+  color: #eff8fc;
+  font-size: calc(24 * var(--u));
+  font-weight: 500;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  small {
+    margin-left: 3px;
+    color: var(--em-muted);
+    font-size: max(10px, calc(14 * var(--u)));
+    font-weight: 400;
+  }
+  &[data-grade] {
+    text-align: right;
+
+    small {
+      display: block;
+      margin-left: 0;
+      color: #a9bfd0;
+      line-height: 1.2;
+    }
+  }
+  &[data-grade="best"] {
+    color: #b9ebce;
+  }
+  &[data-grade="near"] {
+    color: var(--em-primary);
+  }
+  &[data-grade="inaccuracy"] {
+    color: #ecd59c;
+  }
+  &[data-grade="mistake"] {
+    color: #f1b2b2;
+  }
+}
+/* もしもの局面の、元の局面での値と順位の変化。1 行に並べ、順位の変化を右端に置く。 */
+.em-scenario-compare {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid #ffffff17;
+  color: #92a9ba;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  .is-desktop & {
+    margin-top: calc(6 * var(--u));
+    padding-top: calc(5 * var(--u));
+    font-size: max(10px, calc(12 * var(--u)));
+    line-height: 1.4;
+  }
+  > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-move] {
+    flex: none;
+    margin-left: auto;
+  }
+  [data-move="up"] {
+    color: #b9ebce;
+  }
+  [data-move="down"] {
+    color: #f1b2b2;
+  }
+}
+/* 上位に入らなかった実際の選択は、点線で区切る。 */
+.is-outside {
+  margin-top: 4px;
+  border-top: 1px dashed var(--em-outline);
+}
+/* チー・ポンの行を押すと、鳴いた後の打牌へ進む。押せる目印は名前の横の小さな矢印だけにする。 */
+.is-callable {
+  cursor: pointer;
+  pointer-events: auto;
+
+  &:focus-visible {
+    outline: 3px solid var(--em-primary);
+    outline-offset: 2px;
+  }
+  .em-choice-name svg {
+    width: 1em;
+    height: 1em;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    color: #dcd2ff;
+  }
+}
+
+/*
+ * 横長の Modern で、卓の左に重ねる候補の欄。枠が画面の左右の真ん中にあっても、画面の左の端に寄せる。幅は、牌 4 枚と損失、
+ * 「打牌（ツモ切り）」を 1 行に収める。
+ */
+.em-action-candidates {
+  position: absolute;
+  z-index: 3;
+  top: var(--em-action-candidates-top, 35%);
+  left: calc(20 * var(--u) - var(--em-frame-left));
+  width: calc(184 * var(--u));
+  color: #ecf3f9;
+  pointer-events: none;
+
+  /* 見出しの文言は、もしものボタンの右の幅に収め、件数や「戻る」が同じ行に入らなければ次の行の右の端へ送る。 */
+  .em-action-heading {
+    flex-wrap: wrap;
+    margin-bottom: calc(8 * var(--u));
+  }
+  .em-action-title {
+    flex: 1 1 0;
+    min-width: min-content;
+  }
+  small,
+  .em-scenario-back {
+    margin-left: auto;
+  }
+  .em-review-list {
+    gap: calc(7 * var(--u));
+  }
+  /* 欄が収まらないときは、3 番目の候補を外す（実際の選択が上位の外にあれば、その場所に出す）。見出しの件数も、外した後の
+     数にする。 */
+  &[data-tight] :is(.is-yielding, .em-action-count:not(.is-yielded)) {
+    display: none;
+  }
+  /* 横に持った電話では、行の余白を詰めて、上家の名札の下に 3 件が収まる高さにする。 */
+  .is-small & {
+    .em-action-heading {
+      margin-bottom: calc(4 * var(--u));
+    }
+    .em-review-list {
+      gap: calc(4 * var(--u));
+    }
+    .em-action-row {
+      min-height: 0;
+      padding-block: calc(4 * var(--u));
+    }
+  }
+}
+:not([data-tight]) > .em-action-heading .is-yielded {
+  display: none;
+}
+/* 行動の名前に幅を取り、牌と値をその下の 1 行に、実際の選択の印をさらに下に並べる。 */
+.em-action-row {
+  min-height: calc(70 * var(--u));
+  padding: calc(7 * var(--u)) calc(10 * var(--u));
+  border-left: 2px solid #7898aa;
+  border-radius: 2px;
+  background: #10293bea;
+
+  &.is-callable:hover {
+    background: #173a52ea;
+  }
+  &.is-top {
+    border-left-color: #b9ebce;
+    background: #17362fea;
+
+    &.is-callable:hover {
+      background: #1d4338ea;
+    }
+  }
+  .em-review-copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 4px;
+  }
+  .em-choice-name {
+    grid-column: 1 / -1;
+    min-height: 0;
+    line-height: 1.3;
+  }
+  .em-choice-value {
+    grid-area: 2 / 2;
+    align-self: center;
+    font-size: calc(22 * var(--u));
+    font-weight: 400;
+
+    small {
+      font-size: max(10px, calc(15 * var(--u)));
+    }
+  }
+  .em-choice-tiles {
+    grid-area: 2 / 1;
+    flex-wrap: wrap;
+  }
+  .em-choice-tail {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    font-size: calc(16 * var(--u));
+    line-height: 1.3;
+    white-space: normal;
+  }
+}
+
+/* 卓の外の、解析の欄。横長の画面では卓の右に、縦の画面では卓の下に置く。 */
+.em-review-detail {
+  position: absolute;
+  z-index: 3;
+  background: var(--em-panel);
+  color: #edf3f8;
+
+  .is-desktop & {
+    inset: 0 0 0 auto;
+    width: var(--em-sidebar);
+    border-left: 1px solid var(--em-panel-line);
+
+    /* 画面が枠より縦に長いとき、欄の上に余る所も欄の色で埋める。 */
+    &::before {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: 100%;
+      left: -1px;
+      height: var(--em-frame-top);
+      border-left: inherit;
+      background: inherit;
+    }
+  }
+  .is-portrait & {
+    inset: var(--em-review-top, 550px) 0 0;
+    border-top: 1px solid var(--em-panel-line);
+  }
+}
+
+/*
+ * Sidebar の欄。上に候補、下に指標と再生の操作を並べる。指標と操作は欄の下に留め、候補の数が変わっても動かさない。候補が
+ * 多ければ候補の枠の中で送る。--edge は欄の左右の余白。
+ */
+.is-sidebar .em-review-detail {
+  --edge: calc(22 * var(--u));
+  display: flex;
+  flex-direction: column;
+  font-size: max(10px, calc(14 * var(--u)));
+  line-height: 1.4;
+}
+.em-review-candidates {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--edge) calc(14 * var(--u));
+
+  /* 見出しは枠の上に留め、送った行を隠す。 */
+  .em-action-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: calc(20 * var(--u)) 0 calc(8 * var(--u));
+    background: var(--em-panel);
+  }
+}
+.em-review-empty {
+  color: var(--em-muted);
+}
+.em-review-stats,
+.em-review-controls {
+  flex: none;
+  border-top: 1px solid #5f819c5c;
+}
+.em-review-stats {
+  padding: calc(12 * var(--u)) var(--edge);
+}
+.em-review-controls {
+  padding: calc(16 * var(--u)) var(--edge) calc(20 * var(--u));
+}
+/* 電話の画面では、欄の余白を詰めて候補の枠に高さを残し、縦の画面ではボタンを指で押せる縮尺にする。 */
+.is-sidebar:is(.is-small, .is-portrait) .em-review-detail {
+  --edge: calc(14 * var(--u));
+
+  .em-action-heading {
+    padding: calc(10 * var(--u)) 0 calc(6 * var(--u));
+  }
+  .em-review-row {
+    min-height: calc(64 * var(--u));
+  }
+  .em-review-stats {
+    padding-block: calc(6 * var(--u));
+  }
+  .em-review-controls {
+    padding-block: calc(10 * var(--u)) calc(12 * var(--u));
+  }
+}
+.is-sidebar.is-portrait .em-review-detail {
+  --u: 0.75px;
+}
+
+/* この局と対局全体の、AI 一致率・悪手率・平均損失の表。列の幅は言語によらず決め、数字の列は同じ幅にそろえる。 */
+.em-decision-summary {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    padding: calc(5 * var(--u)) 0 calc(5 * var(--u)) calc(6 * var(--u));
+    font-weight: 400;
+    line-height: 1.25;
+    text-align: right;
+
+    &:first-child {
+      width: 31%;
+    }
+  }
+  thead th {
+    color: var(--em-muted);
+    font-size: max(10px, calc(12 * var(--u)));
+    vertical-align: bottom;
+  }
+  tbody th {
+    padding-left: 0;
+    color: var(--em-secondary);
+    font-size: max(10px, calc(15 * var(--u)));
+    text-align: left;
+  }
+  small {
+    display: block;
+    color: #7891a7;
+    font-size: max(10px, calc(12 * var(--u)));
+    white-space: nowrap;
+  }
+  td {
+    color: #eff8fc;
+    font-size: calc(19 * var(--u));
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+}
+
+/* 縦の Modern の一覧。候補の代わりに直近の行動を出すこともある。 */
+.is-portrait.is-modern .em-review-detail {
+  overflow-y: auto;
+  padding: 17px 20px 20px;
+
+  .em-action-heading {
+    margin-bottom: 6px;
+  }
+  .em-review-row {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 11px;
+    min-height: 56px;
+    border-bottom: 0;
+  }
+  .em-review-rank {
+    font-size: 11px;
+  }
+  .em-choice-name {
+    font-size: 13px;
+  }
+  .em-choice-tail {
+    font-size: 11px;
+    line-height: 18px;
+  }
+  .em-choice-value {
+    font-size: 19px;
+
+    small {
+      font-size: 11px;
+    }
+    &[data-grade] small {
+      font-size: 10px;
+      line-height: 14px;
+    }
+  }
+  .em-event-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--em-row-line);
+
+    .em-choice-tiles {
+      margin-top: 0;
+    }
+  }
+}
+.em-review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+
+  h2 {
+    flex: none;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 22px;
+  }
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--em-muted);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+}
+.em-event-player {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--em-muted);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}

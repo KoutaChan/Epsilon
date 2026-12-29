@@ -37,14 +37,14 @@ function Picker({
 }) {
   const { playback, elements } = useReplay();
   return (
-    <details className={`em-${kind}-picker`} open={menu.open === kind}>
+    <details className="em-picker" open={menu.open === kind}>
       <summary
         ref={elements.control}
         className={`em-${kind}-trigger`}
         aria-label={label}
         onClick={menu.toggle(kind)}
       >
-        <span className={`em-${kind}-label`}>{current}</span>
+        <span>{current}</span>
         <ChevronDown />
       </summary>
       <div className={`em-${kind}-menu`}>

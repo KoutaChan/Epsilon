@@ -31,7 +31,7 @@ export function RotateHint() {
       aria-labelledby="em-rotate-hint-message"
     >
       <div className="em-rotate-hint-card">
-        <Smartphone className="em-rotate-hint-icon" aria-hidden="true" />
+        <Smartphone aria-hidden="true" />
         <p id="em-rotate-hint-message">{t("replay.rotateHint")}</p>
         <button type="button" autoFocus onClick={() => setHint("dismissed")}>
           {t("replay.rotateHintKeep")}

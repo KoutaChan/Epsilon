@@ -41,12 +41,12 @@ function useSpot(spot: Spot, label: string) {
 export function ScenarioPick({
   spot,
   label,
-  className,
+  className = "",
   children,
 }: {
   spot: Spot;
   label: string;
-  className: string;
+  className?: string;
   children: ReactNode;
 }) {
   const { title, choose, state } = useSpot(spot, label);

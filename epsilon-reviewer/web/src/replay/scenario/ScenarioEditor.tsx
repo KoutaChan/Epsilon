@@ -81,9 +81,7 @@ export function ScenarioEditor() {
     <section
       ref={element}
       className="em-scenario-editor"
-      data-floating={floating}
-      data-placed={!floating || place !== null}
-      style={floating && place ? place : undefined}
+      style={floating ? (place ?? { visibility: "hidden" }) : undefined}
     >
       {isTileSpot(spot) ? (
         <TileEditor spot={spot} />
@@ -165,11 +163,8 @@ function EditorFrame({
     <>
       <div className="em-scenario-editor-head">
         <strong>{title}</strong>
-        <span className="em-scenario-was">
-          {t("scenario.was", { value: was })}
-        </span>
+        <span>{t("scenario.was", { value: was })}</span>
         <button
-          className="em-scenario-close"
           aria-label={t("scenario.close")}
           title={t("scenario.close")}
           onClick={() => select(null)}
@@ -219,7 +214,7 @@ function TileEditor({ spot }: { spot: TileSpot }) {
         aria-label={t("scenario.palette")}
       >
         {tileChoices(base, table, spot).map((row, index) => (
-          <div key={index} className="em-scenario-palette-row">
+          <div key={index}>
             {row.map((choice) => (
               <PaletteTile
                 key={choice.tile}
@@ -414,11 +409,7 @@ function NukiHint({ table, seat }: { table: TableState; seat: number }) {
   return (
     <div className="em-scenario-hint">
       {t("scenario.nukiRemaining", { count: free })}
-      {reason && (
-        <span className="em-scenario-hint-reason">
-          {t(NUKI_REASONS[reason])}
-        </span>
-      )}
+      {reason && <span>{t(NUKI_REASONS[reason])}</span>}
     </div>
   );
 }

@@ -55,7 +55,7 @@ export function ImportCard({
       }}
     >
       <h2>{t("home.title")}</h2>
-      <p className="section-copy">{t("home.description")}</p>
+      <p>{t("home.description")}</p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -76,10 +76,7 @@ export function ImportCard({
             />
           </span>
         </label>
-        <button
-          className="button primary import-submit"
-          disabled={busy || !url.trim()}
-        >
+        <button className="button primary" disabled={busy || !url.trim()}>
           {busy ? (
             <LoaderCircle className="spin" />
           ) : (

@@ -1,0 +1,189 @@
+/* 解析を始める前の確認と、解析の進み。 */
+.content-card {
+  max-width: 780px;
+  margin: 10px auto 30px;
+  padding: 32px;
+  border-radius: 28px;
+  background: var(--panel);
+
+  h2 {
+    margin: 8px 0 22px;
+    font-size: 28px;
+  }
+  > .text-button {
+    margin: -10px 0 24px -8px;
+  }
+  @media (max-width: 680px) {
+    margin: 8px 0;
+    padding: 24px 20px;
+
+    h2 {
+      font-size: 25px;
+    }
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    margin: 0 auto;
+    padding: 24px;
+  }
+}
+/* 最初に見る席の選択。 */
+.player-options {
+  margin: 30px 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-bottom: 14px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  > div {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+
+    @media (max-width: 680px) {
+      grid-template-columns: 1fr;
+    }
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 54px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    text-align: left;
+
+    &[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--soft);
+    }
+  }
+  span {
+    flex: none;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  svg {
+    width: 16px;
+    margin-left: auto;
+  }
+  p {
+    margin-top: 12px;
+  }
+}
+.player-options p,
+.confirm-footer p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.confirm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+
+  @media (max-width: 680px) {
+    flex-direction: column;
+    align-items: stretch;
+
+    button {
+      margin-top: 5px;
+    }
+  }
+}
+
+.progress-card {
+  max-width: 720px;
+  padding: 46px;
+
+  > span,
+  > p {
+    color: var(--muted);
+  }
+  > span {
+    display: block;
+    font-size: 12px;
+  }
+  > p {
+    font-size: 14px;
+  }
+  @media (max-width: 680px) {
+    padding: 30px 22px;
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    max-width: 800px;
+    padding: 24px;
+  }
+}
+progress {
+  appearance: none;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  height: 7px;
+  margin-top: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--field);
+
+  &::-webkit-progress-bar {
+    background: var(--field);
+  }
+  &::-webkit-progress-value {
+    border-radius: 8px;
+    background: var(--accent);
+  }
+  &::-moz-progress-bar {
+    background: var(--accent);
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    margin-top: 20px;
+  }
+}
+.progress-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+
+  strong {
+    color: var(--text);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+}
+.progress-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 34px;
+}
+/* 解析の状態を読めなくなったときの案内。 */
+.job-connection-error {
+  margin-top: 22px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--field);
+
+  p {
+    margin-bottom: 12px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+}

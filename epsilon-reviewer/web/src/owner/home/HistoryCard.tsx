@@ -53,19 +53,19 @@ export function HistoryCard({
     <article className="history-card">
       <div className="history-card-top">
         <div>
-          <strong className="source-label">{source}</strong>
-          <span className="history-date">
+          <strong>{source}</strong>
+          <span>
             {t("history.analysedAt", {
               date: new Date(createdAt).toLocaleString(language, DATE_FORMAT),
             })}
           </span>
-          <p className="history-model">{modelLabel(model)}</p>
+          <p>{modelLabel(model)}</p>
         </div>
         <HistoryMenu source={source} busy={busy} onAction={onAction} />
       </div>
       <div className="history-card-bottom">
         <div className="history-scores">
-          <span className="score-caption">{t("history.finalScores")}</span>
+          <span>{t("history.finalScores")}</span>
           <dl>
             {players.map(({ seat, name, points }) => (
               <div key={seat}>
@@ -79,7 +79,7 @@ export function HistoryCard({
           </dl>
         </div>
         <button
-          className="button open-button"
+          className="button secondary open-button"
           disabled={busy}
           onClick={() => onAction("open")}
           aria-label={t("history.open", { source })}
@@ -134,7 +134,7 @@ function HistoryMenu({
           ({ action, icon: Icon, label }) => (
             <button
               key={action}
-              className={action === "delete" ? "danger-text" : undefined}
+              className={action === "delete" ? "error" : undefined}
               disabled={busy}
               onClick={() => {
                 close();

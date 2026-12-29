@@ -7,7 +7,6 @@ import { canEvaluateScenario } from "../model/catalog.ts";
 import { ReviewView } from "../replay/ReviewView";
 import { LanguageSelect } from "../ui/SettingSelects";
 import { useResource } from "../ui/useResource.ts";
-import "./sharing.css";
 
 const HOME = "./";
 
@@ -51,13 +50,8 @@ export function SharedReview({ resultId }: { resultId: string }) {
     );
   return (
     <main className="shared-review-state">
-      <div className="shared-review-language">
-        <LanguageSelect />
-      </div>
-      <section
-        className="shared-review-message"
-        aria-label={t("share.pageTitle")}
-      >
+      <LanguageSelect />
+      <section aria-label={t("share.pageTitle")}>
         {review.status === "loading" ? (
           <div role="status">
             <LoaderCircle className="spin" aria-hidden="true" />

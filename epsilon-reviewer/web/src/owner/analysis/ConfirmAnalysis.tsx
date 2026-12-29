@@ -28,13 +28,13 @@ export function ConfirmAnalysis({
   const seats = names.length;
   const model = models.selected(seats);
   return (
-    <section className="content-card confirm-card">
+    <section className="content-card">
       <button className="text-button" disabled={busy} onClick={onBack}>
         <ArrowLeft />
         {t("common.back")}
       </button>
       <h2>{t("confirm.title")}</h2>
-      <p className="record-caption">
+      <p>
         {t("confirm.summary", {
           source: t(`source.${source}`),
           count: roundCount,

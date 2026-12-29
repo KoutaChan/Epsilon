@@ -1,0 +1,546 @@
+/*
+ * もしもを始める・終えるボタン。大きさは見出しの文字に合わせ、見出しの 1 行目の真ん中に置く。行より高いボタンは上下に
+ * はみ出させ、行の高さは変えない。小さい画面でも指で押せるように、押せる範囲は 32px 四方より小さくしない。
+ */
+.em-scenario-toggle {
+  --size: 1.6em;
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  min-width: var(--size);
+  height: var(--size);
+  margin-block: calc((1lh - var(--size)) / 2);
+  margin-right: 0.25em;
+  padding: 0 0.5em;
+  border-radius: 5px;
+  background: var(--em-control);
+  color: #dcd2ff;
+  pointer-events: auto;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 32px);
+    height: max(100%, 32px);
+    transform: translate(-50%, -50%);
+  }
+  &:hover:not(:disabled, [aria-pressed="true"]) {
+    background: var(--em-control-hover);
+  }
+  &[aria-pressed="true"] {
+    background: #3a3168;
+    box-shadow: inset 0 0 0 1px #b8a3ffa0;
+    color: #f4f0ff;
+  }
+  svg {
+    flex: none;
+    width: 1em;
+    height: 1em;
+  }
+  span {
+    font-size: 0.85em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  /* 卓に重ねる候補欄は狭いので、印だけの小さいボタンにする。 */
+  .em-action-candidates & {
+    --size: 1.2em;
+    margin-right: 0;
+    padding: 0;
+
+    span {
+      display: none;
+    }
+  }
+  /* 縦の Modern の見出しは文字が小さいので、ボタンを指で押せる高さにする。 */
+  .is-portrait.is-modern & {
+    --size: 28px;
+    padding: 0 10px;
+
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+    span {
+      font-size: 12px;
+    }
+  }
+}
+
+/* 卓の上の当たり判定。形は、3D の牌と中央の表示から描画が求めた輪郭。 */
+.em-scenario-targets {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+
+  polygon {
+    fill: transparent;
+    stroke: transparent;
+    stroke-width: 2.5px;
+    stroke-linejoin: round;
+    pointer-events: all;
+    cursor: pointer;
+
+    &:focus {
+      outline: none;
+    }
+    &:is(:hover, :focus-visible) {
+      stroke: var(--em-primary);
+    }
+    &[data-edited="true"] {
+      stroke: var(--em-scenario);
+      filter: drop-shadow(0 0 5px #b8a3ffb0);
+    }
+    /* まだ物の無い所は、点線の枠で示す。 */
+    &[data-empty]:not(:hover) {
+      stroke: #a3dff188;
+      stroke-dasharray: 4 3;
+    }
+    &[aria-pressed="true"] {
+      stroke: #f2f6fa;
+      stroke-dasharray: none;
+      filter: drop-shadow(0 0 6px #a3dff1cc);
+    }
+  }
+}
+/* ドラ表示の、変えられる所のボタン。 */
+.em-scenario-pick {
+  flex: none;
+  border-radius: 3px;
+
+  .em-dora-count > & {
+    padding: 0 4px;
+  }
+  &:hover {
+    box-shadow: 0 0 0 2px var(--em-primary);
+  }
+  &[data-edited="true"] {
+    box-shadow:
+      0 0 0 2px var(--em-scenario),
+      0 0 10px 2px #b8a3ff99;
+  }
+  &[aria-pressed="true"] {
+    box-shadow:
+      0 0 0 2px #f2f6fa,
+      0 0 12px 3px #a3dff1aa;
+  }
+}
+
+/*
+ * もしもの操作。ドラ表示と左右対称に置き、幅と背景もそろえる。ドラ表示が画面の左の端から離れるのと同じだけ、卓の絵の右の
+ * 端（Sidebar では欄の左の端、Modern では画面の右の端）から離す。枠の右に余る幅は卓の絵が続くので、その幅の分だけ枠の
+ * 右の端より右に置く。中身が変わっても大きさは変えない。
+ */
+.em-scenario-panel {
+  --u: var(--em-scenario-unit);
+  position: absolute;
+  z-index: 6;
+  top: var(--em-hud-top, 16px);
+  right: calc(
+    var(--em-hud-inset) - var(--em-frame-right) - var(--em-frame-gap)
+  );
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(6 * var(--u));
+  width: var(--em-dora-width);
+  min-width: var(--em-scenario-width, 0);
+  padding: calc(7 * var(--u)) calc(7 * var(--u)) calc(8 * var(--u));
+  border-radius: 3px;
+  background: #081727a3;
+  box-shadow: 0 2px 4px #0003;
+  color: #dfeaf0;
+
+  .is-portrait & {
+    position: static;
+    width: auto;
+    margin-bottom: 14px;
+  }
+}
+.em-scenario-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(8 * var(--u));
+  padding: 0 calc(3 * var(--u));
+  font-size: calc(16 * var(--u));
+  line-height: 1.4;
+
+  strong {
+    flex: none;
+    color: #dcd2ff;
+    font-weight: 500;
+  }
+}
+.em-scenario-state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #b6c9d5;
+  font-size: calc(13 * var(--u));
+  white-space: nowrap;
+}
+.em-scenario-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: calc(4 * var(--u));
+}
+.em-scenario-analyse,
+.em-scenario-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(40 * var(--u));
+  border-radius: 5px;
+}
+.em-scenario-analyse {
+  gap: calc(6 * var(--u));
+  min-width: 0;
+  padding: 0 calc(8 * var(--u));
+  background: #30556e;
+  box-shadow: inset 0 0 0 1px #87b6d244;
+  color: #f2f9fd;
+  font-size: calc(15 * var(--u));
+  font-weight: 500;
+  white-space: nowrap;
+
+  &:hover:not(:disabled) {
+    background: #3a6580;
+  }
+  svg {
+    width: calc(18 * var(--u));
+    height: calc(18 * var(--u));
+  }
+}
+.em-scenario-icon {
+  width: calc(40 * var(--u));
+  color: var(--em-control-text);
+
+  &:hover:not(:disabled) {
+    background: #d6eeff18;
+  }
+  &[aria-pressed="true"] {
+    background: #3a3168;
+    box-shadow: inset 0 0 0 1px #b8a3ffa0;
+    color: #f4f0ff;
+  }
+  svg {
+    width: calc(20 * var(--u));
+    height: calc(20 * var(--u));
+  }
+}
+.em-scenario-error {
+  display: flex;
+  flex-basis: 100%;
+  gap: 0.45em;
+  padding: 0.45em 0.6em;
+  border-radius: 5px;
+  background: #6b242a59;
+  box-shadow: inset 0 0 0 1px #ff8d8547;
+  color: #ffc9c3;
+  font-size: calc(13 * var(--u));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.em-scenario-error,
+.em-scenario-warnings {
+  svg {
+    flex: none;
+    width: 1.1em;
+    height: 1.1em;
+    margin-top: 0.17em;
+  }
+}
+/* 解析の欄の、候補と指標の間に置く 1 行。左に今の状態、右に解析と 2 つのボタンを並べる。見出しの「もしも」は、候補の
+   見出しのボタンが示すので出さない。今の状態は、幅に入らなければ 2 行に折り返す。 */
+.em-scenario-panel[data-place="bar"] {
+  position: static;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: auto;
+  margin: 0 var(--edge) 6px;
+  padding: calc(4 * var(--u)) calc(4 * var(--u)) calc(4 * var(--u))
+    calc(10 * var(--u));
+  background: #3a316859;
+  box-shadow: inset 0 0 0 1px #b8a3ff47;
+
+  .em-scenario-head {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0;
+
+    strong {
+      display: none;
+    }
+  }
+  .em-scenario-state {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .em-scenario-actions {
+    grid-template-columns: auto auto auto;
+  }
+}
+
+/*
+ * 編集の欄。縦の画面では候補の一覧の場所に置く。横長の画面では、設定のメニューと同じ背景の吹き出しにして、押した所の
+ * そばに、手牌のすぐ上にある再生の操作より手前に浮かべる。
+ */
+.em-scenario-editor {
+  --u: var(--em-editor-unit);
+  display: grid;
+  gap: calc(10 * var(--u));
+  color: #e9f2f7;
+  font-size: calc(14 * var(--u));
+  line-height: 1.4;
+
+  .is-desktop & {
+    position: absolute;
+    z-index: 9;
+    width: max-content;
+    min-width: calc(220 * var(--u));
+    padding: calc(12 * var(--u));
+    border-radius: 6px;
+    background: var(--em-container);
+    box-shadow: 0 5px 20px #0005;
+  }
+}
+.em-scenario-editor-head {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--u));
+
+  strong {
+    flex: none;
+    font-size: calc(15 * var(--u));
+    font-weight: 500;
+  }
+  span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--em-muted);
+    font-size: calc(12 * var(--u));
+    white-space: nowrap;
+  }
+  button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: calc(28 * var(--u));
+    height: calc(28 * var(--u));
+    margin: calc(-4 * var(--u)) calc(-4 * var(--u)) calc(-4 * var(--u)) 0;
+    border-radius: 5px;
+    color: var(--em-secondary);
+
+    &:hover {
+      background: #ffffff12;
+    }
+  }
+  svg {
+    width: calc(18 * var(--u));
+    height: calc(18 * var(--u));
+  }
+}
+/* 手出しとツモ切りの切り替え。 */
+.em-scenario-segment {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 6px;
+  background: #0f2234;
+
+  button {
+    flex: 1;
+    padding: calc(6 * var(--u)) calc(8 * var(--u));
+    border-radius: 4px;
+    color: var(--em-secondary);
+    font-size: calc(13 * var(--u));
+
+    &:hover {
+      background: #ffffff0d;
+    }
+    &[aria-pressed="true"] {
+      background: #365770;
+      color: #f2f9fd;
+    }
+  }
+}
+.em-scenario-palette {
+  display: grid;
+  gap: calc(5 * var(--u));
+
+  > div {
+    display: flex;
+    gap: calc(3 * var(--u));
+  }
+}
+.em-scenario-tile {
+  flex: none;
+  border-radius: 3px;
+
+  .em-face {
+    width: calc(24 * var(--u));
+    box-shadow:
+      1px 2px 0 #d4c8a8,
+      1px 3px 0 var(--em-backing),
+      1px 4px 3px #03150da0;
+
+    .is-portrait & {
+      width: 29px;
+    }
+  }
+  &:hover:not(:disabled) {
+    transform: translateY(-2px);
+  }
+  &:disabled {
+    opacity: 0.22;
+    cursor: not-allowed;
+  }
+  &[aria-pressed="true"] .em-face {
+    box-shadow:
+      0 0 0 2px var(--em-primary),
+      1px 3px 0 var(--em-backing);
+  }
+}
+.em-scenario-number {
+  color: #f3d35e;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: calc(28 * var(--u));
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.em-scenario-steps {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+
+  button {
+    flex: 1;
+    height: calc(34 * var(--u));
+    padding: 0 calc(6 * var(--u));
+    border-radius: 5px;
+    background: #29465d;
+    color: #edf6fb;
+    font-variant-numeric: tabular-nums;
+
+    &:hover:not(:disabled) {
+      background: #365770;
+    }
+  }
+  .em-scenario-number {
+    min-width: 2.4ch;
+    text-align: center;
+  }
+}
+/* 残りの北の数と、増減できない理由。 */
+.em-scenario-hint {
+  color: #b6c9d5;
+  font-size: calc(12 * var(--u));
+
+  span {
+    display: block;
+    color: #f3c48f;
+  }
+}
+.em-scenario-restore {
+  justify-self: start;
+  margin: calc(-4 * var(--u)) 0 0 calc(-6 * var(--u));
+  padding: calc(4 * var(--u)) calc(6 * var(--u));
+  border-radius: 5px;
+  color: var(--em-primary);
+  font-size: calc(13 * var(--u));
+
+  &:hover:not(:disabled) {
+    background: #ffffff12;
+  }
+}
+
+/* 元の局面から変わった状況。候補の上に短い文を並べ、詳しい文はボタンで開くダイアログに出す。 */
+.em-scenario-warnings {
+  margin-bottom: 0.6em;
+  padding: 0.4em 0.6em;
+  border-radius: 5px;
+  background: #5c431859;
+  box-shadow: inset 0 0 0 1px #f3c48f47;
+  color: #fde3be;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+
+  .is-desktop & {
+    font-size: max(11px, calc(13 * var(--u)));
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  > ul > li {
+    display: flex;
+    gap: 0.45em;
+  }
+  /* 卓に重ねる候補欄はドラ表示の下に収めるので、4 行（横に持った電話では 2 行）を超える分は中で送る。 */
+  .em-action-candidates & > ul {
+    max-height: 4lh;
+    overflow-y: auto;
+  }
+  .is-small .em-action-candidates & > ul {
+    max-height: 2lh;
+  }
+  button {
+    display: flex;
+    padding: 0.3em 0;
+    color: var(--em-primary);
+  }
+}
+.em-warning-details {
+  width: min(360px, 92vw);
+  max-height: 80dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--em-container);
+  box-shadow: 0 5px 20px #0005;
+  color: #e9f2f7;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-y: auto;
+
+  &::backdrop {
+    background: #020a1399;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px 10px 16px;
+    font-size: 16px;
+  }
+  li {
+    padding: 10px 16px;
+    border-top: 1px solid #ffffff17;
+  }
+  strong {
+    color: #fde3be;
+    font-weight: 500;
+  }
+}

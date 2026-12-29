@@ -33,7 +33,6 @@ export function DoraHud() {
             <ScenarioPick
               key={index}
               spot={{ kind: "dora", index }}
-              className="em-scenario-dora"
               label={t("scenario.targetValue", {
                 target: t("scenario.dora"),
                 value: tileName(tile, t),

@@ -82,11 +82,9 @@ export function CandidateRow({
   const next = t("scenario.callNext", { action });
   const overlay = screen.layout === "desktop" && screen.style === "modern";
   const figure = (
-    <span
-      className={`${overlay ? "em-choice-rate" : "em-review-value"}${grade ? ` em-grade-${grade}` : ""}`}
-    >
+    <span className="em-choice-value" data-grade={grade}>
       {grade ? lossText(loss!) : rate}
-      <small className={grade ? "em-choice-preference" : undefined}>
+      <small>
         {grade ? t("candidate.preference", { rate }) : t("candidate.rateUnit")}
       </small>
     </span>
@@ -99,7 +97,7 @@ export function CandidateRow({
   return (
     <li
       className={[
-        overlay ? "em-action-row" : "em-review-row em-review-action",
+        overlay ? "em-action-row" : "em-review-row",
         rank === 1 && "is-top",
         outside && "is-outside",
         yielding && "is-yielding",
@@ -115,15 +113,11 @@ export function CandidateRow({
     >
       {!overlay && <span className="em-review-rank">{rank}</span>}
       <div className="em-review-copy">
-        <div className="em-choice-line">
-          <span className="em-choice-name">
-            {action}
-            {follow && (
-              <ChevronRight className="em-scenario-next" aria-hidden="true" />
-            )}
-          </span>
-          {overlay && figure}
-        </div>
+        <span className="em-choice-name">
+          {action}
+          {follow && <ChevronRight aria-hidden="true" />}
+        </span>
+        {overlay && figure}
         {(tiles.length > 0 || chosen) && (
           <div className="em-choice-tiles">
             {tiles.map((tile, index) => (

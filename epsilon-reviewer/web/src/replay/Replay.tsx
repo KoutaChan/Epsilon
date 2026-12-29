@@ -18,7 +18,7 @@ import { createTableElements } from "./table/tableElements.ts";
 import { TableOverlay } from "./table/TableOverlay";
 import { useTableRenderer } from "./table/useTableRenderer.ts";
 
-import "./styles/index.css";
+import "./replay.css";
 
 /**
  * 再生の画面。画面の形に合わせて、卓のまわりに部品を並べる。局と対局の結果の位置では、卓の上に結果の画面を重ねる。
@@ -73,33 +73,27 @@ export function Replay({
         data-stage={stage}
         aria-label={t("replay.title")}
       >
-        <div
-          className="em-device"
-          ref={elements.device}
-          {...screenProps(screen)}
-        >
-          <div className="em-app">
-            <CurrentEvent />
-            {!sidebar && <PlaybackControls />}
-            {(portrait || sidebar) && <ReviewDetail />}
-            <TableOverlay targets={table.targets} />
-            {/* 編集の吹き出しは卓の外の層に浮かべ、手牌の上にある再生の操作より手前に出す。 */}
-            {stage === "table" && !portrait && selection && (
-              <ScenarioEditor key={spotKey(selection)} />
-            )}
-            {stage === "table" && portrait && <RotateHint />}
-            {stage !== "table" && <OutcomeScreen />}
-            {stage === "table" && table.failed && (
-              <div className="render-error" role="alert">
-                <p>{t("errors.renderer_failed")}</p>
-                <button onClick={table.retry}>
-                  <RefreshCw />
-                  {t("replay.retryRenderer")}
-                </button>
-                <button onClick={back.leave}>{back.label}</button>
-              </div>
-            )}
-          </div>
+        <div ref={elements.device} {...screenProps(screen)}>
+          <CurrentEvent />
+          {!sidebar && <PlaybackControls />}
+          {(portrait || sidebar) && <ReviewDetail />}
+          <TableOverlay targets={table.targets} />
+          {/* 編集の吹き出しは卓の外の層に浮かべ、手牌の上にある再生の操作より手前に出す。 */}
+          {stage === "table" && !portrait && selection && (
+            <ScenarioEditor key={spotKey(selection)} />
+          )}
+          {stage === "table" && portrait && <RotateHint />}
+          {stage !== "table" && <OutcomeScreen />}
+          {stage === "table" && table.failed && (
+            <div className="render-error" role="alert">
+              <p>{t("errors.renderer_failed")}</p>
+              <button onClick={table.retry}>
+                <RefreshCw />
+                {t("replay.retryRenderer")}
+              </button>
+              <button onClick={back.leave}>{back.label}</button>
+            </div>
+          )}
         </div>
       </div>
     </ReplayContext>

@@ -83,7 +83,7 @@ export function AnalysisProgress({
   const players = { count: record.names.length };
   return (
     <section className="content-card progress-card">
-      <span className="eyebrow">{modelLabel(model)}</span>
+      <span>{modelLabel(model)}</span>
       <h2>
         {t(
           error === null ? TITLES[job.status] : "progress.disconnected",
@@ -109,7 +109,7 @@ export function AnalysisProgress({
       )}
       {error !== null && (
         <div className="job-connection-error" role="alert">
-          <p>{errorText(error, t)}</p>
+          <p className="error">{errorText(error, t)}</p>
           <p>{t("progress.reconnectHint")}</p>
           <button className="button secondary" onClick={refresh}>
             <RefreshCw />

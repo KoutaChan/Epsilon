@@ -10,7 +10,7 @@ import type { TableTargets } from "./renderer/types.ts";
 import { TableNarration } from "./TableNarration";
 
 /**
- * 卓に重ねる DOM。卓の絵は、描画がこの中の .em-board に合わせて描く。もしもの局面を出している間は、卓の上の文字もその
+ * 卓に重ねる DOM。描画は、この要素の位置と大きさを卓の枠として絵を描く。もしもの局面を出している間は、卓の上の文字もその
  * 局面に合わせる。
  *
  * @param targets もしもの当たり判定の形。求めていない間は null
@@ -19,25 +19,21 @@ export function TableOverlay({ targets }: { targets: TableTargets | null }) {
   const { t } = useLanguage();
   const { playback, scenario, screen, elements } = useReplay();
   return (
-    <div
-      className="em-table-surface"
+    <section
+      className="em-board"
+      ref={elements.board}
+      aria-label={t("replay.board", { round: roundName(playback.round, t) })}
       inert={playback.position.stage !== "table"}
     >
-      <section
-        className="em-board"
-        ref={elements.board}
-        aria-label={t("replay.board", { round: roundName(playback.round, t) })}
-      >
-        <DoraHud />
-        {scenario.editing && targets && <ScenarioTargets targets={targets} />}
-        <PlayerLabels />
-        {screen.layout === "desktop" && screen.style === "modern" && (
-          <CandidateColumn />
-        )}
-        {scenario.active && screen.scenarioPanel && <ScenarioPanel />}
-        <TableNarration />
-      </section>
-    </div>
+      <DoraHud />
+      {scenario.editing && targets && <ScenarioTargets targets={targets} />}
+      <PlayerLabels />
+      {screen.layout === "desktop" && screen.style === "modern" && (
+        <CandidateColumn />
+      )}
+      {scenario.active && screen.scenarioPanel && <ScenarioPanel />}
+      <TableNarration />
+    </section>
   );
 }
 

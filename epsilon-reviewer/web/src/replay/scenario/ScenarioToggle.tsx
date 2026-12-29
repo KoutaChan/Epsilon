@@ -27,7 +27,7 @@ export function ScenarioToggle() {
       onClick={toggle}
     >
       <Split aria-hidden="true" />
-      <span className="em-scenario-toggle-label">{label}</span>
+      <span>{label}</span>
     </button>
   );
 }

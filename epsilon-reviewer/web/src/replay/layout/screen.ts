@@ -50,7 +50,10 @@ export interface Screen {
   /** ドラ表示を枠の端から離す長さ（px）。 */
   readonly hudInset: number;
   readonly scenario: ScenarioPlace;
-  /** 卓の右上に開くもしもの欄の、大きさの下限（px）。ほかの所に出す形では null。 */
+  /** もしもの操作の欄と、編集の欄の縮尺。 */
+  readonly scenarioScale: number;
+  readonly editorScale: number;
+  /** 卓の右上に開くもしもの操作の欄の、大きさの下限（px）。ほかの所に出す形では null。 */
   readonly scenarioPanel: Viewport | null;
 }
 
@@ -69,7 +72,7 @@ const SMALLEST_HEIGHT = Math.round(SMALLEST_WIDTH / DESKTOP_ASPECT);
 /** 縦の配置にする画面の幅の上限（px）。 */
 const PORTRAIT_WIDTH = 680;
 
-/** Modern の候補欄の右端（縮尺が 1 のときの px。desktop.css の left と width の和）。 */
+/** Modern の候補欄の右端（縮尺が 1 のときの px。review.css の .em-action-candidates の left と width の和）。 */
 const CANDIDATE_COLUMN_RIGHT = 204;
 /**
  * Modern で、卓の左右それぞれに空ける幅（縮尺が 1 のときの px）。左は候補欄と、その右の間。右も同じだけ空けて、卓と
@@ -77,18 +80,22 @@ const CANDIDATE_COLUMN_RIGHT = 204;
  */
 export const MODERN_SIDE = CANDIDATE_COLUMN_RIGHT + 12;
 
-/** 卓の右上に開くもしもの欄の、縮尺が 1 のときの高さ（px）と、欄の中の縮尺の下限。 */
-const SCENARIO_HEIGHT = 83.4;
+/**
+ * もしもの操作と編集の欄の縮尺の下限と、右の欄の 1 行と小さい欄の縮尺。小さい画面でも、ボタンを指で押せる大きさを
+ * 保つ。
+ */
 const SCENARIO_MINIMUM_SCALE = 0.85;
-const SCENARIO_WIDTHS = { table: 200, tableSmall: 164 } as const;
 const SMALL_SCENARIO_SCALE = 0.8;
+/** 卓の右上に開くもしもの操作の欄の、縮尺が 1 のときの高さと、幅の下限（px）。 */
+const SCENARIO_HEIGHT = 83.4;
+const SCENARIO_WIDTHS = { table: 200, tableSmall: 164 } as const;
 
 /**
  * ドラ表示の牌の厚み・影・角の丸みと、牌の間・余白を決めた牌の幅（px）。牌がこれより小さい形では、それらを牌の幅に
  * 比例して小さくし、小さい牌でも同じ形に見せる。
  */
 const DORA_REFERENCE_TILE = 46;
-/** 縮尺が 1 のときの、ドラ表示の牌 5 枚の外の幅（牌の間 4 つと左右の余白）。dora.css の値の和。 */
+/** 縮尺が 1 のときの、ドラ表示の牌 5 枚の外の幅（牌の間 4 つと左右の余白）。table.css の .em-dora の値の和。 */
 const DORA_SPACING = 22;
 
 /** 画面の大きさと卓の見せ方から、画面の形を決める。 */
@@ -105,6 +112,8 @@ export function layoutScreen(viewport: Viewport, style: TableStyle): Screen {
       doraTile: 23,
       hudInset: 10,
       scenario: "head",
+      scenarioScale: 1,
+      editorScale: 1,
       scenarioPanel: null,
     };
   const frame = desktopFrame(viewport),
@@ -115,7 +124,9 @@ export function layoutScreen(viewport: Viewport, style: TableStyle): Screen {
       style === "sidebar"
         ? Math.max(Math.min(280, frame.width * 0.36), 340 * scale)
         : 0,
-    scenario = desktopScenario(style, scale, small);
+    scenario = desktopScenario(style, scale, small),
+    editorScale = Math.max(SCENARIO_MINIMUM_SCALE, scale),
+    scenarioScale = scenario === "table" ? editorScale : SMALL_SCENARIO_SCALE;
   return {
     layout: "desktop",
     style,
@@ -131,16 +142,14 @@ export function layoutScreen(viewport: Viewport, style: TableStyle): Screen {
     ),
     hudInset: 12 * scale,
     scenario,
+    scenarioScale,
+    editorScale,
     scenarioPanel:
       scenario === "bar"
         ? null
         : {
             width: SCENARIO_WIDTHS[scenario],
-            height:
-              SCENARIO_HEIGHT *
-              (scenario === "tableSmall"
-                ? SMALL_SCENARIO_SCALE
-                : Math.max(SCENARIO_MINIMUM_SCALE, scale)),
+            height: SCENARIO_HEIGHT * scenarioScale,
           },
   };
 }
@@ -177,17 +186,16 @@ function desktopScenario(style: TableStyle, scale: number, small: boolean) {
 }
 
 /**
- * .em-device に書く、CSS が画面の形を読む属性と、枠の位置・大きさ・部品の縮尺の変数。横長の sidebar では、右の欄を画面の
- * 右の端に付け、枠の右に余る幅は卓と欄の間（--em-frame-gap）に空ける。
+ * 卓と部品を並べる枠の要素に書く、画面の形の class と、枠の位置・大きさ・部品の縮尺の変数。横長の sidebar では、右の欄を
+ * 画面の右の端に付け、枠の右に余る幅は卓と欄の間（--em-frame-gap）に空ける。
  */
 export function screenProps(screen: Screen) {
-  const { layout, style, frame, scale, small, sidebar, doraTile } = screen,
+  const { layout, style, frame, small, sidebar, doraTile, scenarioPanel } =
+      screen,
     gap = sidebar > 0 ? frame.right : 0,
     doraUnit = Math.min(1, doraTile / DORA_REFERENCE_TILE);
   return {
-    "data-layout": layout,
-    "data-style": style,
-    "data-small": small || undefined,
+    className: `em-device is-${layout} is-${style}${small ? " is-small" : ""}`,
     style: {
       left: frame.left,
       top: frame.top,
@@ -197,12 +205,15 @@ export function screenProps(screen: Screen) {
       "--em-frame-right": `${frame.right - gap}px`,
       "--em-frame-top": `${frame.top}px`,
       "--em-frame-gap": `${gap}px`,
-      "--em-pc-ui-scale": String(scale),
+      "--u": `${screen.scale}px`,
       "--em-sidebar": `${sidebar}px`,
-      "--em-dora-tile": `${doraTile}px`,
-      "--em-dora-unit": String(doraUnit),
-      "--em-dora-width": `${doraTile * 5 + DORA_SPACING * doraUnit}px`,
       "--em-hud-inset": `${screen.hudInset}px`,
+      "--em-dora-tile": `${doraTile}px`,
+      "--em-dora-unit": `${doraUnit}px`,
+      "--em-dora-width": `${doraTile * 5 + DORA_SPACING * doraUnit}px`,
+      "--em-scenario-unit": `${screen.scenarioScale}px`,
+      "--em-scenario-width": scenarioPanel && `${scenarioPanel.width}px`,
+      "--em-editor-unit": `${screen.editorScale}px`,
     } as CSSProperties,
   };
 }

@@ -1,0 +1,716 @@
+/*
+ * 結果の画面。再生のタイムラインの 1 つの位置として、卓の絵に重ねて出す。解析の欄のある Sidebar では、卓の側にだけ重ね、
+ * 欄は使えるままにする。欄から開いたメニューは卓の側へはみ出すので、開いている間は欄を結果の画面より手前に置く。
+ */
+.review-root:not([data-stage="table"]) {
+  .em-dora-hud,
+  .em-player-label,
+  .is-modern .em-playback,
+  .is-modern .em-review-detail {
+    visibility: hidden;
+  }
+  .is-sidebar .em-review-detail:has(details[open]) {
+    z-index: 31;
+  }
+}
+
+/*
+ * 置き場。枠の外に余る画面も、濃い幕で覆う。幕は、字の後ろに卓の牌や点数が透けて読みにくくならないように真ん中を濃くし、
+ * 端では卓の枠が見えるように少し薄くする。中の並べ方は置き場の幅と高さで変えるので、置き場をコンテナにする。
+ */
+.em-outcome {
+  position: absolute;
+  inset: calc(-1 * var(--em-frame-top)) calc(-1 * var(--em-frame-right)) 0
+    calc(-1 * var(--em-frame-left));
+  z-index: 30;
+  container: em-outcome / size;
+  display: grid;
+  place-items: center;
+  padding: clamp(8px, 2.2vmin, 28px);
+  background: radial-gradient(
+    ellipse 75% 70% at 50% 50%,
+    #071730f9 0%,
+    #071730f6 60%,
+    #06142ae0 100%
+  );
+
+  .is-desktop.is-sidebar & {
+    right: var(--em-sidebar);
+  }
+  .is-portrait.is-sidebar & {
+    bottom: calc(100% - var(--em-review-top, 550px));
+  }
+  button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.5em;
+    min-height: max(40px, calc(54 * var(--u)));
+    padding: 0.3em 1.1em;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    color: var(--em-secondary);
+    line-height: 1.25;
+
+    &:hover {
+      background: #a3dff11f;
+      color: #edf4f9;
+    }
+    svg {
+      width: 1.2em;
+      height: 1.2em;
+    }
+    small {
+      display: block;
+      font-size: var(--text-xs);
+      font-weight: 400;
+    }
+  }
+}
+/*
+ * 枠を置かずに、字と牌だけを広い余白で並べる。字と牌の大きさは卓の部品と同じ縮尺に合わせ、置き場の幅が狭いときは、縦に
+ * 持った電話の画面に合う大きさにする。字には、読める下限の大きさを付ける。--tile-max は手の牌の幅の上限。
+ */
+.em-outcome-panel {
+  --text-xs: max(10px, calc(13 * var(--u)));
+  --text-s: max(11px, calc(15 * var(--u)));
+  --text-m: max(12px, calc(18 * var(--u)));
+  --text-l: max(15px, calc(24 * var(--u)));
+  --text-xl: max(22px, calc(38 * var(--u)));
+  --text-title: max(24px, calc(44 * var(--u)));
+  --tile-max: calc(50 * var(--u));
+  --rule: #4660768c;
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--u));
+  width: min(100%, calc(1040 * var(--u)));
+  min-width: 0;
+  min-height: 0;
+  max-height: 100%;
+  font-size: var(--text-m);
+  line-height: 1.35;
+
+  [data-outcome="match"] > & {
+    width: min(100%, calc(880 * var(--u)));
+  }
+  @container em-outcome (max-width: 620px) {
+    --u: 0.74px;
+  }
+  /* 置き場の高さが低いときと、和了が 2 つ以上あるときは、牌を少し小さくして、送らずに収まりやすくする。 */
+  @container em-outcome (max-height: 400px) {
+    --tile-max: calc(46 * var(--u));
+  }
+  :not([data-winners="1"]) > & {
+    --tile-max: calc(42 * var(--u));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    animation: em-outcome-in 160ms ease-out;
+  }
+}
+@keyframes em-outcome-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.em-outcome-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 1.2em;
+  overflow-wrap: anywhere;
+  text-align: center;
+
+  p {
+    color: #b5c9d7;
+    font-size: var(--text-s);
+    letter-spacing: 0.2em;
+  }
+  h1 {
+    outline: none;
+    font-size: var(--text-title);
+    font-weight: 600;
+    letter-spacing: 0.26em;
+    line-height: 1.15;
+  }
+}
+.em-outcome-scroll {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.em-outcome-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+
+  /* 対局の結果の操作は、1 段に入らなければ右の 3 つを次の段に送る。 */
+  [data-outcome="match"] & {
+    flex-wrap: wrap;
+  }
+  > .em-outcome-primary {
+    min-width: min(46%, calc(250 * var(--u)));
+  }
+}
+.em-outcome-final-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6em;
+  margin-left: auto;
+
+  button {
+    border-color: var(--rule);
+  }
+}
+.em-outcome .em-outcome-primary {
+  border-color: var(--em-primary);
+  background: #a3dff11a;
+  color: var(--em-primary);
+  font-weight: 600;
+
+  &:hover {
+    background: #a3dff133;
+    color: var(--em-primary);
+  }
+  span {
+    text-align: left;
+  }
+}
+
+/* 席の風の印。和了した席では水色にする。 */
+.em-seat-wind {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.7em;
+  height: 1.7em;
+  border: 1px solid #6f8598;
+  border-radius: 0.2em;
+  color: var(--em-secondary);
+  font-weight: 600;
+  line-height: 1;
+
+  :is(.em-win-who, [data-mark="win"]) & {
+    border-color: var(--em-primary);
+    color: var(--em-primary);
+  }
+}
+
+/* 局の精算。和了ごとの欄と点数を、細い線で区切って縦に並べる。 */
+.em-round-outcome,
+.em-wins {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.em-round-outcome {
+  gap: calc(14 * var(--u));
+}
+.em-wins {
+  gap: calc(16 * var(--u));
+}
+/*
+ * 和了の欄。上の段に和了した席と和了の大きさ、中の段に手、下の段に役と表示牌を並べる。
+ *
+ * 牌の幅 --tile は、手を 1 列に並べた幅（牌の幅を 1 とした比）が欄の幅に収まる大きさで、上限は --tile-max。欄が狭い
+ * ときは副露を次の列に送り、長い方の列で決める。
+ */
+.em-win {
+  container-type: inline-size;
+  display: grid;
+  grid-template:
+    "who value"
+    "hand hand"
+    "yaku indicators"
+    / minmax(0, 1fr) fit-content(58%);
+  align-items: center;
+  gap: calc(10 * var(--u)) calc(18 * var(--u));
+
+  & + & {
+    padding-top: calc(16 * var(--u));
+    border-top: 1px solid var(--rule);
+  }
+  > * {
+    --units: var(--em-result-row-units);
+    --tile: min(var(--tile-max), calc((100cqw - 3px) / var(--units)));
+    --tile-gap: calc(var(--tile) * var(--em-result-tile-gap-units));
+    --group-gap: calc(var(--tile) * var(--em-result-group-gap-units));
+    min-width: 0;
+
+    @container (max-width: 480px) {
+      --units: var(--em-result-wrap-units);
+    }
+  }
+}
+.em-win-who {
+  grid-area: who;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.2em 0.6em;
+  color: #b5c9d7;
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+
+  h2 {
+    min-width: 0;
+    color: #edf4f9;
+    font-size: var(--text-l);
+    line-height: 1.25;
+  }
+}
+.em-win-value {
+  grid-area: value;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0 0.7em;
+  color: #b5c9d7;
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.em-win-limit {
+  color: var(--em-primary);
+  font-size: var(--text-l);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+.em-win-points {
+  color: #ecd59c;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.1;
+
+  small {
+    margin-left: 0.15em;
+    font-size: var(--text-s);
+    font-weight: 500;
+  }
+}
+/* 手は下の端をそろえて並べる。和了牌の下に「和了牌」の字の分の高さ --caption を空ける。 */
+.em-result-hand {
+  --caption: calc(var(--text-xs) + 10px);
+  grid-area: hand;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--caption) var(--group-gap);
+  padding-bottom: var(--caption);
+
+  @container (max-width: 480px) {
+    flex-wrap: wrap;
+  }
+  .em-face {
+    width: var(--tile);
+  }
+}
+.em-result-closed,
+.em-result-melds {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--group-gap);
+}
+.em-result-closed {
+  position: relative;
+
+  > div {
+    flex-shrink: 0;
+    display: flex;
+    gap: var(--tile-gap);
+  }
+  /* 「和了牌」の字は和了牌の下に置き、牌の右の端にそろえる。字の枠は鳴いていない手牌の左の端から和了牌の右の端までで、
+     手牌が少なくて字が収まらないときは、左の端から右へ伸ばす。手の下にほかの字は無いので、どれとも重ならない。 */
+  .em-result-caption {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    left: 0;
+    color: var(--em-primary);
+    font-size: var(--text-xs);
+    line-height: 1;
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+.em-result-meld {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--tile-gap);
+}
+.em-result-meld-tile {
+  position: relative;
+  flex-shrink: 0;
+  width: var(--tile);
+
+  &[data-sideways="true"] {
+    width: calc(var(--tile) * 4 / 3);
+    height: var(--tile);
+
+    .em-face {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-90deg);
+    }
+  }
+}
+/* 加槓で足した牌は、鳴いた牌の上に重ねる。その分の高さを副露の上に空ける。 */
+.em-result-added-tile {
+  position: absolute;
+  inset: auto 0 calc(100% + var(--tile-gap));
+  height: var(--tile);
+}
+.em-result-melds:has(.em-result-added-tile) {
+  padding-top: calc(var(--tile) * 0.72);
+}
+/* 役の一覧。役の名前と翻を 1 行にし、行は欄の幅に入る数だけ横に並べる。 */
+.em-win-yaku {
+  grid-area: yaku;
+  align-self: start;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5em), 1fr));
+  gap: 0.15em 1.6em;
+  margin: 0;
+  font-size: var(--text-s);
+
+  > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.8em;
+    min-width: 0;
+  }
+  dt {
+    min-width: 0;
+    color: #dbe7ef;
+    overflow-wrap: anywhere;
+  }
+  [data-bonus="true"] dt {
+    color: #b5c9d7;
+  }
+  dd {
+    flex-shrink: 0;
+    margin: 0;
+    color: #ecd59c;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+/* ドラ・裏ドラの表示牌と、抜いた北。名前を上、牌を下にしたまとまりを横に並べ、入らなければ次の行に送る。牌は手牌に
+   近い大きさにする。和了が 2 つ以上あるときは、名前を牌の左に置いて縦に詰める。 */
+.em-win-indicators {
+  --tile-small: max(18px, calc(var(--tile) * 0.84));
+  grid-area: indicators;
+  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5em 1.3em;
+  color: #b5c9d7;
+  font-size: var(--text-xs);
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45em;
+    min-width: 0;
+
+    > span {
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--tile-small) * 0.06);
+      padding: 0 3px 7px 0;
+    }
+  }
+  .em-face {
+    width: var(--tile-small);
+  }
+  .em-outcome:not([data-winners="1"]) & > div {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.6em;
+  }
+}
+
+/* 席ごとの点数の増減。枠で囲まず、席ごとの列を細い線で区切って横に並べる。 */
+.em-outcome-scores {
+  .em-wins + & {
+    padding-top: calc(14 * var(--u));
+    border-top: 1px solid var(--rule);
+  }
+}
+.em-score-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template:
+      "who who"
+      "change change"
+      "total rank"
+      / minmax(0, 1fr) minmax(0, 1fr);
+    align-items: baseline;
+    justify-items: center;
+    gap: calc(2 * var(--u)) 0.8em;
+    min-width: 0;
+    padding: 0 calc(12 * var(--u));
+    white-space: nowrap;
+
+    & + & {
+      border-left: 1px solid var(--rule);
+    }
+  }
+}
+.em-score-who {
+  grid-area: who;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--text-s);
+}
+.em-score-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.em-score-mark {
+  flex: none;
+  color: #b5c9d7;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+
+  [data-mark="win"] & {
+    color: var(--em-primary);
+    font-weight: 700;
+  }
+  [data-mark="deal-in"] & {
+    color: #f1b2b2;
+  }
+  [data-mark="tenpai"] & {
+    color: #b9ebce;
+  }
+}
+.em-score-change {
+  grid-area: change;
+  color: #b5c9d7;
+  font-size: calc(var(--text-l) * 1.15);
+  font-weight: 600;
+  line-height: 1.15;
+
+  [data-change="gain"] > & {
+    color: #a5e1d1;
+  }
+  [data-change="loss"] > & {
+    color: #f1b2b2;
+  }
+}
+.em-score-total {
+  grid-area: total;
+  justify-self: end;
+  color: #dbe7ef;
+  font-size: var(--text-s);
+}
+.em-score-rank {
+  grid-area: rank;
+  justify-self: start;
+  color: #b5c9d7;
+  font-size: var(--text-xs);
+
+  &[data-rank="1"] {
+    color: #ecd59c;
+    font-weight: 700;
+  }
+}
+
+/* 対局の結果。順位、名前、最後の持ち点を 1 行に並べる。 */
+.em-final-ranking {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: 2.2em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.9em;
+    padding: calc(14 * var(--u)) calc(6 * var(--u));
+
+    & + & {
+      border-top: 1px solid var(--rule);
+    }
+  }
+  strong {
+    color: #ecd59c;
+    font-size: var(--text-xl);
+    font-weight: 600;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    small {
+      margin-left: 0.2em;
+      color: #b5c9d7;
+      font-size: var(--text-s);
+      font-weight: 500;
+    }
+  }
+}
+.em-final-rank {
+  color: #b5c9d7;
+  font-size: var(--text-xl);
+  font-weight: 500;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+
+  [data-rank="1"] > & {
+    color: #ecd59c;
+  }
+}
+.em-final-name {
+  min-width: 0;
+  font-size: var(--text-l);
+  overflow-wrap: anywhere;
+
+  small {
+    display: block;
+    color: var(--em-primary);
+    font-size: var(--text-xs);
+  }
+}
+
+/* 置き場の幅が狭いときは、点数の席ごとの列を 1 行ずつの行にして縦に並べる。 */
+@container em-outcome (max-width: 620px) {
+  .em-score-list {
+    grid-auto-flow: row;
+
+    li {
+      grid-template: "who change total rank" / minmax(0, 1fr) auto auto auto;
+      justify-items: stretch;
+      padding: 6px 0;
+
+      & + & {
+        border-top: 1px solid var(--rule);
+        border-left: 0;
+      }
+    }
+  }
+  .em-score-change,
+  .em-score-total,
+  .em-score-rank {
+    justify-self: stretch;
+    text-align: right;
+  }
+  .em-score-change {
+    min-width: 4.4em;
+    font-size: var(--text-m);
+  }
+  .em-score-total {
+    min-width: 3.9em;
+  }
+  .em-score-rank {
+    min-width: 2.2em;
+  }
+}
+/* 縦に持った電話ほどに狭いときは、和了の欄の中身を縦に並べ、対局の結果の操作を 2 段に幅いっぱいに並べる。 */
+@container em-outcome (max-width: 480px) {
+  .em-win {
+    grid-template: "who" "value" "hand" "yaku" "indicators" / minmax(0, 1fr);
+  }
+  .em-win-value {
+    justify-content: flex-start;
+  }
+  [data-outcome="match"] .em-outcome-back,
+  .em-outcome-final-actions {
+    width: 100%;
+  }
+  .em-outcome-final-actions > button {
+    flex: 1;
+  }
+}
+/* 高さのある所では、局の名前と和了の種類を上下に重ねる。和了が 1 つなら、和了の欄の中身も真ん中にそろえて縦に並べる。 */
+@container em-outcome (min-height: 521px) or (max-width: 620px) {
+  .em-outcome-header {
+    flex-direction: column;
+    align-items: center;
+    gap: 0.1em;
+
+    /* 字の間隔は最後の字の後ろにも付くので、左に同じだけ空けて真ん中にそろえる。 */
+    p {
+      padding-left: 0.2em;
+    }
+    h1 {
+      padding-left: 0.26em;
+
+      &::after {
+        content: "";
+        display: block;
+        width: calc(44 * var(--u));
+        height: 2px;
+        margin: calc(8 * var(--u)) auto 0;
+        translate: -0.13em;
+        background: var(--em-primary);
+      }
+    }
+  }
+  [data-winners="1"] {
+    .em-win {
+      grid-template: "who" "value" "hand" "yaku" "indicators" / minmax(0, 1fr);
+      justify-items: center;
+      text-align: center;
+    }
+    .em-win-who,
+    .em-win-value,
+    .em-win-indicators {
+      justify-content: center;
+    }
+    .em-win-value {
+      gap: 0 0.9em;
+    }
+    .em-win-points {
+      font-size: var(--text-title);
+    }
+    .em-result-hand {
+      justify-self: stretch;
+    }
+    .em-win-yaku {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.15em 1.8em;
+
+      > div {
+        gap: 0.5em;
+      }
+    }
+    .em-win-indicators > div {
+      align-items: center;
+
+      > div {
+        justify-content: center;
+        padding-right: 0;
+      }
+    }
+  }
+}

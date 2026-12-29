@@ -73,13 +73,7 @@ export function CandidateList() {
       {screen.layout === "portrait" && editing?.selection ? (
         <ScenarioEditor />
       ) : rows.length > 0 ? (
-        <ol
-          className={
-            all || screen.layout === "portrait"
-              ? "em-review-list"
-              : "em-action-list"
-          }
-        >
+        <ol className="em-review-list">
           {rows.map((candidate) => (
             <CandidateRow
               key={candidate.actionId}

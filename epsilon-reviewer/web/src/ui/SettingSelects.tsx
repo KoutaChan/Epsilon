@@ -13,7 +13,6 @@ import {
 /** 設定 1 つを選ぶ欄。見出しの代わりにアイコンを置く。 */
 export function SettingSelect<T extends string>({
   icon: Icon,
-  className = "",
   label,
   value,
   options,
@@ -21,7 +20,6 @@ export function SettingSelect<T extends string>({
   onSelect,
 }: {
   icon: LucideIcon;
-  className?: string;
   label: string;
   value: T;
   options: readonly { readonly id: T; readonly name: string }[];
@@ -29,7 +27,7 @@ export function SettingSelect<T extends string>({
   onSelect: (value: T) => void;
 }) {
   return (
-    <label className={`language-select ${className}`}>
+    <label className="setting-select">
       <Icon aria-hidden="true" />
       <select
         value={value}
@@ -79,7 +77,6 @@ export function TableStyleSelect() {
   return (
     <SettingSelect
       icon={PanelRight}
-      className="table-style-select"
       label={t("replay.tableStyle")}
       value={style}
       options={TABLE_STYLES.map((id) => ({ id, name: t(STYLE_NAMES[id]) }))}

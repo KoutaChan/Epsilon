@@ -13,7 +13,7 @@ export function FinalRanking() {
       {ranking(game.finalScores).map((seat, index) => {
         const rank = index + 1;
         return (
-          <li key={seat} data-rank={rank} data-perspective={seat === viewer}>
+          <li key={seat} data-rank={rank}>
             <span
               className="em-final-rank"
               aria-label={t("outcome.rank", { rank })}

@@ -1,0 +1,508 @@
+/*
+ * 再生の操作。--control はボタンの 1 辺、--glyph は絵の大きさ、--row・--body・--note はメニューの行の高さ・本文の文字・注の文字の
+ * 大きさ。横長の Modern では、手前の手牌の下に横一列に並べる。
+ */
+.em-playback {
+  --control: calc(62 * var(--u));
+  --glyph: calc(28 * var(--u));
+  --row: calc(62 * var(--u));
+  --body: calc(20 * var(--u));
+  --note: calc(16 * var(--u));
+  position: absolute;
+  z-index: 8;
+  top: var(--em-playback-top);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  height: var(--control);
+  border-radius: 7px;
+  background: #0b2033eb;
+  box-shadow:
+    inset 0 0 0 1px #8ab2c52e,
+    0 2px 4px #0003;
+
+  svg {
+    flex: none;
+  }
+}
+.em-transport,
+.em-playback-meta {
+  display: flex;
+  align-items: center;
+}
+.em-icon,
+.em-info > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8 * var(--u));
+  width: var(--control);
+  min-width: var(--control);
+  height: var(--control);
+  border-radius: 6px;
+  color: var(--em-control-text);
+
+  svg {
+    width: var(--glyph);
+    height: var(--glyph);
+  }
+}
+.em-icon[data-step] {
+  width: calc(128 * var(--u));
+}
+.em-play {
+  background: #30556e;
+  box-shadow: inset 0 0 0 1px #87b6d244;
+  color: #f2f9fd;
+}
+.em-icon:hover:not(:disabled),
+.em-info[open] > summary {
+  background: #d6eeff18;
+}
+.em-action-label {
+  font-size: calc(22 * var(--u));
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* 局と視点を選ぶメニュー。 */
+.em-picker,
+.em-info {
+  position: relative;
+  flex: none;
+}
+.em-picker {
+  > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(8 * var(--u));
+    height: var(--control);
+    border-radius: 5px;
+    background: var(--em-control);
+    color: var(--em-control-text);
+    font-size: calc(22 * var(--u));
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  > summary:hover,
+  &[open] > summary {
+    background: var(--em-control-hover);
+  }
+  svg {
+    width: calc(18 * var(--u));
+    height: calc(18 * var(--u));
+  }
+  > div {
+    position: absolute;
+    z-index: 12;
+    bottom: calc(100% + 8px);
+    left: 0;
+    max-height: min(55dvh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: calc(6 * var(--u));
+    border: 1px solid #547187;
+    border-radius: 7px;
+    background: #13283b;
+    box-shadow: 0 8px 28px #0007;
+  }
+  button {
+    display: flex;
+    align-items: center;
+    gap: calc(12 * var(--u));
+    width: 100%;
+    min-height: var(--row);
+    padding: calc(8 * var(--u)) calc(12 * var(--u));
+    border-radius: 4px;
+    color: #e9f2f7;
+    font-size: var(--body);
+    line-height: 1.5;
+    text-align: left;
+    white-space: nowrap;
+
+    &:hover {
+      background: #ffffff12;
+    }
+    &[aria-pressed="true"] {
+      background: #365770;
+    }
+    svg {
+      margin-left: auto;
+    }
+  }
+}
+.em-round-trigger {
+  width: calc(126 * var(--u));
+}
+.em-seat-trigger {
+  width: calc(108 * var(--u));
+}
+.em-round-menu {
+  width: calc(260 * var(--u));
+}
+.em-seat-menu {
+  width: calc(280 * var(--u));
+}
+.em-seat-option-wind {
+  flex: none;
+  color: #b3c9d9;
+}
+.em-seat-option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 設定のメニュー。上から、見ている席の指標、表示の切り替え、位置のつまみ、言語など、共有と戻るのボタンを並べる。 */
+.em-info-content {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  bottom: calc(70 * var(--u));
+  width: calc(340 * var(--u));
+  max-width: calc(100vw - 24px);
+  max-height: calc(var(--em-playback-top) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(16 * var(--u));
+  border-radius: 6px;
+  background: var(--em-container);
+  box-shadow: 0 5px 20px #0005;
+  font-size: var(--body);
+  line-height: 1.4;
+
+  p {
+    margin: 8px 0 12px;
+    font-size: var(--note);
+    line-height: 1.5;
+  }
+  .tile-credit {
+    margin-bottom: 0;
+    color: #9cafbf;
+  }
+}
+.em-decision-stats {
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--em-outline);
+
+  dl {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0 0;
+
+    > div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: baseline;
+      gap: 12px;
+    }
+  }
+  dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+.em-stats-player {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.em-stats-scope {
+  display: block;
+  margin-top: 4px;
+  color: var(--em-secondary);
+  font-size: 0.85em;
+}
+.em-option-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: var(--row);
+  margin: -4px 0 calc(12 * var(--u));
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--em-outline);
+  cursor: pointer;
+
+  input {
+    flex: none;
+    width: 1.4em;
+    height: 1.4em;
+    margin: 0;
+    accent-color: var(--em-primary);
+    cursor: pointer;
+  }
+}
+.em-position {
+  margin-left: 10px;
+  color: var(--em-secondary);
+  font-size: var(--note);
+  line-height: 1.5;
+}
+.em-seek-label {
+  display: block;
+  margin-top: 8px;
+  font-size: var(--note);
+  line-height: 1.5;
+}
+.em-timeline {
+  display: block;
+  width: 100%;
+  height: var(--row);
+  margin: 0;
+  accent-color: var(--em-primary);
+}
+.em-option-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* 損失の出し方を選べないときの理由。 */
+.loss-unit-note {
+  display: block;
+  max-width: 220px;
+  margin-top: 4px;
+  color: #9cafbf;
+  font-size: 11px;
+}
+.em-review-actions {
+  display: grid;
+  gap: 8px;
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px;
+    border-radius: 7px;
+    background: #29465d;
+    color: #edf6fb;
+    font-size: 14px;
+  }
+}
+
+/* 悪手と、AI の最善と違う判断へ移るボタン。 */
+.em-review-jumps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(8 * var(--u));
+  margin-bottom: calc(4 * var(--u));
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(6 * var(--u));
+    min-width: 0;
+    min-height: calc(50 * var(--u));
+    padding: 0 calc(10 * var(--u));
+    border-radius: 6px;
+    background: var(--em-control);
+    color: var(--em-control-text);
+    font-size: calc(16 * var(--u));
+    line-height: 1.2;
+    text-align: center;
+
+    &:hover:not(:disabled) {
+      background: var(--em-control-hover);
+    }
+  }
+  svg {
+    width: calc(20 * var(--u));
+    height: calc(20 * var(--u));
+  }
+}
+
+/* 横長の Modern の操作が、卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにする。 */
+@media (max-width: 669px) {
+  .is-desktop.is-modern .em-icon[data-step] {
+    width: var(--control);
+
+    .em-action-label {
+      display: none;
+    }
+  }
+}
+
+/* Sidebar では解析の欄の中に格子で並べる。欄は狭いので、文字と絵を小さくしてボタンの幅に収める。 */
+.is-sidebar .em-playback {
+  --control: calc(54 * var(--u));
+  --glyph: calc(22 * var(--u));
+  position: static;
+  transform: none;
+  display: grid;
+  gap: calc(8 * var(--u));
+  height: auto;
+  background: none;
+  box-shadow: none;
+
+  .em-transport {
+    display: contents;
+  }
+  .em-review-jumps {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+  .em-icon,
+  .em-picker > summary,
+  .em-info > summary,
+  .em-info {
+    width: 100%;
+    min-width: 0;
+  }
+  .em-icon,
+  .em-picker > summary {
+    gap: calc(4 * var(--u));
+    overflow: hidden;
+    padding: 0 calc(6 * var(--u));
+
+    span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  .em-picker > summary {
+    font-size: calc(18 * var(--u));
+
+    svg {
+      width: calc(14 * var(--u));
+      height: calc(14 * var(--u));
+    }
+  }
+  .em-action-label {
+    font-size: calc(16 * var(--u));
+  }
+  /* 局のメニューと同じく操作の左の端から開く。視点のボタンから開くと、欄からはみ出す。 */
+  .em-seat-menu {
+    left: calc(-100% - 8 * var(--u));
+  }
+  .em-info-content {
+    max-height: calc(100dvh - 340 * var(--u));
+  }
+}
+/* 横長の画面の欄では、移動のボタン、局・視点・設定、戻る・再生・進むの 4 段に並べる。 */
+.is-desktop.is-sidebar .em-playback {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+
+  .em-picker,
+  .em-icon {
+    grid-column: span 5;
+  }
+  .em-play,
+  .em-playback-meta {
+    grid-column: span 2;
+  }
+  .em-icon {
+    order: 1;
+  }
+}
+/* 縦の画面の欄では、移動のボタンの下に、残りを 1 段に並べる。局と視点は残りの幅を文言の長さに合わせて分け、ほかは指で
+   押せる幅にして印だけにする。移動の向きは文言で分かるので矢印を外し、長い文言は折り返す。 */
+.is-portrait.is-sidebar .em-playback {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) repeat(4, var(--control));
+
+  .em-action-label {
+    display: none;
+  }
+  .em-picker > summary {
+    padding: 0 2px;
+  }
+  .em-review-jumps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+    button {
+      padding: 0 4px;
+      line-height: 1.15;
+    }
+    svg {
+      display: none;
+    }
+  }
+}
+
+/* 縦の Modern では、画面の右上に 2 段に置き、メニューを下へ開く。局と視点だけの左下は空け、地を描かない。 */
+.is-portrait.is-modern .em-playback {
+  --control: 44px;
+  --glyph: 24px;
+  --row: 44px;
+  --body: 14px;
+  --note: 12px;
+  top: 16px;
+  right: 10px;
+  left: auto;
+  transform: none;
+  display: grid;
+  grid-template: repeat(2, var(--control)) / repeat(4, var(--control));
+  height: auto;
+  background: none;
+  box-shadow: none;
+  isolation: isolate;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 calc(2 * var(--control));
+    z-index: -1;
+    border-radius: 6px;
+    background: #0b2033eb;
+    box-shadow:
+      inset 0 0 0 1px #8ab2c52e,
+      0 2px 4px #0003;
+    pointer-events: none;
+  }
+  .em-transport {
+    display: contents;
+  }
+  .em-icon {
+    width: var(--control);
+  }
+  .em-icon[data-step="1"] {
+    grid-column: 3;
+  }
+  .em-action-label {
+    display: none;
+  }
+  .em-picker > summary {
+    gap: 2px;
+    width: var(--control);
+    font-size: 12px;
+
+    svg {
+      width: 10px;
+      height: 10px;
+    }
+  }
+  .em-picker > div,
+  .em-info-content {
+    top: calc(100% + 8px);
+    right: 0;
+    bottom: auto;
+    left: auto;
+  }
+  .em-picker > .em-round-menu {
+    right: calc(-3 * var(--control));
+    width: 244px;
+  }
+  .em-seat-menu {
+    width: 220px;
+  }
+  .em-info-content {
+    width: 244px;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100dvh - 132px);
+    padding: 12px;
+  }
+  .tile-credit {
+    font-size: 10px;
+  }
+}

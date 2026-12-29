@@ -19,57 +19,7 @@
 * {
   box-sizing: border-box;
 }
-body {
-  margin: 0;
-}
-button,
-input,
-select {
-  font: inherit;
-}
-button {
-  cursor: pointer;
-}
-button:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-button,
-a,
-input,
-select,
-summary {
-  touch-action: manipulation;
-}
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-summary:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
-}
-button svg,
-summary svg {
-  flex: none;
-}
-svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 1.8;
-}
-button {
-  color: inherit;
-}
-input,
-select {
-  min-width: 0;
-  color: inherit;
-}
-input::placeholder {
-  color: var(--muted);
-  opacity: 0.85;
-}
+body,
 h1,
 h2,
 h3,
@@ -78,15 +28,70 @@ p {
 }
 h2 {
   font-size: 23px;
-  line-height: 1.45;
   font-weight: 600;
+  line-height: 1.45;
+
+  @media (max-width: 680px) {
+    font-size: 21px;
+  }
 }
 h3 {
   font-size: 16px;
   line-height: 1.6;
 }
+button,
+a,
+input,
+select,
+summary {
+  touch-action: manipulation;
+
+  &:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+}
 button {
+  padding: 0;
   border: 0;
+  background: none;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+}
+input,
+select {
+  min-width: 0;
+}
+input::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+summary {
+  list-style: none;
+  cursor: pointer;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+
+  :is(button, summary) & {
+    flex: none;
+  }
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -94,5 +99,14 @@ button {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -61,17 +61,18 @@ export function WinningHand({ win }: { win: WinOutcome }) {
         className="em-result-hand"
         role="group"
         aria-label={t("outcome.winningHand")}
-        data-stacked={melds.some(({ type }) => type === "KAKAN")}
       >
         <div className="em-result-closed">
-          <div className="em-result-concealed">
+          <div>
             {hand.map((tile, index) => (
               <Tile key={index} tile={tile} />
             ))}
           </div>
-          <div className="em-result-winning-tile">
+          <div>
             <Tile tile={win.winningTile} />
-            <span>{t("outcome.winningTile")}</span>
+            <span className="em-result-caption">
+              {t("outcome.winningTile")}
+            </span>
           </div>
         </div>
         {melds.length > 0 && (
@@ -159,7 +160,7 @@ function WinningValue({ details }: { details: WinDetails }) {
         <small>{t("outcome.points")}</small>
       </span>
       {yakuman === 0 && (
-        <span className="em-win-hanfu">
+        <span>
           {fu === undefined
             ? hanText
             : t("outcome.hanFu", {
@@ -202,7 +203,7 @@ function WinningTiles({
 }) {
   if (tiles.length === 0) return null;
   return (
-    <div className="em-win-indicator" role="group" aria-label={label}>
+    <div role="group" aria-label={label}>
       <span aria-hidden="true">{label}</span>
       <div>
         {tiles.map((tile, index) => (

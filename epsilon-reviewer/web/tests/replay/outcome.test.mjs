@@ -173,33 +173,33 @@ for (const [name, step, expected, start = {}] of [
   [
     "a drawn discard",
     change("dahai", 1, { river: [0, 0, discard("5mr", "tsumogiri")] }),
-    ["action.dahaiTsumogiri", ["5mr"]],
+    ["action.tsumogiri.DAHAI", ["5mr"]],
   ],
   [
     "a riichi discard",
     change("dahai", 1, { river: [0, 0, discard("1m", "riichi")] }),
-    ["action.riichi", ["1m"]],
+    ["action.RIICHI_DAHAI", ["1m"]],
   ],
   [
     "a call",
     change("pon", 1, { melds: [1, 0, pon] }),
-    ["action.pon", ["P", "P", "P"]],
+    ["action.PON", ["P", "P", "P"]],
     { melds: [ankan] },
   ],
   [
     "an added kan after an older kan",
     change("kakan", 1, { melds: [1, 1, kakan] }),
-    ["action.kakan", ["P", "P", "P", "P"]],
+    ["action.KAKAN", ["P", "P", "P", "P"]],
     { melds: [ankan, pon] },
   ],
-  ["a kita", change("kita", 1, { nuki: 1 }), ["action.nuki", ["N"]]],
+  ["a kita", change("kita", 1, { nuki: 1 }), ["action.NUKI", ["N"]]],
   [
     "a new dora",
     event("dora", undefined, { delta: { dora: [1, 0, "2p"] } }),
     ["event.dora", ["2p"]],
   ],
-  ["a win", hora(1, 0, "5sr"), ["action.ron", ["5sr"]]],
-  ["a win by draw", hora(1, 1, "5sr"), ["action.tsumo", ["5sr"]]],
+  ["a win", hora(1, 0, "5sr"), ["action.RON_AGARI", ["5sr"]]],
+  ["a win by draw", hora(1, 1, "5sr"), ["action.TSUMO_AGARI", ["5sr"]]],
 ])
   test(`events: ${name}`, () => {
     const { rounds, positions } = game([

@@ -1,4 +1,3 @@
-import { isErrorCode } from "@epsilon-reviewer/protocol/errors";
 import type errors from "../../../language/ja/errors.json";
 import type mahjong from "../../../language/ja/mahjong.json";
 import type replay from "../../../language/ja/replay.json";
@@ -13,10 +12,13 @@ export type MessageKey =
   | keyof typeof mahjong
   | keyof typeof errors;
 
-/** 文言の中の {名前} を、渡した値で置き換える。値の無い {名前} はそのまま残す。 */
+/**
+ * キーの文言を返し、文言の中の {名前} を渡した値で置き換える。値の無い {名前} はそのまま残す。文言の無いキー（牌譜の
+ * 値から作ったキー）では、キーをそのまま返す。
+ */
 export type Translate = (
   key: MessageKey,
-  values?: Record<string, string | number>,
+  values?: Readonly<Record<string, string | number>>,
 ) => string;
 
 const PLACEHOLDER = /\{(\w+)\}/g;
@@ -28,23 +30,19 @@ const files = import.meta.glob<Record<string, string>>(
 const catalogs = new Map<string, Record<string, string>>();
 for (const [path, messages] of Object.entries(files)) {
   const id = path.split("/").at(-2)!;
-  catalogs.set(id, Object.assign(catalogs.get(id) ?? {}, messages));
+  catalogs.set(id, { ...catalogs.get(id), ...messages });
 }
-
-/** 選べる言語（language/ のフォルダーの順）。名前には、その言語の language.name の文言を使う。 */
-export const languages: readonly { id: string; name: string }[] = [
-  ...catalogs,
-].map(([id, messages]) => ({ id, name: messages["language.name"]! }));
-
 const translators = new Map(
   [...catalogs].map(([id, messages]) => [id, translatorOf(messages)]),
 );
 
-export function isLanguage(id: string): boolean {
-  return translators.has(id);
-}
+/** 選べる言語（language/ のフォルダーの順）と、その言語での呼び名。 */
+export const languages = [...catalogs].map(([id, messages]) => ({
+  id,
+  name: messages["language.name"]!,
+}));
 
-/** その言語の Translate を返す。Translate は言語ごとに 1 回だけ作る。 */
+/** その言語の Translate。同じ言語にはいつも同じ関数を返す。 */
 export function translator(language: string): Translate {
   const translate = translators.get(language);
   if (translate === undefined)
@@ -53,21 +51,8 @@ export function translator(language: string): Translate {
 }
 
 function translatorOf(messages: Readonly<Record<string, string>>): Translate {
-  return (key, values) => {
-    // キーは型で決まるが、牌譜の値から作ったキーは文言に無いことがある。そのときも画面を落とさず、キーをそのまま出す。
-    const message = messages[key] ?? catalogs.get("ja")?.[key] ?? key;
-    if (values === undefined) return message;
-    return message.replace(PLACEHOLDER, (token, name: string) =>
+  return (key, values = {}) =>
+    (messages[key] ?? key).replace(PLACEHOLDER, (token, name: string) =>
       Object.hasOwn(values, name) ? String(values[name]) : token,
     );
-  };
-}
-
-/** エラーを表す文言のキーを返す。エラーコードが無いか、知らないコードなら errors.operation_failed。 */
-export function errorKey(error: unknown): MessageKey {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? error.code
-      : undefined;
-  return isErrorCode(code) ? `errors.${code}` : "errors.operation_failed";
 }

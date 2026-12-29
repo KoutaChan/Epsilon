@@ -1,24 +1,16 @@
 import { useEffect } from "react";
-import { api } from "../client/platform";
+import { client } from "../client/platform";
 import { deviceSetting, useSetting } from "../settings/deviceSetting.ts";
-import {
-  isLanguage,
-  languages,
-  translator,
-  type Translate,
-} from "./catalog.ts";
+import { languages, translator, type Translate } from "./catalog.ts";
 
-const setting = deviceSetting(
-  "language",
-  languages.map(({ id }) => id),
-  "ja",
-);
+const LANGUAGE_IDS = languages.map(({ id }) => id);
+const setting = deviceSetting("language", LANGUAGE_IDS, "ja");
 
 export interface LanguageState {
   /** 今の言語の id。Intl の書式のロケールにもそのまま使える。 */
-  language: string;
-  t: Translate;
-  /** 言語を切り替える。デスクトップ版は設定に保存してから切り替え、保存に失敗したら Promise を reject する。 */
+  readonly language: string;
+  readonly t: Translate;
+  /** 言語を切り替える。デスクトップ版では先に設定へ保存し、保存できなければ切り替えずに reject する。 */
   setLanguage(id: string): Promise<void>;
 }
 
@@ -28,11 +20,11 @@ export function useLanguage(): LanguageState {
 }
 
 async function setLanguage(id: string): Promise<void> {
-  await api.desktop?.setLanguage(id);
+  await client.desktop?.setLanguage(id);
   setting.write(id);
 }
 
-/** 今の言語を、文書の言語とウィンドウの題名に写す。デスクトップ版では、始めにデスクトップの設定の言語へ切り替える。 */
+/** 今の言語を、文書の言語とウィンドウの題名に写す。デスクトップ版では、始めに設定の言語へ切り替える。 */
 export function useDocumentLanguage(): void {
   const { language, t } = useLanguage();
   useEffect(() => {
@@ -40,9 +32,9 @@ export function useDocumentLanguage(): void {
     document.title = t("app.title");
   }, [language, t]);
   useEffect(() => {
-    api.desktop?.settings().then(
-      (desktop) => {
-        if (isLanguage(desktop.language)) setting.write(desktop.language);
+    client.desktop?.settings().then(
+      ({ language: saved }) => {
+        if (LANGUAGE_IDS.includes(saved)) setting.write(saved);
       },
       (error: unknown) =>
         console.error("Could not read the desktop language setting.", error),

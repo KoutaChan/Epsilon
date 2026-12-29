@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { actionMessage } from "../../language/actionMessages";
+import { actionKey } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
 import { pressable } from "../../ui/pressable.ts";
 import { Tile } from "../../ui/Tile";
@@ -11,7 +11,7 @@ import { useLossFormat } from "./useLossFormat.ts";
 /** 候補の行動の名前を返す関数。 */
 export function useActionName(): (candidate: Candidate) => string {
   const { t } = useLanguage();
-  return ({ type, tsumogiri }) => t(actionMessage(type, tsumogiri));
+  return ({ type, tsumogiri }) => t(actionKey(type, tsumogiri));
 }
 
 /** 元の局面での、同じ行動の候補とその順位（1 から）。 */

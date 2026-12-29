@@ -9,7 +9,7 @@ export interface TableLabels {
   readonly loadingTiles: string;
   /** 局の短い名前。 */
   readonly round: string;
-  /** 東南西北の短い名前。 */
+  /** 席ごとの自風の 1 文字。 */
   readonly winds: readonly string[];
 }
 
@@ -19,7 +19,6 @@ export interface TableFrame {
   readonly state: TableState;
   /** 今の位置のイベント。ツモ牌が届く動きと、最後の打牌の印にだけ使う。 */
   readonly event: Pick<GameEvent, "kind" | "seat">;
-  readonly dealer: number;
   readonly viewSeat: number;
   readonly reveal: boolean;
   readonly animateDraw: boolean;

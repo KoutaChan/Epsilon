@@ -1,34 +1,32 @@
-import type { ImportedRecord } from "@epsilon-reviewer/protocol/model";
+import type {
+  ModelInfo,
+  RecordSummary,
+} from "@epsilon-reviewer/protocol/model";
 import { ArrowLeft, ArrowRight, Check, LoaderCircle } from "lucide-react";
-import { playerName, seatName, sourceLabel } from "../../language/format";
+import { useState } from "react";
+import { playerName, seatName } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
-import { ModelSelect } from "../models/ModelSelect";
-import type { Models } from "../models/useModels";
+import { ModelSelect } from "../../model/ModelSelect";
+import type { Models } from "../../model/useModels.ts";
 
-/**
- * 解析を始める前の確認の画面。席は、親を東家としたときの風で呼ぶ（解析するのは全員）。モデルは、その人数の牌譜を読めるものだけを
- * 選べ、初めはその人数で前に選んだモデルか、その人数の既定のモデルを選んでおく。
- */
+/** 解析を始める前の画面。解析するモデルと、解析結果で最初に見る席を選ぶ。席は、東 1 局の風で呼ぶ。 */
 export function ConfirmAnalysis({
-  record,
-  seat,
-  onSeat,
+  record: { source, names, roundCount },
   models,
   busy,
   onBack,
   onStart,
 }: {
-  record: ImportedRecord;
-  seat: number;
-  onSeat: (seat: number) => void;
+  record: RecordSummary;
   models: Models;
   busy: boolean;
   onBack: () => void;
-  onStart: () => void;
+  onStart: (model: ModelInfo, seat: number) => void;
 }) {
   const { t } = useLanguage();
-  const { record: summary } = record;
-  const seats = summary.names.length;
+  const [viewed, setViewed] = useState(0);
+  const seats = names.length;
+  const model = models.selected(seats);
   return (
     <section className="content-card confirm-card">
       <button className="text-button" disabled={busy} onClick={onBack}>
@@ -38,24 +36,29 @@ export function ConfirmAnalysis({
       <h2>{t("confirm.title")}</h2>
       <p className="record-caption">
         {t("confirm.summary", {
-          source: sourceLabel(summary.source, t),
-          count: summary.roundCount,
+          source: t(`source.${source}`),
+          count: roundCount,
         })}
       </p>
-      <ModelSelect models={models} id="confirm-model" seats={seats} />
+      <ModelSelect
+        models={models}
+        id="confirm-model"
+        seats={seats}
+        label={t("model.label")}
+      />
       <fieldset className="player-options">
         <legend>{t("confirm.view")}</legend>
         <div>
-          {summary.names.map((name, index) => (
+          {names.map((name, seat) => (
             <button
               type="button"
-              key={index}
-              aria-pressed={seat === index}
-              onClick={() => onSeat(index)}
+              key={seat}
+              aria-pressed={seat === viewed}
+              onClick={() => setViewed(seat)}
             >
-              <span>{seatName(index, { dealer: 0, seats }, t)}</span>
-              <strong>{playerName(name, index, t)}</strong>
-              {seat === index && <Check />}
+              <span>{seatName(seat, { dealer: 0, seats }, t)}</span>
+              <strong>{playerName(name, seat, t)}</strong>
+              {seat === viewed && <Check />}
             </button>
           ))}
         </div>
@@ -65,8 +68,8 @@ export function ConfirmAnalysis({
         <p>{t("confirm.saved")}</p>
         <button
           className="button primary"
-          onClick={onStart}
-          disabled={busy || models.selected(seats) === undefined}
+          onClick={() => model && onStart(model, viewed)}
+          disabled={busy || !model}
         >
           {busy ? (
             <LoaderCircle className="spin" />

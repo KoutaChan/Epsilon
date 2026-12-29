@@ -1,12 +1,9 @@
 import { ArrowLeft, MoreHorizontal, Share2 } from "lucide-react";
 import { useLanguage } from "../../language/useLanguage";
 import { useSetting } from "../../settings/deviceSetting.ts";
-import {
-  LanguageSelect,
-  LossUnitSelect,
-  TableStyleSelect,
-} from "../../settings/SettingSelects";
 import { playerNames } from "../../settings/settings.ts";
+import { LanguageSelect, TableStyleSelect } from "../../ui/SettingSelects";
+import { LossUnitSelect } from "../review/LossUnitSelect";
 import { MatchStatistics } from "../review/Statistics";
 import { useReplay } from "../ReplayContext.ts";
 import type { PlaybackMenu } from "./usePlaybackMenu.ts";
@@ -83,7 +80,7 @@ export function OptionsMenu({ menu }: { menu: PlaybackMenu }) {
         <div className="em-option-selects">
           <LanguageSelect />
           <TableStyleSelect />
-          <LossUnitSelect reward={game.model.reward} />
+          <LossUnitSelect />
         </div>
         <p>
           {t("replay.modelName", {

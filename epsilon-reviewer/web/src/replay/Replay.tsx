@@ -8,13 +8,12 @@ import { useScreen } from "./layout/useScreen.ts";
 import { OutcomeScreen } from "./outcome/OutcomeScreen";
 import { PlaybackControls } from "./playback/PlaybackControls";
 import { usePlayback } from "./playback/usePlayback.ts";
-import { ReplayContext } from "./ReplayContext.ts";
+import { ReplayContext, type ReplayState } from "./ReplayContext.ts";
 import { CurrentEvent } from "./review/Events";
 import { ReviewDetail } from "./review/ReviewDetail";
-import type { ScenarioClient } from "./reviewEntry.ts";
 import { spotKey } from "./scenario/edit.ts";
 import { ScenarioEditor } from "./scenario/ScenarioEditor";
-import { useScenario } from "./scenario/useScenario.ts";
+import { useScenario, type EvaluateScenario } from "./scenario/useScenario.ts";
 import { createTableElements } from "./table/tableElements.ts";
 import { TableOverlay } from "./table/TableOverlay";
 import { useTableRenderer } from "./table/useTableRenderer.ts";
@@ -25,28 +24,28 @@ import "./styles/index.css";
  * 再生の画面。画面の形に合わせて、卓のまわりに部品を並べる。局と対局の結果の位置では、卓の上に結果の画面を重ねる。
  *
  * @param initialSeat 最初に見る席
- * @param client もしもの解析を頼む先。もしもを使えない画面では null
+ * @param evaluate もしもを使えない画面では null
  * @param onShare 共有の画面を開く。共有できない画面では null
  */
 export function Replay({
   game,
   initialSeat,
-  client,
+  evaluate,
   onShare,
   back,
 }: {
   game: Game;
   initialSeat: number;
-  client: ScenarioClient | null;
+  evaluate: EvaluateScenario | null;
   onShare: (() => void) | null;
-  back: { readonly label: string; readonly leave: () => void };
+  back: ReplayState["back"];
 }) {
   const { t } = useLanguage();
   const [elements] = useState(createTableElements);
   const screen = useScreen(elements.root);
   const sidebar = screen.style === "sidebar";
   const playback = usePlayback(game, initialSeat, sidebar);
-  const scenario = useScenario(playback, client);
+  const scenario = useScenario(playback, evaluate);
   const table = useTableRenderer(
     elements,
     playback,

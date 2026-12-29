@@ -1,42 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+/** 続けて 1 つずつ行う操作の状態。 */
 export interface Task {
-  busy: boolean;
-  error: unknown;
+  readonly busy: boolean;
+  /** 最後の操作の失敗。無ければ null。 */
+  readonly error: unknown;
   clearError(): void;
-  /** 前の実行を置き換えて実行する。結果・失敗・実行中かどうかを反映するのは最後に始めた実行だけで、画面が消えた後は何も反映しない。 */
-  run<T>(
-    operation: () => Promise<T>,
-    complete?: (value: T) => void,
-  ): Promise<void>;
+  /** 操作を始める。前の操作が済んでいなければ、その結果も失敗も捨てる。部品を外した後の結果も捨てる。 */
+  run<T>(operation: () => Promise<T>, complete?: (value: T) => void): void;
 }
 
 export function useTask(): Task {
-  const generation = useRef(0);
+  const latest = useRef<object | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(
     () => () => {
-      generation.current++;
+      latest.current = null;
     },
     [],
   );
-  const run = useCallback(
-    async <T>(operation: () => Promise<T>, complete?: (value: T) => void) => {
-      const id = ++generation.current;
-      setBusy(true);
-      setError(null);
-      try {
-        const value = await operation();
-        if (generation.current === id) complete?.(value);
-      } catch (cause) {
-        if (generation.current === id) setError(cause);
-      } finally {
-        if (generation.current === id) setBusy(false);
-      }
-    },
-    [],
-  );
-  const clearError = useCallback(() => setError(null), []);
-  return { busy, error, clearError, run };
+  const run = <T>(
+    operation: () => Promise<T>,
+    complete?: (value: T) => void,
+  ) => {
+    const ticket = (latest.current = {});
+    const settle = (finish: () => void) => {
+      if (latest.current !== ticket) return;
+      setBusy(false);
+      finish();
+    };
+    setBusy(true);
+    setError(null);
+    operation().then(
+      (value) => settle(() => complete?.(value)),
+      (cause: unknown) => settle(() => setError(cause)),
+    );
+  };
+  return { busy, error, clearError: () => setError(null), run };
 }

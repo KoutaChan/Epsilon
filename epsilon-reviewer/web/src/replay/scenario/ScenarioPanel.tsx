@@ -1,6 +1,7 @@
 import { CircleAlert, Eye, LoaderCircle, RotateCcw } from "lucide-react";
-import { errorKey, type MessageKey } from "../../language/catalog";
-import { seatName } from "../../language/format";
+import { ApiError } from "../../client/errors.ts";
+import type { MessageKey } from "../../language/catalog.ts";
+import { errorText, seatName } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
 import { useReplay } from "../ReplayContext.ts";
 import type { ScenarioStatus } from "./useScenario.ts";
@@ -83,15 +84,11 @@ export function ScenarioPanel() {
 /** 解析できなかった理由。北抜きを増やした局面を断られたときは、確かめる所を添える。 */
 function Failure({ error, addsKita }: { error: unknown; addsKita: boolean }) {
   const { t } = useLanguage();
-  const key = errorKey(error);
+  const refused = error instanceof ApiError && error.code === "invalid_edit";
   return (
     <p className="em-scenario-error" role="alert">
       <CircleAlert aria-hidden="true" />
-      {t(
-        addsKita && key === "errors.invalid_edit"
-          ? "scenario.kitaEditFailed"
-          : key,
-      )}
+      {addsKita && refused ? t("scenario.kitaEditFailed") : errorText(error, t)}
     </p>
   );
 }

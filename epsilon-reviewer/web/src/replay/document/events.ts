@@ -1,6 +1,6 @@
 import type { EventKind } from "@epsilon-reviewer/protocol/result";
-import { actionMessage } from "../../language/actionMessages.ts";
 import type { MessageKey } from "../../language/catalog.ts";
+import { actionKey } from "../../language/format.ts";
 import { BACK } from "../../ui/tileAssets.ts";
 import type { Position, Round, WinOutcome } from "./types.ts";
 
@@ -38,34 +38,37 @@ export function describeEvent(
   switch (kind) {
     case "hora": {
       const { actor, target, winningTile } = outcomes[0] as WinOutcome;
-      return line(actor === target ? "action.tsumo" : "action.ron", [
-        winningTile,
-      ]);
+      return line(
+        actor === target ? "action.TSUMO_AGARI" : "action.RON_AGARI",
+        [winningTile],
+      );
     }
     case "tsumo":
       return line("replay.draw", [sees(seat) ? player.draw! : BACK]);
     case "dahai": {
       const { tile, riichi, tsumogiri } = player.river.at(-1)!;
       return line(
-        actionMessage(riichi ? "RIICHI_DAHAI" : "DAHAI", tsumogiri ?? false),
+        actionKey(riichi ? "RIICHI_DAHAI" : "DAHAI", tsumogiri ?? false),
         [tile],
       );
     }
     case "chi":
     case "pon":
     case "daiminkan":
-    case "ankan":
-      return line(`action.${kind}`, player.melds.at(-1)!.tiles);
+    case "ankan": {
+      const { type, tiles } = player.melds.at(-1)!;
+      return line(`action.${type}`, tiles);
+    }
     case "kakan": {
       const before = round.tables[frame - 1]!.players[seat]!.melds;
       const added = player.melds.find(
         ({ type }, index) =>
           type === "KAKAN" && before[index]?.type !== "KAKAN",
       )!;
-      return line("action.kakan", added.tiles);
+      return line("action.KAKAN", added.tiles);
     }
     case "kita":
-      return line("action.nuki", ["N"]);
+      return line("action.NUKI", ["N"]);
     case "dora":
       return line("event.dora", [table.dora.at(-1)!]);
     default:

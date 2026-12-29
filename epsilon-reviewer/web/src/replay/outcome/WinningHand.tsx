@@ -1,8 +1,7 @@
 import type { Meld, WinDetails } from "@epsilon-reviewer/protocol/result";
 import type { CSSProperties } from "react";
-import { actionMessageKeys } from "../../language/actionMessages";
 import { useLanguage } from "../../language/useLanguage";
-import { yakuLabel } from "../../language/yakuMessages";
+import { yakuName } from "../../language/format.ts";
 import { Tile } from "../../ui/Tile";
 import { meldFace } from "../../ui/tileAssets.ts";
 import { limitName, winMethod } from "../document/outcome.ts";
@@ -110,7 +109,7 @@ function WinningMeld({ meld }: { meld: Meld }) {
     <div
       className="em-result-meld"
       role="group"
-      aria-label={t(actionMessageKeys[meld.type])}
+      aria-label={t(`action.${meld.type}`)}
     >
       {meld.tiles.map((_, index) => {
         if (index === added) return null;
@@ -181,7 +180,7 @@ function WinningYaku({ yaku }: Pick<WinDetails, "yaku">) {
     <dl className="em-win-yaku" aria-label={t("outcome.yaku")}>
       {yaku.map(({ code, han, yakuman }, index) => (
         <div key={index} data-bonus={code.endsWith("DORA")}>
-          <dt>{yakuLabel(code, t)}</dt>
+          <dt>{yakuName(code, t)}</dt>
           <dd>
             {yakuman > 0
               ? yakumanName(yakuman)

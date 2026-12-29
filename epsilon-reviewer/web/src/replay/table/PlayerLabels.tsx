@@ -1,6 +1,6 @@
-import { seatName, windName } from "../../language/format";
+import { seatName, seatWind } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
-import { SEAT_SLOTS, slottedSeats, windIndex } from "../document/seats.ts";
+import { SEAT_SLOTS, slottedSeats } from "../document/seats.ts";
 import { useReplay } from "../ReplayContext.ts";
 import { usePlayerName } from "../usePlayerName.ts";
 
@@ -35,9 +35,7 @@ export function PlayerLabels() {
           score: score.toLocaleString(language),
         })}
       >
-        <span className="em-player-wind">
-          {windName(windIndex(seat, round.dealer, round.seats), t, true)}
-        </span>
+        <span className="em-player-wind">{seatWind(seat, round, t, true)}</span>
         <span className="em-player-name">{nameOf(seat)}</span>
         {/* 名札は局面ごとに置き直さないので、立直していない席にも見えない文字を置き、描画が文字の幅を測れるようにする。 */}
         <span

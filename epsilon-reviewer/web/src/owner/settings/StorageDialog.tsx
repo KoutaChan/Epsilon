@@ -1,11 +1,11 @@
-import { api } from "../../client/platform";
-import { Dialog } from "../../ui/Dialog";
+import { client } from "../../client/platform";
 import { useLanguage } from "../../language/useLanguage";
+import { Dialog } from "../../ui/Dialog";
 
-/** 保存する情報の説明。保存先と送信するものの説明文は、Web 版とデスクトップ版で違う。 */
+/** 何をどこに保存するかの説明。 */
 export function StorageDialog({ onClose }: { onClose: () => void }) {
   const { t } = useLanguage();
-  const desktop = api.platform === "desktop";
+  const web = client.desktop === null;
   return (
     <Dialog title={t("storage.title")} onClose={onClose}>
       <dl className="stored-fields">
@@ -19,10 +19,10 @@ export function StorageDialog({ onClose }: { onClose: () => void }) {
         </div>
       </dl>
       <h3>{t("storage.location")}</h3>
-      <p>{t(desktop ? "storage.desktop" : "storage.web")}</p>
-      <p>{t(desktop ? "storage.desktopTransfer" : "storage.cookie")}</p>
+      <p>{t(web ? "storage.web" : "storage.desktop")}</p>
+      <p>{t(web ? "storage.cookie" : "storage.desktopTransfer")}</p>
       <p>{t("storage.delete")}</p>
-      {!desktop && <p>{t("storage.sharing")}</p>}
+      {web && <p>{t("storage.sharing")}</p>}
       <div className="dialog-actions">
         <button className="button" onClick={onClose}>
           {t("common.close")}

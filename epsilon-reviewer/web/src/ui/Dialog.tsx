@@ -1,8 +1,8 @@
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLanguage } from "../language/useLanguage";
 
-/** モーダルのダイアログ。表示したときに showModal で開き、閉じたらフォーカスを元の要素へ戻す。Esc と背景のクリックでは onClose を呼ぶ。 */
+/** 表示している間だけ開くモーダルのダイアログ。閉じるボタン・Esc・背景のクリックで onClose を呼ぶ。 */
 export function Dialog({
   title,
   children,
@@ -13,24 +13,17 @@ export function Dialog({
   onClose: () => void;
 }) {
   const { t } = useLanguage();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog === null) return;
-    const trigger =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      trigger?.focus();
-    };
+  const dialog = useRef<HTMLDialogElement>(null);
+  // DOM から外れる前に閉じる。閉じたとき、ブラウザーが開く前の要素へフォーカスを戻す。
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
   }, []);
   return (
     <dialog
       className="dialog"
-      ref={ref}
+      ref={dialog}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();

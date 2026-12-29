@@ -41,13 +41,14 @@ const at = (index) => ({
 /** もしもを始めたフックと、サーバへの要求。要求は、queries の answer か refuse を呼ぶまで返らない。 */
 async function open(t, playback = at(1)) {
   const queries = [];
-  const client = {
-    evaluate: (query, signal) =>
-      new Promise((resolve, reject) =>
-        queries.push({ query, signal, answer: resolve, refuse: reject }),
-      ),
-  };
-  const hook = await mountHook((value) => useScenario(value, client), playback);
+  const evaluate = (query, signal) =>
+    new Promise((resolve, reject) =>
+      queries.push({ query, signal, answer: resolve, refuse: reject }),
+    );
+  const hook = await mountHook(
+    (value) => useScenario(value, evaluate),
+    playback,
+  );
   t.after(hook.unmount);
   await hook.act(() => hook.current.toggle());
   const setDora = (tile) =>

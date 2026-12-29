@@ -1,6 +1,6 @@
 import type { TableState } from "@epsilon-reviewer/protocol/result";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { roundName, windName } from "../../language/format";
+import { roundName, seatWind } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
 import type { Game } from "../document/types.ts";
 import type { Screen } from "../layout/screen.ts";
@@ -66,15 +66,14 @@ export function useTableRenderer(
       remaining: t("replay.remaining"),
       loadingTiles: t("replay.loadingTiles"),
       round: roundName(round, t, true),
-      winds: [0, 1, 2, 3].map((wind) => windName(wind, t, true)),
+      winds: game.names.map((_, seat) => seatWind(seat, round, t, true)),
     }),
-    [t, round],
+    [t, game, round],
   );
   useEffect(() => {
     renderer.current?.update({
       state,
       event,
-      dealer: round.dealer,
       viewSeat: seat,
       reveal,
       animateDraw,
@@ -86,7 +85,6 @@ export function useTableRenderer(
     generation,
     state,
     event,
-    round,
     seat,
     reveal,
     animateDraw,

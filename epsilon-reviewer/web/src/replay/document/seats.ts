@@ -20,11 +20,6 @@ export function slottedSeats(
   );
 }
 
-/** 席の自風。東から数えた順番（0..3）。 */
-export function windIndex(seat: number, dealer: number, seats: number): number {
-  return (seat - dealer + seats) % seats;
-}
-
 /** 親から順に並べた席の番号。 */
 export function seatsFromDealer(dealer: number, seats: number): number[] {
   return Array.from(

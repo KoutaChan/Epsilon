@@ -1,10 +1,10 @@
-import { bridgeTransport } from "./bridgeTransport.ts";
-import { createApi } from "./client.ts";
-import { httpTransport } from "./httpTransport.ts";
+import { desktopOf, sendThrough } from "./bridge.ts";
+import { createClient } from "./client.ts";
+import { sendHttp } from "./http.ts";
 
-/** 画面全体で使う API。送り方は起動時に 1 回だけ選び、preload のブリッジがあればデスクトップのブリッジ、無ければ HTTP で送る。 */
-export const api = createApi(
-  window.epsilonReviewer
-    ? bridgeTransport(window.epsilonReviewer)
-    : httpTransport(),
-);
+const bridge = window.epsilonReviewer;
+
+/** 画面全体で使うクライアント。デスクトップ版の画面には、preload の置いたブリッジがある。 */
+export const client = bridge
+  ? createClient(sendThrough(bridge), desktopOf(bridge))
+  : createClient(sendHttp, null);

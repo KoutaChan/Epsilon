@@ -1,12 +1,12 @@
 import type { TableState } from "@epsilon-reviewer/protocol/result";
 import type {
+  ScenarioAnswer,
   ScenarioQuery,
   ScenarioWarning,
 } from "@epsilon-reviewer/protocol/scenario";
 import { useEffect, useMemo, useState } from "react";
 import { readCandidates, type Candidate } from "../document/candidates.ts";
 import type { Playback } from "../playback/usePlayback.ts";
-import type { ScenarioClient } from "../reviewEntry.ts";
 import {
   arrangeHand,
   changedSpots,
@@ -15,6 +15,12 @@ import {
   type Spot,
 } from "./edit.ts";
 import type { ScenarioBase } from "./limits.ts";
+
+/** もしもの局面の解析をサーバに頼む関数。 */
+export type EvaluateScenario = (
+  query: ScenarioQuery,
+  signal: AbortSignal,
+) => Promise<ScenarioAnswer>;
 
 /** サーバへの 1 つの要求の結果。 */
 type Evaluation =
@@ -132,10 +138,10 @@ const finished = (result: Evaluation | undefined) =>
 const failed = (result: Evaluation | undefined) =>
   result?.status === "error" ? result : null;
 
-/** @param client もしもの解析を頼む先。無ければ、もしもは始められない */
+/** @param evaluate 無ければ、もしもは始められない */
 export function useScenario(
   playback: Playback,
-  client: ScenarioClient | null,
+  evaluate: EvaluateScenario | null,
 ): Scenario {
   const { game, round, index, seat, decision, dispatch } = playback;
   const original = playback.table;
@@ -143,7 +149,7 @@ export function useScenario(
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(
     () => new Map(),
   );
-  const requests = useRequests(client, game.temperature);
+  const requests = useRequests(evaluate, game.temperature);
 
   const key = `${index}:${seat}`;
   const [view, setView] = useState<View>({ key, ...EDITED });
@@ -211,7 +217,7 @@ export function useScenario(
   });
 
   return {
-    available: client !== null,
+    available: evaluate !== null,
     active,
     hasDecision: decision !== null,
     toggle: () => {
@@ -306,7 +312,7 @@ function analysisStatus(
 
 /** もしもの要求。同じ slot の前の要求と、画面を閉じた後の要求は取り消し、取り消した要求の結果は渡さない。 */
 function useRequests(
-  client: ScenarioClient | null,
+  evaluate: EvaluateScenario | null,
   temperature: number | undefined,
 ) {
   const [pending] = useState(() => new Map<string, AbortController>());
@@ -325,8 +331,7 @@ function useRequests(
     cancel(slot);
     const controller = new AbortController();
     pending.set(slot, controller);
-    client!
-      .evaluate(query, controller.signal)
+    evaluate!(query, controller.signal)
       .then(
         (answer): Evaluation => ({
           status: "done",

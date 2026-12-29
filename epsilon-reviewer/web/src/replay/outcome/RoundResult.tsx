@@ -1,8 +1,8 @@
 import type { MessageKey } from "../../language/catalog";
-import { seatName, windName } from "../../language/format";
+import { seatName, seatWind } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
 import type { RoundSummary, SeatMark } from "../document/outcome.ts";
-import { seatsFromDealer, windIndex } from "../document/seats.ts";
+import { seatsFromDealer } from "../document/seats.ts";
 import { useReplay } from "../ReplayContext.ts";
 import { usePlayerName } from "../usePlayerName.ts";
 import { WinningHand } from "./WinningHand";
@@ -92,7 +92,7 @@ export function SeatWind({ seat }: { seat: number }) {
       role="img"
       aria-label={seatName(seat, round, t)}
     >
-      {windName(windIndex(seat, round.dealer, round.seats), t, true)}
+      {seatWind(seat, round, t, true)}
     </span>
   );
 }

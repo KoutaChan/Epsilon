@@ -1,35 +1,45 @@
+import type { ImportedRecord } from "@epsilon-reviewer/protocol/model";
 import { ArrowRight, Link, LoaderCircle, Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import { client } from "../../client/platform";
 import { useLanguage } from "../../language/useLanguage";
-import { choosableSeats } from "../models/availability";
-import { ModelSelect } from "../models/ModelSelect";
-import type { Models } from "../models/useModels";
+import { ModelSelect } from "../../model/ModelSelect";
+import { usableModels } from "../../model/catalog.ts";
+import type { Models } from "../../model/useModels.ts";
 
-/** ファイルの選択で選べる牌譜の拡張子（mjai・天鳳の XML・雀魂。gzip で圧縮したものも選べる）。 */
+/** 選べる牌譜のファイルの拡張子（mjai・天鳳の XML・雀魂と、それを gzip にした物）。 */
 const RECORD_FILE_TYPES =
   ".jsonl,.mjson,.mjai,.gz,.xml,.json,.bin,.dat,.majsoul";
+/** 牌譜の人数。 */
+const SEAT_COUNTS = [4, 3];
 
 /**
- * 牌譜を取り込むカード。天鳳の URL か、牌譜のファイル（選ぶかドロップする）から取り込む。使えるモデルが 2 つ以上ある人数ごとに、
- * モデルを選ぶ欄を出す。選んだモデルは、その人数の牌譜の確認の画面で初めから選ばれる。
+ * 牌譜を取り込む欄。天鳳の URL か、選ぶかドロップしたファイルから取り込む。使えるモデルが 2 つ以上ある人数では、
+ * 解析に使うモデルを先に選べる。
+ *
+ * @param onImport 取り込みを渡す。渡された側が始める
  */
 export function ImportCard({
   busy,
   models,
-  onFile,
-  onUrl,
+  onImport,
 }: {
   busy: boolean;
   models: Models;
-  onFile: (file: File) => void;
-  onUrl: (url: string) => void;
+  onImport: (load: () => Promise<ImportedRecord>) => void;
 }) {
   const { t } = useLanguage();
   const [url, setUrl] = useState("");
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const { catalog } = models;
   const choosable =
-    models.state.status === "ready" ? choosableSeats(models.state.value) : [];
+    catalog.status === "ready"
+      ? SEAT_COUNTS.filter((seats) => usableModels(catalog.value, seats)[1])
+      : [];
+  const importFile = (file: File | undefined) => {
+    if (file && !busy) onImport(() => client.importFile(file));
+  };
   return (
     <section
       className={`import-card ${dragging ? "dragging" : ""}`}
@@ -41,8 +51,7 @@ export function ImportCard({
       onDrop={(event) => {
         event.preventDefault();
         setDragging(false);
-        const file = event.dataTransfer.files[0];
-        if (!busy && file) onFile(file);
+        importFile(event.dataTransfer.files[0]);
       }}
     >
       <h2>{t("home.title")}</h2>
@@ -50,7 +59,7 @@ export function ImportCard({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          onUrl(url.trim());
+          onImport(() => client.send("importTenhou", { url: url.trim() }));
         }}
       >
         <label className="filled-field">
@@ -84,7 +93,7 @@ export function ImportCard({
       <div className="file-row">
         <button
           className="button secondary"
-          onClick={() => fileInput.current?.click()}
+          onClick={() => fileInput.current!.click()}
           disabled={busy}
         >
           <Upload />
@@ -97,8 +106,8 @@ export function ImportCard({
           accept={RECORD_FILE_TYPES}
           hidden
           onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (file) onFile(file);
+            importFile(event.target.files?.[0]);
+            // 同じファイルをもう一度選んでも、change が起きるようにする。
             event.currentTarget.value = "";
           }}
         />

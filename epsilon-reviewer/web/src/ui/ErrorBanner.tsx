@@ -1,6 +1,5 @@
 import { CircleAlert } from "lucide-react";
-import { resultErrorDetail } from "../client/errors";
-import { errorKey } from "../language/catalog";
+import { errorText } from "../language/format.ts";
 import { useLanguage } from "../language/useLanguage";
 
 export function ErrorBanner({
@@ -14,9 +13,7 @@ export function ErrorBanner({
   return (
     <div className="error-banner" role="alert">
       <CircleAlert />
-      <span>
-        {t(errorKey(error))} {resultErrorDetail(error)}
-      </span>
+      <span>{errorText(error, t)}</span>
       <button className="text-button" onClick={onClose}>
         {t("common.close")}
       </button>

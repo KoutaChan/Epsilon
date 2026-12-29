@@ -6,7 +6,7 @@ import {
   PlaneGeometry,
   SRGBColorSpace,
 } from "three";
-import { slottedSeats, windIndex } from "../../../document/seats.ts";
+import { slottedSeats } from "../../../document/seats.ts";
 import {
   DISPLAY,
   DISPLAY_CASE,
@@ -41,9 +41,7 @@ export interface CenterDisplay {
   /** 表示と台。リーチ棒もこの子にする。 */
   readonly group: Group;
   readonly screen: Mesh;
-  paint(
-    frame: Pick<TableFrame, "state" | "dealer" | "viewSeat" | "labels">,
-  ): void;
+  paint(frame: Pick<TableFrame, "state" | "viewSeat" | "labels">): void;
 }
 
 export function createCenterDisplay(
@@ -84,7 +82,7 @@ export function createCenterDisplay(
   return {
     group,
     screen,
-    paint({ state, dealer, viewSeat, labels }) {
+    paint({ state, viewSeat, labels }) {
       const { players, activeSeat, remaining } = state;
       paintPanel(context);
       for (const { slot, seat } of slottedSeats(viewSeat, players.length)) {
@@ -94,7 +92,7 @@ export function createCenterDisplay(
         context.rotate(-angle);
         paintSeat(
           context,
-          labels.winds[windIndex(seat, dealer, players.length)]!,
+          labels.winds[seat]!,
           players[seat]!.score,
           activeSeat === seat,
         );

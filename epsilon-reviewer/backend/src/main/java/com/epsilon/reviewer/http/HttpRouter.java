@@ -133,7 +133,10 @@ final class HttpRouter implements HttpHandler {
     else if (exchange.accepts("gzip")) {
       headers.set("Content-Encoding", "gzip");
       exchange.send(200, gzip);
-    } else exchange.stream(200, new GZIPInputStream(new ByteArrayInputStream(gzip)));
+    } else
+      try (var text = new GZIPInputStream(new ByteArrayInputStream(gzip))) {
+        exchange.stream(200, text);
+      }
   }
 
   private static void attachment(Exchange exchange, StoredResult result) throws IOException {

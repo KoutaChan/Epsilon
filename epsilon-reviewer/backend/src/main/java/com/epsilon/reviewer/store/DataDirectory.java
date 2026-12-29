@@ -99,13 +99,15 @@ final class DataDirectory implements Closeable {
     return Files.createDirectory(staging.resolve(id.value()));
   }
 
-  /** 書き終えた 1 件を results へアトミックに移す。 */
+  /** 書き終えた 1 件を results へアトミックに移す。移した後の同期に失敗しても、結果はもう読めるので、警告のログだけを書く。 */
   void publish(Path staged) throws IOException {
     Files.move(staged, results.resolve(staged.getFileName()), StandardCopyOption.ATOMIC_MOVE);
-    if (SYNC_DIRECTORIES)
-      try (FileChannel channel = FileChannel.open(results, StandardOpenOption.READ)) {
-        channel.force(true);
-      }
+    if (!SYNC_DIRECTORIES) return;
+    try (FileChannel channel = FileChannel.open(results, StandardOpenOption.READ)) {
+      channel.force(true);
+    } catch (IOException failure) {
+      LOG.warn("Could not sync {}: {}", results, failure.toString());
+    }
   }
 
   /**

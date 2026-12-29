@@ -2,6 +2,7 @@ package com.epsilon.reviewer.record;
 
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
@@ -128,15 +129,20 @@ public final class TenhouFetcher implements AutoCloseable {
         throw failed("The record service resolved to a disallowed address.");
   }
 
-  /** gzip なら展開しながら、上限まで読む。 */
+  /** 受け取ったバイト列も、gzip を展開した牌譜も、上限まで読む。 */
   private static byte[] read(HttpResponse<?> response, InputStream body) throws IOException {
-    boolean gzip =
-        response.headers().firstValue("Content-Encoding").orElse("").equalsIgnoreCase("gzip");
-    try (InputStream in = gzip ? new GZIPInputStream(body) : body) {
-      byte[] bytes = in.readNBytes(LIMIT + 1);
-      if (bytes.length > LIMIT) throw new ReviewerException(ErrorCode.RECORD_TOO_LARGE);
-      return bytes;
+    byte[] received = limited(body);
+    String encoding = response.headers().firstValue("Content-Encoding").orElse("");
+    if (!encoding.equalsIgnoreCase("gzip")) return received;
+    try (var gzip = new GZIPInputStream(new ByteArrayInputStream(received))) {
+      return limited(gzip);
     }
+  }
+
+  private static byte[] limited(InputStream in) throws IOException {
+    byte[] bytes = in.readNBytes(LIMIT + 1);
+    if (bytes.length > LIMIT) throw new ReviewerException(ErrorCode.RECORD_TOO_LARGE);
+    return bytes;
   }
 
   private static ReviewerException failed(String message) {

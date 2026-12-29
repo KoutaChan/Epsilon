@@ -48,12 +48,7 @@ public final class InputRecorder implements ReviewModel {
   }
 
   @Override
-  public boolean valued() {
-    return true;
-  }
-
-  @Override
-  public double temperature() {
-    return 1;
+  public Double temperature() {
+    return 1.0;
   }
 }

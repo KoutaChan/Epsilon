@@ -50,6 +50,7 @@ public class ScenarioTest {
       Assert.assertEquals(position.input("{}"), analysed.inputs.get(index));
       JsonObject expected = position.decision().json().deepCopy();
       expected.remove("seat");
+      expected.addProperty("temperature", analysed.temperature());
       expected.add("warnings", new JsonArray());
       Assert.assertEquals(position.json("{}", null), expected);
     }

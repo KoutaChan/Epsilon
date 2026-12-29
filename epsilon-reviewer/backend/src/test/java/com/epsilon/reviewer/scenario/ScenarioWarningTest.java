@@ -34,17 +34,18 @@ public class ScenarioWarningTest {
       TestRecords.scene(
           TestRecords.lastThreePlayerRound().hand(0, "19m123456p78999s").draws("54z"), "0:NUKI");
 
-  /** 三人打ちで、席 2 が加槓した後に北を抜き、槓ドラをめくる。 */
+  /** 三人打ちで、席 2 が加槓した後に北を抜き、槓ドラをめくってから、暗槓する。 */
   private static final LoadedRecord KITA_AFTER_KAN =
       TestRecords.scene(
           TestRecords.lastThreePlayerRound()
-              .hand(0, "19m147p369s12356z")
-              .hand(2, "19m2258p147s1235z")
+              .hand(0, "19m147p169s12356z")
+              .hand(2, "1m2258p3337s1235z")
               .draws("5z2p67z2p")
-              .rinshan("4z8s"),
+              .rinshan("4z38s"),
           "2:PON(2p)",
           "2:KAKAN(2p)",
-          "2:NUKI");
+          "2:NUKI",
+          "2:ANKAN(3s)");
 
   @DataProvider
   public Object[][] changes() {

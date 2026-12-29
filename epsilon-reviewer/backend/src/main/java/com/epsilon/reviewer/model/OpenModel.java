@@ -50,6 +50,11 @@ final class OpenModel {
     }
   }
 
+  /** 開くのに失敗したか。もう一度開くには、新しく作り直す。 */
+  boolean failed() {
+    return policy.state() == Future.State.FAILED;
+  }
+
   /** 1 つの判断を評価する。ほかの評価が終わるのを、来た順に待つ。 */
   Evaluation evaluate(Observation observation) {
     evaluation.lock();
@@ -60,8 +65,9 @@ final class OpenModel {
     }
   }
 
-  /** 価値から表示の確率を作る温度。models.json に書いた値か、無ければ方策の値。 */
-  double temperature() {
+  /** 価値から表示の確率を作る温度。models.json に書いた値か、無ければ方策の値。価値を返さないモデルでは null。 */
+  Double temperature() {
+    if (!registered.declared().valued()) return null;
     Double written = registered.declared().options().temperature();
     return written != null ? written : policy.resultNow().temperature().orElseThrow();
   }

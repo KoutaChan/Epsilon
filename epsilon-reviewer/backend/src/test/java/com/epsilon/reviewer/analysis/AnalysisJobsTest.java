@@ -102,7 +102,7 @@ public class AnalysisJobsTest {
     }
   }
 
-  /** 待っているジョブも、実行中のジョブも取り消せる。何も保存しない。 */
+  /** 待っているジョブも、実行中のジョブも取り消せる。待っているジョブはすぐに終わる。何も保存しない。 */
   @Test
   public void cancelledJobsSaveNothing() {
     var evaluating = new Gate();
@@ -111,11 +111,10 @@ public class AnalysisJobsTest {
     evaluating.awaitArrival();
     JobId queued = start(OTHER);
     TestReviewer.refused(ErrorCode.JOB_NOT_FOUND, () -> jobs.cancel(OTHER, running));
-    jobs.cancel(OWNER, running);
-    jobs.cancel(OTHER, queued);
+    Assert.assertEquals(jobs.cancel(OWNER, running).status(), JobStatus.RUNNING);
+    Assert.assertEquals(jobs.cancel(OTHER, queued).status(), JobStatus.CANCELLED);
     evaluating.open();
     Assert.assertEquals(finished(OWNER, running).status(), JobStatus.CANCELLED);
-    Assert.assertEquals(finished(OTHER, queued).status(), JobStatus.CANCELLED);
     Assert.assertEquals(store.history(OWNER), List.of());
     Assert.assertEquals(reviewer.folder.names("jobs/staging"), List.of());
   }

@@ -17,12 +17,14 @@ import java.util.stream.IntStream;
 /** 1 つの判断を、局面を変えて評価し直す。局面は、変更した局を判断する席から見える卓で再生して作る。 */
 final class Scenario {
   private final LocatedDecision decision;
+  private final ReviewModel model;
   private final DecisionEvaluator evaluator;
   private final SeatTable table;
   private final List<ScenarioWarning> warnings;
 
   private Scenario(LocatedDecision decision, ScenarioEdits edits, ReviewModel model) {
     this.decision = decision;
+    this.model = model;
     SeatRound recorded = decision.round();
     evaluator = new DecisionEvaluator(model, recorded.variant());
     var ws = new RuleWorkspace(recorded.variant());
@@ -52,7 +54,7 @@ final class Scenario {
         table.decisions().size() == 0
             ? evaluator.passOnly(decision.recorded())
             : evaluator.evaluate(table.view(), table.decisions(), 0, legal(decision.recorded()));
-    return new ScenarioAnswer(evaluated, null, warnings);
+    return new ScenarioAnswer(evaluated, model.temperature(), null, warnings);
   }
 
   /** 鳴いた後の打牌を評価する。この打牌は牌譜に無いので、選んだ手は付かない。大明槓は、嶺上牌が分からないので扱わない。 */
@@ -66,6 +68,7 @@ final class Scenario {
     requireWritable(table.view());
     return new ScenarioAnswer(
         evaluator.evaluate(table.view(), table.decisions(), 0, -1),
+        model.temperature(),
         CalledTable.of(table.view(), decision.table()),
         warnings);
   }

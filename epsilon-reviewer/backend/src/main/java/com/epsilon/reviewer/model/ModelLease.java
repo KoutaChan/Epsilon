@@ -33,12 +33,7 @@ public final class ModelLease implements ReviewModel, AutoCloseable {
   }
 
   @Override
-  public boolean valued() {
-    return model.registered.declared().valued();
-  }
-
-  @Override
-  public double temperature() {
+  public Double temperature() {
     return model.temperature();
   }
 

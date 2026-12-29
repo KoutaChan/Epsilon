@@ -71,6 +71,7 @@ public final class ModelCatalog {
 
   /**
    * 前に解析したモデルで評価し直すときのバージョンを選ぶ。解析したバージョンが使えればそれを、使えなければ同じモデルの最後に書いたバージョンを返す。
+   * 同じモデルのバージョンは、同じ報酬で学んだものとみなす。
    *
    * @throws ReviewerException model_unavailable（同じモデルがカタログに無い）
    */

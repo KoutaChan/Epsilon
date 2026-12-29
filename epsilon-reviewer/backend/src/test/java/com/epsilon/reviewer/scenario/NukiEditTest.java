@@ -74,11 +74,40 @@ public class NukiEditTest {
                 "1:NUKI"),
             0,
             2)
+      },
+      {
+        Position.of(
+            TestRecords.scene(
+                TestRecords.lastThreePlayerRound()
+                    .hand(0, "11m23499p789s555z")
+                    .hand(1, "19m147p258s12356z")
+                    .draws("6747z2s4z")
+                    .rinshan("6z1m")
+                    .indicator("3z"),
+                "1:NUKI",
+                "1:NUKI"),
+            0,
+            2),
+        "{'hand':[{'index':5,'tile':'N'},{'index':6,'tile':'N'}],'nuki':[0,1,0]}",
+        Position.of(
+            TestRecords.scene(
+                TestRecords.lastThreePlayerRound()
+                    .hand(0, "11m234p789s44555z")
+                    .hand(1, "19m147p258s12356z")
+                    .draws("6747z2s1m")
+                    .rinshan("6z")
+                    .indicator("3z"),
+                "1:NUKI"),
+            0,
+            3)
       }
     };
   }
 
-  /** 増やすのは早い巡目、取り消すのは遅い北抜きにする。取り消して余った北は、手牌の変更に使える。 */
+  /**
+   * 増やすのは早い巡目、取り消すのは遅い北抜きにする。取り消して余った北は、手牌の変更に使える。変えた後の待ちが北なら、同じ巡の北抜きを
+   * 残して振聴にはしない。
+   */
   @Test(dataProvider = "placements")
   public void anEditedCountIsTheRealOne(Position recorded, String edits, Position real) {
     Assert.assertEquals(recorded.input(edits), real.input("{}"));

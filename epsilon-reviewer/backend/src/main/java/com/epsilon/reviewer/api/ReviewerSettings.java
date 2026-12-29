@@ -22,11 +22,12 @@ public record ReviewerSettings(
    * @param maxOpenModels 同時に開いておけるモデルの数
    * @param requestSeconds リクエストを読み終えるまでの制限時間（秒）。JDK の HTTP サーバが最初に作られるときに読む
    * @param responseSeconds 応答を書き終えるまでの制限時間（秒）。JDK の HTTP サーバが最初に作られるときに読む
-   * @param maxConnections 同時接続数の上限。JDK の HTTP サーバが最初に作られるときに読む
+   * @param maxConnections 同時接続数の上限。要求の間に開いたままの接続も数え、超えた接続はすぐに閉じる。JDK の HTTP サーバが最初に
+   *     作られるときに読む
    */
   public record Server(
       @Key(doc = "同時に開いておけるモデルの数", value = "2") @Range(min = 1) int maxOpenModels,
       @Key(doc = "リクエストを読み終えるまでの制限時間（秒）", value = "60") @Range(min = 1) int requestSeconds,
       @Key(doc = "応答を書き終えるまでの制限時間（秒）", value = "120") @Range(min = 1) int responseSeconds,
-      @Key(doc = "同時接続数の上限", value = "64") @Range(min = 1) int maxConnections) {}
+      @Key(doc = "同時接続数の上限（開いたままの接続も数える）", value = "512") @Range(min = 1) int maxConnections) {}
 }

@@ -49,7 +49,7 @@ public final class ModelRegistry implements AutoCloseable {
     } catch (RuntimeException failure) {
       synchronized (this) {
         model.leases--;
-        open.remove(key, model);
+        if (model.failed()) open.remove(key, model);
       }
       throw failure;
     }

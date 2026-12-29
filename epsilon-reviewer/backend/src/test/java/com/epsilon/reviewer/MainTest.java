@@ -51,7 +51,7 @@ public class MainTest {
     Assert.assertEquals(
         TestReviewer.SETTINGS,
         new ReviewerSettings(
-            new ReviewerSettings.Server(2, 60, 120, 64), new AnalysisSettings(1, 16, 24)));
+            new ReviewerSettings.Server(2, 60, 120, 512), new AnalysisSettings(1, 16, 24)));
   }
 
   @DataProvider
@@ -129,7 +129,7 @@ public class MainTest {
   /** デスクトップアプリからはパスを環境変数で受け取り、標準入力が閉じられたら終わる。 */
   @Test
   public void theDesktopEngineReadsItsEnvironment() throws IOException, InterruptedException {
-    Path data = folder.path().resolve("解析 \"結果\"");
+    Path data = folder.path().resolve("解析 「結果」");
     Map<String, String> environment =
         Map.of(
             "EPSILON_REVIEWER_DATA", data.toString(),

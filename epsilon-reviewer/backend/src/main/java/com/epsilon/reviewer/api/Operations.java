@@ -23,6 +23,7 @@ import com.epsilon.reviewer.id.RecordId;
 import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.model.ModelCatalog;
 import com.epsilon.reviewer.model.ModelKey;
+import com.epsilon.reviewer.record.ImportedRecord;
 import com.epsilon.reviewer.record.PreparedRecords;
 import com.epsilon.reviewer.record.RecordImporter;
 import com.epsilon.reviewer.scenario.ScenarioAnswer;
@@ -115,15 +116,15 @@ public final class Operations {
     return new History(store.history(call.owner()).stream().map(History.Entry::of).toList());
   }
 
-  private Object importFile(Call<FileRequest> call) {
+  private ImportedRecord importFile(Call<FileRequest> call) {
     return importer.file(call.owner(), path(call.request().path()));
   }
 
-  private Object importTenhou(Call<UrlRequest> call) {
+  private ImportedRecord importTenhou(Call<UrlRequest> call) {
     return importer.tenhou(call.owner(), call.request().url());
   }
 
-  private Object importStored(Call<ResultRequest> call) {
+  private ImportedRecord importStored(Call<ResultRequest> call) {
     return importer.bytes(call.owner(), owned(call).record());
   }
 

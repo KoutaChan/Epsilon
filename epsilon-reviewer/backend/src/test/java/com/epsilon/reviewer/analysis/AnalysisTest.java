@@ -226,13 +226,8 @@ public class AnalysisTest {
       }
 
       @Override
-      public boolean valued() {
-        return valued;
-      }
-
-      @Override
-      public double temperature() {
-        return 0.5;
+      public Double temperature() {
+        return valued ? 0.5 : null;
       }
 
       @Override

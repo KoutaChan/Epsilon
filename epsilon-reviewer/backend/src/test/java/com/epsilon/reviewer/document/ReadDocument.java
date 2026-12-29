@@ -79,8 +79,7 @@ public record ReadDocument(JsonObject json, List<Step> steps) {
 
   public static ReadDocument analyze(LoadedRecord record, ReviewModel model, Progress progress) {
     var out = new ByteArrayOutputStream();
-    Double temperature = model.valued() ? model.temperature() : null;
-    try (var writer = new ResultWriter(out, META, null, temperature)) {
+    try (var writer = new ResultWriter(out, META, null, model.temperature())) {
       Analysis.run(record, model, progress, writer);
     } catch (IOException failure) {
       throw new UncheckedIOException(failure);

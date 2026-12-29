@@ -43,6 +43,14 @@ public final class AnalysisJobs implements AutoCloseable {
   private final Map<JobId, Job> jobs = new ConcurrentHashMap<>();
   private final ThreadPoolExecutor workers;
 
+  /** 順番を待つか、実行中の仕事。 */
+  private record Task(Job job, Runnable work) implements Runnable {
+    @Override
+    public void run() {
+      work.run();
+    }
+  }
+
   public AnalysisJobs(
       PreparedRecords records, ModelRegistry models, ResultStore store, AnalysisSettings settings) {
     this.records = records;
@@ -71,7 +79,7 @@ public final class AnalysisJobs implements AutoCloseable {
       models.catalog().require(model);
       if (jobs.values().stream().anyMatch(other -> other.owner.equals(owner) && !other.finished()))
         throw new ReviewerException(ErrorCode.ANALYSIS_ACTIVE);
-      workers.execute(() -> run(job, record, model));
+      workers.execute(new Task(job, () -> run(job, record, model)));
     } catch (RejectedExecutionException full) {
       records.restore(record);
       throw new ReviewerException(
@@ -89,10 +97,16 @@ public final class AnalysisJobs implements AutoCloseable {
     return owned(owner, id).snapshot();
   }
 
-  /** @throws ReviewerException job_not_found（知らないジョブか、ほかのオーナーのジョブ） */
+  /**
+   * ジョブを取り消す。順番を待っているジョブは、すぐに終わる。
+   *
+   * @throws ReviewerException job_not_found（知らないジョブか、ほかのオーナーのジョブ）
+   */
   public JobSnapshot cancel(OwnerId owner, JobId id) {
     Job job = owned(owner, id);
     job.requestCancel();
+    for (Runnable waiting : workers.getQueue())
+      if (waiting instanceof Task task && task.job == job && workers.remove(task)) task.run();
     return job.snapshot();
   }
 
@@ -148,8 +162,8 @@ public final class AnalysisJobs implements AutoCloseable {
               Instant.now().truncatedTo(ChronoUnit.MILLIS).toString(),
               model.info(),
               prepared.record().summary());
-      Double temperature = model.valued() ? model.temperature() : null;
-      try (var writer = new ResultWriter(draft.document(), meta, model.reward(), temperature)) {
+      try (var writer =
+          new ResultWriter(draft.document(), meta, model.reward(), model.temperature())) {
         Analysis.run(prepared.record(), model, job, writer);
       }
       job.enter(JobStatus.SAVING);

@@ -108,12 +108,10 @@ public final class Main {
     /** JDK の HTTP サーバは、最初に作られるときにこれらのプロパティを読む。 */
     private static void limitConnections(ReviewerSettings.Server server) {
       Map.of(
-              "maxReqTime", server.requestSeconds(),
-              "maxRspTime", server.responseSeconds(),
-              "maxConnections", server.maxConnections())
-          .forEach(
-              (name, value) ->
-                  System.setProperty("sun.net.httpserver." + name, Integer.toString(value)));
+              "sun.net.httpserver.maxReqTime", server.requestSeconds(),
+              "sun.net.httpserver.maxRspTime", server.responseSeconds(),
+              "jdk.httpserver.maxConnections", server.maxConnections())
+          .forEach((name, value) -> System.setProperty(name, Integer.toString(value)));
     }
   }
 

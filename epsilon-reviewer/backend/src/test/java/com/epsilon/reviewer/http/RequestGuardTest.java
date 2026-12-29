@@ -53,8 +53,10 @@ public class RequestGuardTest {
         ErrorCode.ORIGIN_NOT_ALLOWED
       },
       {"GET", shared, link, false, null},
+      {"GET", "/?a=1&%73hare=", link, false, null},
       {"POST", shared, link, false, ErrorCode.ORIGIN_NOT_ALLOWED},
       {"GET", "/", link, false, ErrorCode.ORIGIN_NOT_ALLOWED},
+      {"GET", "/?a=1%26share=2", link, false, ErrorCode.ORIGIN_NOT_ALLOWED},
       {
         "GET",
         shared,

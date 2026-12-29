@@ -24,7 +24,7 @@ import java.util.stream.IntStream;
  * @param rinshan 嶺上牌か、北抜きの補充をツモった所か
  * @param lastTile 海底か河底か
  * @param furiten 判断する席の振聴の種類。振聴でないか、立直していない手番で待ちが決まっていなければ null
- * @param discardsBeforeDora ドラ表示牌ごとに、めくるより前の打牌の数
+ * @param playsBeforeDora ドラ表示牌ごとに、めくるより前の打牌・鳴き・槓の数
  */
 record Situation(
     List<Boolean> doubleRiichi,
@@ -33,7 +33,7 @@ record Situation(
     boolean rinshan,
     boolean lastTile,
     Furiten furiten,
-    List<Integer> discardsBeforeDora) {
+    List<Integer> playsBeforeDora) {
   static Situation of(SeatView view) {
     EventLog events = view.events();
     TurnEvent last = view.last();
@@ -46,8 +46,13 @@ record Situation(
         view.liveLeft() == 0 && (last.kind() == TurnEvent.Kind.DISCARD || drawn && !last.rinshan()),
         furiten(view),
         IntStream.range(0, view.indicatorCount())
-            .mapToObj(indicator -> discardsBefore(events, view.indicatorEvent(indicator)))
+            .mapToObj(indicator -> playsBefore(events, view.indicatorEvent(indicator)))
             .toList());
+  }
+
+  Situation withFuriten(Furiten furiten) {
+    return new Situation(
+        doubleRiichi, ippatsu, firstTurn, rinshan, lastTile, furiten, playsBeforeDora);
   }
 
   /** この状況から変わった所（影響の重い順）。 */
@@ -60,7 +65,7 @@ record Situation(
     table(changes, Kind.FIRST_TURN, firstTurn, after.firstTurn);
     table(changes, Kind.RINSHAN, rinshan, after.rinshan);
     table(changes, Kind.LAST_TILE, lastTile, after.lastTile);
-    if (!discardsBeforeDora.equals(after.discardsBeforeDora))
+    if (!playsBeforeDora.equals(after.playsBeforeDora))
       changes.add(new ScenarioWarning(Kind.KAN_DORA_DELAY, null, true, null));
     return changes;
   }
@@ -119,8 +124,8 @@ record Situation(
     return new ShapeAnalyzer(view.variant()).waits(shape);
   }
 
-  private static int discardsBefore(EventLog events, int end) {
+  private static int playsBefore(EventLog events, int end) {
     return (int)
-        IntStream.range(0, end).filter(event -> events.kind(event) == EventKind.DISCARD).count();
+        IntStream.range(0, end).filter(event -> events.kind(event) != EventKind.NUKI).count();
   }
 }

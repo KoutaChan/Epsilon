@@ -4,6 +4,8 @@ import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.sun.net.httpserver.Headers;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -69,10 +71,13 @@ final class RequestGuard {
     return path.startsWith("/api/shares/");
   }
 
-  /** 共有リンク（/?share=&lt;id&gt;）のページか。 */
+  /** 共有リンク（/?share=&lt;id&gt;）のページか。画面の URLSearchParams と同じように、項目に分けてから名前を戻す。 */
   private static boolean sharedPage(URI uri) {
+    String query = uri.getRawQuery();
     return uri.getPath().equals("/")
-        && uri.getQuery() != null
-        && Stream.of(uri.getQuery().split("&")).anyMatch(field -> field.startsWith("share="));
+        && query != null
+        && Stream.of(query.split("&"))
+            .map(field -> URLDecoder.decode(field.split("=", 2)[0], StandardCharsets.UTF_8))
+            .anyMatch("share"::equals);
   }
 }

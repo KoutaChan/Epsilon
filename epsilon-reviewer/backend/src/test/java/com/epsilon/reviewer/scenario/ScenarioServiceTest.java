@@ -2,6 +2,7 @@ package com.epsilon.reviewer.scenario;
 
 import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.reviewer.FixtureFamily;
 import com.epsilon.reviewer.Gate;
 import com.epsilon.reviewer.TestRecords;
 import com.epsilon.reviewer.TestReviewer;
@@ -55,12 +56,12 @@ public class ScenarioServiceTest {
     reviewer.close();
   }
 
-  /** 解析したバージョンのモデルが無くなっていれば、同じモデルの今のバージョンで評価する。 */
+  /** 解析したバージョンのモデルが無くなっていれば、同じモデルの今のバージョンで評価し、その温度を伝える。 */
   @Test
   public void anotherVersionOfTheModelAnswers() throws IOException {
     ScenarioAnswer answer = service.answer(stored("four", "r1", SOURCE), QUERY);
-    Assert.assertEquals(
-        service.answer(stored("four", "r0", SOURCE), QUERY).decision(), answer.decision());
+    Assert.assertEquals(service.answer(stored("four", "r0", SOURCE), QUERY), answer);
+    Assert.assertEquals(answer.temperature(), FixtureFamily.TEMPERATURE);
     StoredResult gone = stored("five", "r1", SOURCE);
     TestReviewer.refused(ErrorCode.MODEL_UNAVAILABLE, () -> service.answer(gone, QUERY));
   }

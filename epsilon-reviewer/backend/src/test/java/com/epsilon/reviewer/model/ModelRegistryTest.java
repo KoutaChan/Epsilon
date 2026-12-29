@@ -77,6 +77,24 @@ public class ModelRegistryTest {
     Assert.assertEquals(family.open.get(), 1);
   }
 
+  /** ほかの呼び出しが待つのをやめても、開いている途中のモデルはそのまま使える。 */
+  @Test
+  public void givingUpTheWaitLeavesTheModelToTheOthers() throws Exception {
+    var opening = new Gate();
+    family.opening = opening;
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<ModelLease> first = threads.submit(() -> registry.acquire(A));
+      opening.awaitArrival();
+      Thread.currentThread().interrupt();
+      TestReviewer.refused(ErrorCode.SHUTTING_DOWN, () -> registry.acquire(A));
+      Assert.assertTrue(Thread.interrupted());
+      opening.open();
+      first.get().close();
+    }
+    registry.acquire(A).close();
+    Assert.assertEquals(family.open.get(), 1);
+  }
+
   /** 上限を超えても、使っている間は閉じない。 */
   @Test
   public void theLeastRecentlyUsedModelIsClosedOverTheLimit() {

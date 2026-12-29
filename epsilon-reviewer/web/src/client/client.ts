@@ -1,8 +1,8 @@
 import { RECORD_SIZE_LIMIT } from "@epsilon-reviewer/protocol/commands";
+import { ApiError } from "@epsilon-reviewer/protocol/errors";
 import type { ImportedRecord } from "@epsilon-reviewer/protocol/model";
 import { resultFileName } from "@epsilon-reviewer/protocol/result";
 import type { Desktop } from "./bridge.ts";
-import { ApiError } from "./errors.ts";
 import type { Send } from "./send.ts";
 
 /** ダウンロードを始めてから、blob の URL を解放するまでの時間（ms）。 */

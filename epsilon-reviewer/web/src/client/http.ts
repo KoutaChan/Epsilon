@@ -7,9 +7,8 @@ import {
   type CommandSpec,
   type ResponseBody,
 } from "@epsilon-reviewer/protocol/commands";
-import { isErrorCode } from "@epsilon-reviewer/protocol/errors";
+import { ApiError, isErrorCode } from "@epsilon-reviewer/protocol/errors";
 import { isFields } from "@epsilon-reviewer/protocol/values";
-import { ApiError } from "./errors.ts";
 import type { SendOptions } from "./send.ts";
 
 /** Web 版の Send。サーバの HTTP のパスへ送る。共有リンクの操作にだけは Cookie を付けない。 */

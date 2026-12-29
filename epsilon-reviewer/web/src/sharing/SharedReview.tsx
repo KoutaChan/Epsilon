@@ -1,5 +1,5 @@
+import { ApiError } from "@epsilon-reviewer/protocol/errors";
 import { ArrowLeft, CircleAlert, LoaderCircle } from "lucide-react";
-import { ApiError } from "../client/errors.ts";
 import { client } from "../client/platform";
 import { errorText } from "../language/format.ts";
 import { useLanguage } from "../language/useLanguage";

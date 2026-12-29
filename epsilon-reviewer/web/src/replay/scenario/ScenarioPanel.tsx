@@ -1,5 +1,5 @@
+import { ApiError } from "@epsilon-reviewer/protocol/errors";
 import { CircleAlert, Eye, LoaderCircle, RotateCcw } from "lucide-react";
-import { ApiError } from "../../client/errors.ts";
 import type { MessageKey } from "../../language/catalog.ts";
 import { errorText, seatName } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";

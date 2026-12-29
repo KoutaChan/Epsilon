@@ -1,159 +1,109 @@
-import { resultFileName } from "@epsilon-reviewer/protocol/result";
-import { app, dialog, ipcMain, type BrowserWindow } from "electron";
+import { ApiError } from "@epsilon-reviewer/protocol/errors";
+import { app, dialog, ipcMain } from "electron";
 import path from "node:path";
-import {
-  APP_URL,
-  registerAppProtocol,
-  registerAppScheme,
-} from "./appProtocol.ts";
-import { registerBridge } from "./bridge.ts";
-import { EngineProcess, engineLaunch } from "./engine/process.ts";
-import { Languages, type MessageKey } from "./language.ts";
-import { appPaths } from "./paths.ts";
+import { bridgeHandlers, replyOf } from "./bridge.ts";
+import { Engine } from "./engine/engine.ts";
+import { engineLaunch } from "./engine/launch.ts";
+import { loadLanguages, matchLanguage } from "./language.ts";
+import { fromPage, pageUrl, registerScheme, servePage } from "./page.ts";
 import { SettingsStore } from "./settings.ts";
-import { errorMessage } from "./values.ts";
-import {
-  createMainWindow,
-  denyPermissions,
-  developmentUrl,
-  untrustedSender,
-} from "./window.ts";
+import { createMainWindow, nativeDialogs } from "./window.ts";
 
 const APP_NAME = "Epsilon AI Reviewer";
 
-app.setName(APP_NAME);
-const profile = process.env.EPSILON_REVIEWER_PROFILE;
-const profileValid = !profile || path.isAbsolute(profile);
-if (profileValid)
-  app.setPath(
-    "userData",
-    profile || path.join(app.getPath("appData"), "epsilon-reviewer"),
-  );
-registerAppScheme();
-
-/** 起動に失敗したときのダイアログの文言を引く関数。言語を読む前に失敗したら null のままで、英語のエラーメッセージをそのまま出す。 */
-let message: ((key: MessageKey) => string) | null = null;
-let engine: EngineProcess | null = null;
-let window: BrowserWindow | null = null;
-let openWindow: (() => Promise<void>) | null = null;
-let engineStopped = false;
-
+/** アプリを始める。最初の await より前の事は、Electron の準備ができる前に済ませなければならない。 */
 async function start(): Promise<void> {
-  const paths = appPaths(
-    app.isPackaged,
-    process.resourcesPath,
-    app.getAppPath(),
-    app.getPath("userData"),
-  );
-  const languages = Languages.load(paths.language);
-  const locale = languages.select(app.getLocale());
-  message = (key) => languages.message(locale, key);
-  if (!profileValid)
-    throw new Error("EPSILON_REVIEWER_PROFILE must be an absolute path.");
-  const development = developmentUrl(process.env.EPSILON_REVIEWER_DEV_URL);
-  const settings = await SettingsStore.open(
-    path.join(paths.userData, "settings.json"),
+  app.setName(APP_NAME);
+  const userData = profileDirectory();
+  app.setPath("userData", userData);
+  registerScheme();
+  const page = pageUrl(process.env.EPSILON_REVIEWER_DEV_URL);
+  // userData ごとに 1 つだけ起動する。
+  if (!app.requestSingleInstanceLock()) return app.quit();
+  await app.whenReady();
+
+  const languages = loadLanguages(resource("language", "../language"));
+  const settings = new SettingsStore(
+    path.join(userData, "settings.json"),
     {
       resultsDirectory: path.join(app.getPath("documents"), "epsilon-reviewer"),
-      language: locale,
+      language: matchLanguage(app.getLocale(), languages),
     },
     (language) => languages.has(language),
   );
-  const text = (key: MessageKey): string =>
-    languages.message(settings.value.language, key);
-  message = text;
-  // Java はウィンドウと並行して起動する。JVM の起動と保存先・カタログの読み込みを、ウィンドウの読み込みと同時に進めるため。
-  const engineProcess = new EngineProcess(() =>
-    engineLaunch(paths.engine, paths.userData, settings.value.resultsDirectory),
+  const messages = () => languages.get(settings.value.language)!;
+
+  // Java は、画面を読み込んでいる間に起動しておく。
+  const engine = new Engine(() =>
+    engineLaunch(
+      resource("engine", "engine"),
+      userData,
+      settings.value.resultsDirectory,
+    ),
   );
-  engine = engineProcess;
-  engineProcess.start();
-  registerAppProtocol(paths.web);
-  denyPermissions();
-  registerBridge(ipcMain, {
-    engine: engineProcess,
-    settings,
-    languages,
-    host: {
-      checkSender: (event) => untrustedSender(window, event, development),
-      chooseDirectory: async (current) => {
-        const choice = await dialog.showOpenDialog(mainWindow(), {
-          title: text("desktop.directoryTitle"),
-          defaultPath: current,
-          properties: ["openDirectory", "createDirectory"],
-        });
-        return choice.canceled ? null : (choice.filePaths[0] ?? null);
-      },
-      chooseExportPath: async (resultId) => {
-        const choice = await dialog.showSaveDialog(mainWindow(), {
-          title: text("desktop.exportTitle"),
-          defaultPath: resultFileName(resultId),
-          filters: [
-            {
-              name: text("desktop.exportFilter"),
-              extensions: ["epsilon-reviewer.json.gz"],
-            },
-          ],
-        });
-        return choice.canceled || choice.filePath === ""
-          ? null
-          : choice.filePath;
-      },
-      setTitle: (title) => window?.setTitle(title),
-    },
-  });
-  openWindow = async () => {
-    const created = createMainWindow({
-      title: text("app.title"),
-      icon: paths.icon,
-      preload: paths.preload,
-    });
-    window = created;
-    created.on("closed", () => {
-      window = null;
-    });
-    await created.loadURL(development ?? APP_URL);
-  };
-  await openWindow();
-}
-
-function mainWindow(): BrowserWindow {
-  if (window === null) throw new Error("The main window is closed.");
-  return window;
-}
-
-function startupFailed(error: unknown): void {
-  console.error("Application startup failed:", error);
-  if (message !== null)
-    dialog.showErrorBox(
-      message("desktop.startupTitle"),
-      message("desktop.startupFailure"),
-    );
-  else dialog.showErrorBox(APP_NAME, errorMessage(error));
-  app.quit();
-}
-
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
-  app.on("second-instance", () => {
-    window?.restore();
-    window?.focus();
-  });
-  app.whenReady().then(start).catch(startupFailed);
-  app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
-  });
-  app.on("activate", () => {
-    if (window === null && openWindow !== null)
-      openWindow().catch(startupFailed);
-  });
-  // アプリを終える前に Java を止める。stdin を閉じて 5 秒待ち、終わらなければ kill する。
+  engine.start();
   app.on("will-quit", (event) => {
-    if (engine === null || engineStopped) return;
     event.preventDefault();
-    void engine.stop().finally(() => {
-      engineStopped = true;
-      app.quit();
-    });
+    void engine.stop().finally(() => app.exit());
+  });
+
+  servePage(resource("web", "../web/dist"));
+  const window = createMainWindow(
+    messages()["app.title"],
+    resource("icon.png", "../assets/icon.png"),
+    path.join(app.getAppPath(), "dist", "preload.cjs"),
+  );
+  app.on("second-instance", () => {
+    // ウィンドウを閉じて、Java が止まるのを待っている間のことがある。
+    if (window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+  const dialogs = nativeDialogs(window, messages);
+  const handlers = bridgeHandlers(engine, settings, languages, dialogs);
+  for (const [name, handle] of Object.entries(handlers))
+    ipcMain.handle(name, (event, ...args: unknown[]) =>
+      replyOf(async () => {
+        if (!fromPage(event, window, page))
+          throw new ApiError(
+            "invalid_request",
+            "The IPC sender is not trusted.",
+          );
+        return handle(...args);
+      }),
+    );
+  await window.loadURL(page).catch((error: unknown) => {
+    throw new Error(
+      `${messages()["desktop.startupFailure"]}\n\n${String(error)}`,
+    );
   });
 }
+
+/**
+ * 設定・ログ・キャッシュを置くフォルダー。EPSILON_REVIEWER_PROFILE があれば、そこにする。
+ *
+ * @throws Error EPSILON_REVIEWER_PROFILE が絶対パスでないとき
+ */
+function profileDirectory(): string {
+  const profile = process.env.EPSILON_REVIEWER_PROFILE;
+  if (!profile) return path.join(app.getPath("appData"), "epsilon-reviewer");
+  if (!path.isAbsolute(profile))
+    throw new Error("EPSILON_REVIEWER_PROFILE must be an absolute path.");
+  return profile;
+}
+
+/** アプリに同梱した物の場所。パッケージしていなければ、作業ツリーの物（desktop からの相対パス）を使う。 */
+function resource(packaged: string, source: string): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, packaged)
+    : path.join(app.getAppPath(), source);
+}
+
+start().catch((error: unknown) => {
+  console.error("The application could not start:", error);
+  dialog.showErrorBox(
+    APP_NAME,
+    error instanceof Error ? error.message : String(error),
+  );
+  app.quit();
+});

@@ -48,10 +48,21 @@ export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 export type ErrorCode = ServerErrorCode | ClientErrorCode;
 
-/** エラーの中身。message は英語で、画面には出さない（ログと調査のためのもの）。 */
+/** 送るエラーの中身。 */
 export interface ErrorBody {
   code: ErrorCode;
   message: string;
+}
+
+/** 操作の失敗。画面には code に当たる文言を出す。message は原因を調べるための英語の説明。 */
+export class ApiError extends Error {
+  readonly code: ErrorCode;
+
+  constructor(code: ErrorCode, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+  }
 }
 
 const KNOWN: ReadonlySet<string> = new Set<string>([

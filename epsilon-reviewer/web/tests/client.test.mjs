@@ -1,9 +1,9 @@
 import { RECORD_SIZE_LIMIT } from "@epsilon-reviewer/protocol/commands";
+import { ApiError } from "@epsilon-reviewer/protocol/errors";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { desktopOf, sendThrough } from "../src/client/bridge.ts";
 import { createClient } from "../src/client/client.ts";
-import { ApiError } from "../src/client/errors.ts";
 import { sendHttp } from "../src/client/http.ts";
 
 const id = "82b7a497-06a6-42a1-8700-8b4b65e83273";
@@ -30,15 +30,10 @@ function stubBridge(overrides = {}) {
     calls,
     async invoke(...call) {
       calls.push(call);
-      return { ok: true, response: { recordId: id } };
+      return { ok: true, value: { recordId: id } };
     },
     pathForFile: (file) => file.path ?? "",
     settings: async () => ({ ok: true, value: settings }),
-    setLanguage: async (language) => ({
-      ok: true,
-      value: { ...settings, language },
-    }),
-    exportResult: async () => ({ ok: true, value: { saved: true } }),
     ...overrides,
   };
 }
@@ -168,8 +163,8 @@ test("the bridge gets the whole request, and the record as an ArrayBuffer", asyn
 });
 
 test("a document crosses the bridge as gzip", async () => {
-  const reply = (body) =>
-    sendThrough(stubBridge({ invoke: async () => ({ ok: true, body }) }));
+  const reply = (value) =>
+    sendThrough(stubBridge({ invoke: async () => ({ ok: true, value }) }));
   const zipped = new Blob(['{"format":7}'])
     .stream()
     .pipeThrough(new CompressionStream("gzip"));
@@ -237,7 +232,7 @@ test("an export is a download on the web and a save dialog on the desktop", asyn
     [false, "cancelled"],
   ]) {
     const bridge = stubBridge({
-      exportResult: async () => ({ ok: true, value: { saved } }),
+      exportResult: async () => ({ ok: true, value: saved }),
     });
     const desktop = createClient(sendThrough(bridge), desktopOf(bridge));
     assert.equal(await desktop.exportResult(id), outcome);

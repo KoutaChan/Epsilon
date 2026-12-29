@@ -1,3 +1,4 @@
+import { ApiError } from "@epsilon-reviewer/protocol/errors";
 import type {
   JobSnapshot,
   JobStatus,
@@ -7,7 +8,6 @@ import type {
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError } from "../../client/errors.ts";
 import { client } from "../../client/platform";
 import type { MessageKey } from "../../language/catalog.ts";
 import { errorText, modelLabel } from "../../language/format.ts";

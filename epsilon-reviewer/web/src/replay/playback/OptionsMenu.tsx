@@ -1,39 +1,44 @@
 import { ArrowLeft, MoreHorizontal, Share2 } from "lucide-react";
 import { useLanguage } from "../../language/useLanguage";
 import { useSetting } from "../../settings/deviceSetting.ts";
-import { playerNames } from "../../settings/settings.ts";
 import {
   LanguageSelect,
   LossUnitSelect,
   TableStyleSelect,
 } from "../../settings/SettingSelects";
-import { DecisionStats } from "../review/DecisionStats";
-import type { TableElements } from "../table/tableElements.ts";
-import type { Playback } from "./usePlayback.ts";
+import { playerNames } from "../../settings/settings.ts";
+import { MatchStatistics } from "../review/Statistics";
+import { useReplay } from "../ReplayContext.ts";
 import type { PlaybackMenu } from "./usePlaybackMenu.ts";
 
-/**
- * 再生の画面の設定メニュー。見ている席の解析の指標、全員の手牌の表示、対局者の名前を隠す設定、再生の位置、言語、
- * 卓の表示、損失の出し方、モデル、共有のボタン、戻るボタンを並べる。
- */
-export function OptionsMenu({
-  elements,
-  playback,
-  menu,
-  onBack,
-  backLabel,
-  onShare,
+function OptionToggle({
+  label,
+  checked,
+  onChange,
 }: {
-  elements: TableElements;
-  playback: Playback;
-  menu: PlaybackMenu;
-  onBack: () => void;
-  backLabel: string;
-  onShare: (() => void) | null;
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
 }) {
+  return (
+    <label className="em-option-toggle">
+      <span>{label}</span>
+      <input
+        className="em-option-check"
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
+
+/** 再生の画面の設定のメニュー。解析の指標、見せ方の設定、この局の中の位置、共有と戻るのボタンを並べる。 */
+export function OptionsMenu({ menu }: { menu: PlaybackMenu }) {
   const { t } = useLanguage();
+  const { playback, elements, back, share } = useReplay();
   const [names, setNames] = useSetting(playerNames);
-  const { model, stepIndex, last, reveal, dispatch } = playback;
+  const { game, round, index, reveal, dispatch } = playback;
   return (
     <details className="em-info" open={menu.open === "options"}>
       <summary
@@ -44,33 +49,21 @@ export function OptionsMenu({
         <MoreHorizontal />
       </summary>
       <div className="em-info-content">
-        <DecisionStats playback={playback} />
-        <label className="em-option-toggle">
-          <span>{t("replay.reveal")}</span>
-          <input
-            className="em-option-check"
-            type="checkbox"
-            checked={reveal}
-            onChange={(event) =>
-              dispatch({ type: "reveal", reveal: event.target.checked })
-            }
-          />
-        </label>
-        <label className="em-option-toggle">
-          <span>{t("replay.hideNames")}</span>
-          <input
-            className="em-option-check"
-            type="checkbox"
-            checked={names === "hidden"}
-            onChange={(event) =>
-              setNames(event.target.checked ? "hidden" : "shown")
-            }
-          />
-        </label>
+        <MatchStatistics />
+        <OptionToggle
+          label={t("replay.reveal")}
+          checked={reveal}
+          onChange={(reveal) => dispatch({ type: "reveal", reveal })}
+        />
+        <OptionToggle
+          label={t("replay.hideNames")}
+          checked={names === "hidden"}
+          onChange={(hidden) => setNames(hidden ? "hidden" : "shown")}
+        />
         <span className="em-position">
           {t("replay.positionValue", {
-            current: stepIndex + 1,
-            total: last + 1,
+            current: index - round.first + 1,
+            total: round.end - round.first,
           })}
         </span>
         <label className="em-seek-label" htmlFor="review-seek">
@@ -80,41 +73,40 @@ export function OptionsMenu({
           id="review-seek"
           className="em-timeline"
           type="range"
-          min="0"
-          max={last}
-          step="1"
-          value={stepIndex}
+          min={round.first}
+          max={round.end - 1}
+          value={index}
           onChange={(event) =>
-            dispatch({ type: "seek", index: Number(event.target.value) })
+            dispatch({ type: "go", index: Number(event.target.value) })
           }
         />
         <div className="em-option-selects">
           <LanguageSelect />
           <TableStyleSelect />
-          <LossUnitSelect reward={model.model.reward} />
+          <LossUnitSelect reward={game.model.reward} />
         </div>
         <p>
           {t("replay.modelName", {
-            name: model.model.displayName,
-            version: model.model.version,
+            name: game.model.displayName,
+            version: game.model.version,
           })}
         </p>
         <div className="em-review-actions">
-          {onShare && (
+          {share && (
             <button
               className="review-home-button"
               onClick={() => {
                 menu.close();
-                onShare();
+                share();
               }}
             >
               <Share2 />
               {t("share.title")}
             </button>
           )}
-          <button className="review-home-button" onClick={onBack}>
+          <button className="review-home-button" onClick={back.leave}>
             <ArrowLeft />
-            {backLabel}
+            {back.label}
           </button>
         </div>
         <p className="tile-credit">{t("replay.credit")}</p>

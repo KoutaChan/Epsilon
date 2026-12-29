@@ -1,33 +1,67 @@
-import type {
-  RiverEdit,
-  ScenarioAnswer,
-  ScenarioEdits,
-  ScenarioQuery,
-} from "@epsilon-reviewer/protocol/scenario";
 import type { TableState } from "@epsilon-reviewer/protocol/result";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ScenarioClient } from "../reviewEntry.ts";
-import { readCandidates } from "../document/candidates.ts";
-import type { Candidate, DecisionStep, Snapshot } from "../document/types.ts";
+import type {
+  ScenarioQuery,
+  ScenarioWarning,
+} from "@epsilon-reviewer/protocol/scenario";
+import { useEffect, useMemo, useState } from "react";
+import { readCandidates, type Candidate } from "../document/candidates.ts";
 import type { Playback } from "../playback/usePlayback.ts";
+import type { ScenarioClient } from "../reviewEntry.ts";
 import {
-  NO_EDITS,
-  applyEdits,
-  canRevert,
-  listChanges,
-  revert,
-  setDora,
-  setHand,
-  setRiver,
-  setScore,
-  setSticks,
-  tableSnapshot,
-  type EditedBoard,
-  type ScenarioChange,
-  type ScenarioTarget,
-} from "./scenario.ts";
+  arrangeHand,
+  changedSpots,
+  scenarioEdits,
+  spotKey,
+  type Spot,
+} from "./edit.ts";
+import type { ScenarioBase } from "./limits.ts";
 
-export type ScenarioBoard = "edited" | "original";
+/** サーバへの 1 つの要求の結果。 */
+type Evaluation =
+  | { readonly status: "loading" }
+  | {
+      readonly status: "done";
+      readonly candidates: readonly Candidate[];
+      readonly warnings: readonly ScenarioWarning[];
+      /** 鳴いた後の局面。変えた局面そのものの解析では undefined。 */
+      readonly table: TableState | undefined;
+    }
+  | { readonly status: "error"; readonly error: unknown };
+
+const LOADING: Evaluation = { status: "loading" };
+
+/** 1 つの判断に加えた変更と、その解析。画面を閉じるまで判断ごとに覚えておく。 */
+interface Draft {
+  /** 変えた後の局面。手牌の並びは、判断の局面のまま。 */
+  readonly table: TableState;
+  /** 変えた局面の解析と、解析したときの変更（scenarioEdits の JSON）。 */
+  readonly analysis: {
+    readonly edits: string;
+    readonly result: Evaluation;
+  } | null;
+  /** 他家の打牌に鳴いた後の打牌の解析と、その鳴きの候補。 */
+  readonly branch: {
+    readonly call: Candidate;
+    readonly result: Evaluation;
+  } | null;
+}
+
+/** 1 つの判断の見せ方。 */
+interface View {
+  /** 判断のある位置と席。 */
+  readonly key: string;
+  /** 編集の吹き出しを開いている所。 */
+  readonly selection: Spot | null;
+  /** 変えた局面の代わりに、元の局面を見ているか。 */
+  readonly original: boolean;
+}
+/** 変えた局面を、どこも選ばずに見る見せ方。 */
+const EDITED = { selection: null, original: false } as const;
+
+/**
+ * 変えた局面の解析の状態。変更が無い（idle）、解析できる（ready）、解析中、今の変更を解析済み（done）、解析した後に
+ * 変更した（stale）、今の変更の解析に失敗した（error）。
+ */
 export type ScenarioStatus =
   | "idle"
   | "ready"
@@ -35,335 +69,276 @@ export type ScenarioStatus =
   | "done"
   | "stale"
   | "error";
-type Analysis =
-  | { status: "loading"; key: string }
-  | { status: "done"; key: string; candidates: readonly Candidate[] }
-  | { status: "error"; key: string; error: unknown };
-/** 打牌への応答でチー・ポンしたとして、その後の打牌を解析した結果。`call` はそのチー・ポンの候補。 */
-export type ScenarioBranch =
-  | { call: Candidate; status: "loading" }
-  | {
-      call: Candidate;
-      status: "done";
-      candidates: readonly Candidate[];
-      table: TableState | undefined;
-    };
-interface Draft {
-  edits: ScenarioEdits;
-  analysis: Analysis | null;
-  branch: ScenarioBranch | null;
-  /** 鳴いた後の解析が失敗した理由。候補は元に戻し、理由を右上に出す。 */
-  callError: unknown;
+
+/** 局面を編集している間の、変えられる所と変えた後の局面。 */
+export interface Editing {
+  readonly base: ScenarioBase;
+  /** 変えた後の局面。手牌の並びは、判断の局面のまま。 */
+  readonly table: TableState;
+  /** 画面に出す手牌の位置ごとの、判断の局面での位置。 */
+  readonly handOrigins: readonly number[];
+  /** 編集の吹き出しを開いている所。 */
+  readonly selection: Spot | null;
+  select(spot: Spot | null): void;
+  /** 変えた後の局面を入れ替える。 */
+  change(table: TableState): void;
 }
-const EMPTY: Draft = {
-  edits: NO_EDITS,
-  analysis: null,
-  branch: null,
-  callError: null,
-};
-/** 変更も鳴いた後の分岐も失敗も無い下書きは捨てる。変更が無ければ解析の結果は出さないので、残しても使わない。 */
-const isEmpty = (draft: Draft) =>
-  draft.edits === NO_EDITS && draft.branch === null && draft.callError === null;
 
 export interface Scenario {
-  /** 解析結果を出したモデルで、もしもを解析できるか。できなければ、もしもは押せない。 */
+  /** 解析結果を出したモデルで、もしもを解析できるか。 */
   readonly available: boolean;
   readonly active: boolean;
-  /** もしもを始められるか。見ている席が判断する局面でだけ始められる。 */
-  readonly canStart: boolean;
+  /** 見ている席の判断がある位置か。無い位置では、もしもを始められず、変える所も無い。 */
+  readonly hasDecision: boolean;
+  /** もしもを始める。始めていれば終える。 */
   toggle(): void;
-  readonly decision: DecisionStep | null;
-  readonly board: ScenarioBoard;
-  showBoard(board: ScenarioBoard): void;
-  /** 卓の上に当たり判定を出して編集できるか。元の局面や鳴いた後の局面を見ている間は編集させない。 */
-  readonly editing: boolean;
-  readonly selection: ScenarioTarget | null;
-  select(target: ScenarioTarget | null): void;
-  readonly original: Snapshot;
-  readonly edited: EditedBoard;
-  /** 卓に描く局面。 */
-  readonly display: Snapshot;
-  readonly changes: readonly ScenarioChange[];
-  readonly status: ScenarioStatus;
-  readonly error: unknown;
-  analyse(): void;
-  /** 鳴いた後の打牌を見ている間の、そのチー・ポンと解析の状態（読み込み中を含む）。見ていなければ null。 */
-  readonly branch: ScenarioBranch | null;
-  /** 応答の判断で、チー・ポンの候補から鳴いた後の打牌へ進む。進めないときは null。 */
-  readonly branchTo: ((call: Candidate) => void) | null;
-  leaveBranch(): void;
-  /** 候補の欄に出す状態（読み込み中かどうかなど）。 */
-  readonly listStatus: ScenarioStatus;
-  /** 候補の欄に出す候補。解析が今の変更に合うときだけ、もしもの候補にする。 */
+  /** 卓に出す局面。 */
+  readonly table: TableState;
   readonly candidates: readonly Candidate[];
-  /** もしもの候補を出しているときの、比べる元の候補。鳴いた後の打牌には元が無いので null。 */
+  /** もしもの候補と比べる、元の局面の候補。比べていなければ null。 */
   readonly comparison: readonly Candidate[] | null;
-  setRiver(
-    seat: number,
-    index: number,
-    change: Partial<Pick<RiverEdit, "tile" | "tsumogiri">>,
-  ): void;
-  setDora(index: number, tile: string): void;
-  setHand(index: number, tile: string): void;
-  setScore(seat: number, score: number): void;
-  setSticks(kind: "honba" | "kyotaku", count: number): void;
-  revert(target: ScenarioTarget): void;
-  /** 元に戻せるか。元の牌に戻すと、見えている枚数が物理牌の数を超える所は戻せない。 */
-  canRevert(target: ScenarioTarget): boolean;
+  readonly warnings: readonly ScenarioWarning[];
+  /** 候補の欄の状態。始めていなければ undefined。 */
+  readonly listStatus: ScenarioStatus | undefined;
+  readonly status: ScenarioStatus;
+  /** 変えた所（spotKey）。 */
+  readonly changed: ReadonlySet<string>;
+  /** 今の変更での要求の失敗。無ければ null。addsKita は、北抜きを増やした局面そのものの解析が失敗したか。 */
+  readonly failure: {
+    readonly error: unknown;
+    readonly addsKita: boolean;
+  } | null;
+  /** 元の局面を見ているか。 */
+  readonly original: boolean;
+  toggleOriginal(): void;
+  analyse(): void;
   revertAll(): void;
+  /** 編集できる間だけある。元の局面や、鳴いた後の打牌を見ている間は null。 */
+  readonly editing: Editing | null;
+  /** チー・ポンの候補から、鳴いた後の打牌へ進む。進めないときは null。 */
+  readonly branchTo: ((call: Candidate) => void) | null;
+  /** 鳴いた後の打牌を見ている間の、その鳴きと、解析が済んだか。 */
+  readonly branch: {
+    readonly call: Candidate;
+    readonly done: boolean;
+    leave(): void;
+  } | null;
 }
 
-// 変更と解析の結果は、判断（局・イベント・席）ごとに画面の中だけで覚えておく。
+const NO_WARNINGS: readonly ScenarioWarning[] = [];
+
+const finished = (result: Evaluation | undefined) =>
+  result?.status === "done" ? result : null;
+const failed = (result: Evaluation | undefined) =>
+  result?.status === "error" ? result : null;
+
+/** @param client もしもの解析を頼む先。無ければ、もしもは始められない */
 export function useScenario(
   playback: Playback,
   client: ScenarioClient | null,
 ): Scenario {
-  const { model, roundIndex, seat, decision, snapshot, dispatch } = playback;
+  const { game, round, index, seat, decision, dispatch } = playback;
+  const original = playback.table;
   const [active, setActive] = useState(false);
-  const [board, setBoard] = useState<ScenarioBoard>("edited");
-  const [selection, setSelection] = useState<ScenarioTarget | null>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(
     () => new Map(),
   );
-  const requests = useRef(new Map<string, AbortController>());
-  const key = decision && `${roundIndex}:${decision.eventIndex}:${seat}`;
-  // 選んでいる所と、元の局面を見ているかは、その判断だけのもの。別の判断へ移ったら、その描画のうちに初めへ戻す
-  // （前の選択のままでは何も描かない）。
-  const [viewed, setViewed] = useState(key);
-  if (viewed !== key) {
-    setViewed(key);
-    setSelection(null);
-    setBoard("edited");
-  }
-  const draft = (key !== null && drafts.get(key)) || EMPTY;
-  const { branch } = draft;
-  const edited = useMemo(
-    () => applyEdits(snapshot, draft.edits, seat),
-    [snapshot, draft.edits, seat],
+  const requests = useRequests(client, game.temperature);
+
+  const key = `${index}:${seat}`;
+  const [view, setView] = useState<View>({ key, ...EDITED });
+  // 選んでいる所も、元の局面を見ているかも、ほかの位置へは持ち越さない。
+  if (view.key !== key) setView({ key, ...EDITED });
+  const show = (change: Partial<View> = {}) =>
+    setView({ key, ...EDITED, ...change });
+
+  const draft = drafts.get(key) ?? {
+    table: original,
+    analysis: null,
+    branch: null,
+  };
+  const { table, analysis } = draft;
+
+  const changed = useMemo(
+    () => new Set(changedSpots(original, table).map(spotKey)),
+    [original, table],
   );
-  const afterCall = useMemo(
-    () =>
-      branch?.status === "done" && branch.table
-        ? tableSnapshot(snapshot, branch.table)
-        : null,
-    [snapshot, branch],
+  const edits = useMemo(
+    () => JSON.stringify(scenarioEdits(original, table)),
+    [original, table],
   );
-  const changes = useMemo(
-    () => listChanges(draft.edits, snapshot, seat),
-    [draft.edits, snapshot, seat],
+  const arranged = useMemo(() => arrangeHand(table, seat), [table, seat]);
+  const base = useMemo(
+    (): ScenarioBase => ({
+      round,
+      seat,
+      table: original,
+      trigger: game.positions[index]!.event,
+      drawn: new Set(
+        game.positions
+          .slice(round.first, index + 1)
+          .filter(({ event }) => event.kind === "tsumo")
+          .map(({ event }) => event.seat),
+      ),
+    }),
+    [game, round, index, seat, original],
   );
-  const editsKey = JSON.stringify(draft.edits);
-  useEffect(() => {
-    const pending = requests.current;
-    return () => {
-      for (const controller of pending.values()) controller.abort();
-    };
-  }, []);
-  const update = useCallback(
-    (target: string, change: (current: Draft) => Draft) =>
-      setDrafts((previous) => {
-        const next = change(previous.get(target) ?? EMPTY);
-        const drafts = new Map(previous);
-        if (isEmpty(next)) drafts.delete(target);
-        else drafts.set(target, next);
-        return drafts;
+
+  const showsEdited = active && decision !== null && !view.original;
+  const callFailure = failed(draft.branch?.result);
+  const branch = showsEdited && !callFailure ? draft.branch : null;
+  const afterCall = finished(branch?.result);
+  const status = analysisStatus(changed.size > 0, edits, analysis);
+  const analysed =
+    showsEdited && status === "done" ? finished(analysis?.result) : null;
+  const shown = afterCall ?? analysed;
+  const failure =
+    callFailure ?? (status === "error" ? failed(analysis?.result) : null);
+
+  const write = (change: Partial<Draft>) =>
+    setDrafts((previous) =>
+      new Map(previous).set(key, {
+        ...(previous.get(key) ?? draft),
+        ...change,
       }),
-    [],
+    );
+  const query = (call?: Candidate): ScenarioQuery => ({
+    round: round.index,
+    eventIndex: decision!.eventIndex,
+    seat,
+    edits: scenarioEdits(original, table),
+    ...(call && { call: call.actionId }),
+  });
+
+  return {
+    available: client !== null,
+    active,
+    hasDecision: decision !== null,
+    toggle: () => {
+      if (!active) dispatch({ type: "pause" });
+      setActive(!active);
+      show();
+    },
+    table: afterCall?.table ?? (showsEdited ? arranged.table : original),
+    candidates: shown?.candidates ?? playback.candidates,
+    comparison: analysed && !branch ? playback.candidates : null,
+    warnings: shown?.warnings ?? NO_WARNINGS,
+    listStatus: !active
+      ? undefined
+      : branch?.result.status === "loading"
+        ? "loading"
+        : status,
+    status,
+    changed,
+    failure: failure && {
+      error: failure.error,
+      addsKita:
+        !callFailure &&
+        table.players.some(
+          ({ nuki }, seat) => nuki > original.players[seat]!.nuki,
+        ),
+    },
+    original: view.original,
+    toggleOriginal: () => show({ original: !view.original }),
+    analyse: () => {
+      write({ analysis: { edits, result: LOADING } });
+      requests.send(`${key}:analysis`, query(), (result) =>
+        write({ analysis: { edits, result } }),
+      );
+    },
+    revertAll: () => {
+      requests.cancel(`${key}:analysis`);
+      requests.cancel(`${key}:branch`);
+      setDrafts((previous) => {
+        const drafts = new Map(previous);
+        drafts.delete(key);
+        return drafts;
+      });
+      show();
+    },
+    editing:
+      showsEdited && !branch
+        ? {
+            base,
+            table,
+            handOrigins: arranged.origins,
+            selection: view.selection,
+            select: (selection) => show({ selection }),
+            change: (table) => {
+              // 鳴いた後の解析は、変える前の局面の物なので捨てる。
+              requests.cancel(`${key}:branch`);
+              write({ table, branch: null });
+            },
+          }
+        : null,
+    branchTo:
+      showsEdited && !branch
+        ? (call) => {
+            show();
+            write({ branch: { call, result: LOADING } });
+            requests.send(`${key}:branch`, query(call), (result) =>
+              write({ branch: { call, result } }),
+            );
+          }
+        : null,
+    branch: branch && {
+      call: branch.call,
+      done: branch.result.status === "done",
+      leave: () => {
+        requests.cancel(`${key}:branch`);
+        write({ branch: null });
+      },
+    },
+  };
+}
+
+function analysisStatus(
+  changed: boolean,
+  edits: string,
+  analysis: Draft["analysis"],
+): ScenarioStatus {
+  if (analysis?.result.status === "loading") return "loading";
+  if (!changed) return "idle";
+  if (analysis === null) return "ready";
+  if (analysis.edits === edits) return analysis.result.status;
+  return analysis.result.status === "done" ? "stale" : "ready";
+}
+
+/** もしもの要求。同じ slot の前の要求と、画面を閉じた後の要求は取り消し、取り消した要求の結果は渡さない。 */
+function useRequests(
+  client: ScenarioClient | null,
+  temperature: number | undefined,
+) {
+  const [pending] = useState(() => new Map<string, AbortController>());
+  useEffect(
+    () => () => {
+      for (const controller of pending.values()) controller.abort();
+    },
+    [pending],
   );
-  // 編集の吹き出しは外のクリックを監視しているので、いつも同じ関数を渡す。
-  const select = useCallback((target: ScenarioTarget | null) => {
-    setSelection(target);
-    if (target) setBoard("edited");
-  }, []);
-  const cancel = (slot: string) => {
-    requests.current.get(slot)?.abort();
-    requests.current.delete(slot);
-  };
-  // 局面を変えたら、鳴いた後の解析は前の局面に対するものなので捨てる。
-  const edit = (change: (edits: ScenarioEdits) => ScenarioEdits) => {
-    if (key === null) return;
-    cancel(`${key}:call`);
-    update(key, (current) => ({
-      ...current,
-      edits: change(current.edits),
-      branch: null,
-      callError: null,
-    }));
-    setBoard("edited");
-  };
-  /** サーバに解析を要求する。同じ判断で同じ種類（局面・鳴き）の前の要求は取り消す。 */
+  const cancel = (slot: string) => pending.get(slot)?.abort();
   const send = (
     slot: string,
     query: ScenarioQuery,
-    done: (answer: ScenarioAnswer) => void,
-    failed: (error: unknown) => void,
+    settle: (result: Evaluation) => void,
   ) => {
-    if (client === null) return;
     cancel(slot);
     const controller = new AbortController();
-    requests.current.set(slot, controller);
-    client
+    pending.set(slot, controller);
+    client!
       .evaluate(query, controller.signal)
       .then(
-        (answer) => {
-          if (!controller.signal.aborted) done(answer);
-        },
-        (error: unknown) => {
-          if (!controller.signal.aborted) failed(error);
-        },
+        (answer): Evaluation => ({
+          status: "done",
+          candidates: readCandidates(answer, temperature),
+          warnings: answer.warnings,
+          table: answer.table,
+        }),
       )
-      .finally(() => {
-        if (requests.current.get(slot) === controller)
-          requests.current.delete(slot);
+      .catch((error: unknown): Evaluation => ({ status: "error", error }))
+      .then((result) => {
+        if (!controller.signal.aborted) settle(result);
       });
   };
-  const analysis = draft.analysis;
-  const status: ScenarioStatus =
-    analysis?.status === "loading"
-      ? "loading"
-      : analysis !== null && analysis.key === editsKey
-        ? analysis.status
-        : changes.length === 0
-          ? "idle"
-          : analysis?.status === "done"
-            ? "stale"
-            : "ready";
-  const analyse = () => {
-    if (key === null || decision === null || changes.length === 0) return;
-    const requestKey = editsKey;
-    update(key, (current) => ({
-      ...current,
-      analysis: { status: "loading", key: requestKey },
-    }));
-    send(
-      `${key}:position`,
-      {
-        round: roundIndex,
-        eventIndex: decision.eventIndex,
-        seat,
-        edits: draft.edits,
-      },
-      (answer) =>
-        update(key, (current) => ({
-          ...current,
-          analysis: {
-            status: "done",
-            key: requestKey,
-            candidates: readCandidates(answer, model.temperature),
-          },
-        })),
-      (error) =>
-        update(key, (current) => ({
-          ...current,
-          analysis: { status: "error", key: requestKey, error },
-        })),
-    );
-  };
-  /** 応答の判断で、そのチー・ポンをした後の打牌を解析して卓をその局面にする。 */
-  const branchTo = (call: Candidate) => {
-    if (key === null || decision === null) return;
-    // 答えが来る前に戻ったり局面を変えたりしたら、その答えは捨てる。
-    const settle = (next: Partial<Draft>) =>
-      update(key, (current) =>
-        current.branch?.call === call ? { ...current, ...next } : current,
-      );
-    update(key, (current) => ({
-      ...current,
-      branch: { call, status: "loading" },
-      callError: null,
-    }));
-    setSelection(null);
-    setBoard("edited");
-    send(
-      `${key}:call`,
-      {
-        round: roundIndex,
-        eventIndex: decision.eventIndex,
-        seat,
-        edits: draft.edits,
-        call: call.actionId,
-      },
-      (answer) =>
-        settle({
-          branch: {
-            call,
-            status: "done",
-            candidates: readCandidates(answer, model.temperature),
-            table: answer.table,
-          },
-        }),
-      (error) => settle({ branch: null, callError: error }),
-    );
-  };
-  const showEdited = active && board === "edited" && decision !== null;
-  const branched = showEdited && branch !== null;
-  const outcome =
-    showEdited && status === "done" && analysis?.status === "done"
-      ? analysis.candidates
-      : null;
-  // 今の変更に合う解析の失敗だけを出す（変えた後に古い失敗を残さない）。
-  const error =
-    draft.callError ??
-    (status === "error" && analysis?.status === "error"
-      ? analysis.error
-      : null);
-  const available = client !== null;
-  return {
-    available,
-    active,
-    canStart: available && decision !== null,
-    toggle: () => {
-      setSelection(null);
-      if (active) setActive(false);
-      else if (available && decision !== null) {
-        dispatch({ type: "pause" });
-        setActive(true);
-        setBoard("edited");
-      }
-    },
-    decision,
-    board,
-    showBoard: setBoard,
-    editing: showEdited && !branched,
-    selection,
-    select,
-    original: snapshot,
-    edited,
-    display:
-      branched && afterCall
-        ? afterCall
-        : showEdited
-          ? edited.snapshot
-          : snapshot,
-    changes,
-    status,
-    error,
-    analyse,
-    branch: branched ? branch : null,
-    branchTo: showEdited && !branched ? branchTo : null,
-    leaveBranch: () => {
-      if (key === null) return;
-      cancel(`${key}:call`);
-      update(key, (current) => ({ ...current, branch: null }));
-    },
-    listStatus: branched && branch.status === "loading" ? "loading" : status,
-    candidates:
-      branched && branch.status === "done"
-        ? branch.candidates
-        : (outcome ?? playback.candidates),
-    comparison: outcome && !branched ? playback.candidates : null,
-    setRiver: (target, index, change) =>
-      edit((edits) => setRiver(edits, snapshot, target, index, change)),
-    setDora: (index, tile) =>
-      edit((edits) => setDora(edits, snapshot, index, tile)),
-    setHand: (index, tile) =>
-      edit((edits) => setHand(edits, snapshot, seat, index, tile)),
-    setScore: (target, score) =>
-      edit((edits) => setScore(edits, snapshot, target, score)),
-    setSticks: (kind, count) =>
-      edit((edits) => setSticks(edits, snapshot, kind, count)),
-    revert: (target) => edit((edits) => revert(edits, snapshot, target)),
-    canRevert: (target) => canRevert(edited, snapshot, seat, target),
-    revertAll: () => edit(() => NO_EDITS),
-  };
+  return { send, cancel };
 }

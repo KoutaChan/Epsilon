@@ -1,6 +1,6 @@
 /* 縦に持った電話の Modern: 操作を画面の右上に二段で置き、卓の下に一覧を置く。 */
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-playback {
   left: auto;
   right: 10px;
@@ -16,7 +16,7 @@
   isolation: isolate;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-playback::before {
   content: "";
   position: absolute;
@@ -30,60 +30,60 @@
     0 2px 4px #0003;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-transport {
   display: contents;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-round-picker {
   grid-area: 1 / 1;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-seat-picker {
   grid-area: 1 / 2;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-icon[data-step="-1"] {
   grid-area: 1 / 3;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-play {
   grid-area: 1 / 4;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-icon[data-step="1"] {
   grid-area: 2 / 3;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-playback-meta {
   grid-area: 2 / 4;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   :is(.em-round-menu, .em-seat-menu) {
   left: auto;
   right: 0;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   :is(.em-round-menu, .em-seat-menu, .em-info-content) {
   top: calc(100% + 8px);
   bottom: auto;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-round-menu {
   right: -132px;
   width: 244px;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-info-content {
   max-width: calc(100vw - 48px);
   max-height: calc(100dvh - 132px);
@@ -118,7 +118,7 @@
   display: none;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-review-detail {
   display: block;
   position: absolute;
@@ -135,7 +135,9 @@
 }
 /* 縦に持った電話の Sidebar: 卓の下に、Sidebar と同じ欄を画面の幅いっぱいに置く。欄の中の部品は、小さい枠の Sidebar と
    同じ詰め方で、指で押せる大きさの縮尺にする。 */
-#epsilon-review-material .em-device[data-panel="below"] .em-review-detail {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-review-detail {
   --em-pc-ui-scale: 0.75;
   top: var(--em-review-top, 550px);
   right: 0;
@@ -146,13 +148,15 @@
 /* 縦の Sidebar の再生の操作は、局・視点・戻る・再生・進む・設定を 1 段に並べる。局と視点は残りの幅を、文言の
    長さに合わせて 4:5 で分け、ほかは指で押せる幅にして印だけにする。設定のメニューは、Sidebar と同じく右の端のボタン
    から左へ開く。 */
-#epsilon-review-material .em-device[data-panel="below"] .em-playback {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-playback {
   grid-template-columns:
     minmax(0, 4fr) minmax(0, 5fr)
     repeat(4, calc(54px * var(--em-pc-ui-scale)));
 }
 #epsilon-review-material
-  .em-device[data-panel="below"]
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
   :is(
     .em-round-picker,
     .em-seat-picker,
@@ -162,29 +166,38 @@
   ) {
   grid-column: auto;
 }
-#epsilon-review-material .em-device[data-panel="below"] .em-playback-meta {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-playback-meta {
   order: 9;
 }
 #epsilon-review-material
-  .em-device[data-panel="below"]
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
   .em-icon[data-step]
   .em-action-label {
   display: none;
 }
 /* 縦の Sidebar の悪手・不一致への移動は、4 つを 1 段に並べる。向きは文言で分かるので矢印の印は外し、長い文言は折り返す。 */
-#epsilon-review-material .em-device[data-panel="below"] .em-review-jumps {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-review-jumps {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-#epsilon-review-material .em-device[data-panel="below"] .em-jump {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-jump {
   padding: 0 4px;
   line-height: 1.15;
   white-space: normal;
 }
-#epsilon-review-material .em-device[data-panel="below"] .em-jump svg {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-jump
+  svg {
   display: none;
 }
 #epsilon-review-material
-  .em-device[data-panel="below"]
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
   .em-playback
   :is(.em-round-trigger, .em-seat-trigger) {
   padding: 0 2px;

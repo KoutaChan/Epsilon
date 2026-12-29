@@ -1,22 +1,9 @@
 import type { SeatSlot } from "../../../document/seats.ts";
-import {
-  isOnTable,
-  LAYOUT_OF,
-  REVIEW_PLACE,
-  SCENARIO_PANEL,
-  SMALL_SCENARIO_PANEL,
-  type ScenarioPlace,
-  type ScreenForm,
-} from "../../../layout/screenForm.ts";
+import type { Screen } from "../../../layout/screen.ts";
 import type { Composition } from "../camera/composition.ts";
-import {
-  elementRect,
-  type Bleed,
-  type ScreenRect,
-  type View,
-} from "../camera/view.ts";
+import { elementRect, type ScreenRect, type View } from "../camera/view.ts";
 import { DIMENSIONS } from "../geometry/dimensions.ts";
-import type { TableFrame, TableHost } from "../types.ts";
+import type { TableHost } from "../types.ts";
 import { tileAreas } from "./areas.ts";
 import { placeCandidates } from "./candidates.ts";
 import {
@@ -69,73 +56,63 @@ function riichiBeside(tag: HTMLElement, { riichi }: TagRule): number {
 
 /** もしもの欄を卓の右上に開く場所。ドラ表示と左右対称の所に、ドラ表示より小さくならない欄を開く。 */
 function scenarioArea(
-  place: ScenarioPlace,
+  panel: NonNullable<Screen["scenarioPanel"]>,
   hud: ScreenRect,
   width: number,
-  { left, right }: Bleed,
-  uiScale: number,
+  { left, right }: Screen["frame"],
 ): ScreenRect {
-  const small = place === "tableSmall",
-    w = Math.max(
-      hud.w,
-      small ? SMALL_SCENARIO_PANEL.minWidth : SCENARIO_PANEL.minWidth,
-    ),
-    scale = small
-      ? SMALL_SCENARIO_PANEL.scale
-      : Math.max(SCENARIO_PANEL.minimumScale, uiScale);
+  const w = Math.max(hud.w, panel.width);
   return {
     x: width + right - (hud.x + left) - w,
     y: hud.y,
     w,
-    h: Math.max(hud.h, SCENARIO_PANEL.height * scale),
+    h: Math.max(hud.h, panel.height),
   };
 }
 
 export interface Labels {
   /** 上家と下家の名札が、列の外の端から要る幅（px）。左右の列の外に名札を収めない、縦の形では 0。 */
-  sideRoom(form: ScreenForm, uiScale: number): number;
+  sideRoom(screen: Screen): number;
   /** 名札を置き、卓の左に重ねる候補欄の上の端を決める。名札は、画面か名札の幅が変わったときだけ置き直す。 */
-  update(table: View, composition: Composition, frame: TableFrame): void;
+  update(table: View, composition: Composition, screen: Screen): void;
 }
 
 export function createLabels(host: TableHost): Labels {
-  const { playerLabels } = host;
+  const tagOf = (slot: SeatSlot) => host.labels[slot].current!;
   let placed: { composition: Composition; key: string } | null = null;
 
   function placeTags(
     table: View,
     composition: Composition,
-    { form, uiScale, scenarioPlace, bleed }: TableFrame,
+    { layout, scale, frame, scenarioPanel }: Screen,
   ) {
-    const { gap, tags } = TAG_RULES[LAYOUT_OF[form]],
-      dimensions = DIMENSIONS[LAYOUT_OF[form]],
-      seated = PLACEMENT_ORDER.filter((slot) => !playerLabels[slot].hidden),
+    const { gap, tags } = TAG_RULES[layout],
+      dimensions = DIMENSIONS[layout],
+      seated = PLACEMENT_ORDER.filter((slot) => !tagOf(slot).hidden),
       blocked = tileAreas(table, composition, dimensions, seated),
       { hud } = composition;
     if (hud) {
       blocked.push(hud);
-      if (isOnTable(scenarioPlace))
-        blocked.push(
-          scenarioArea(scenarioPlace, hud, table.width, bleed, uiScale),
-        );
+      if (scenarioPanel)
+        blocked.push(scenarioArea(scenarioPanel, hud, table.width, frame));
     }
     for (const control of host.controls)
-      blocked.push(elementRect(host.board, control));
+      blocked.push(elementRect(host.board.current!, control));
     for (const slot of seated) {
-      const tag = playerLabels[slot],
+      const tag = tagOf(slot),
         rule = tags[slot],
-        height = rule.height * uiScale;
+        height = rule.height * scale;
       tag.style.width = "";
       tag.style.height = height + "px";
       const natural = rule.width ?? tag.offsetWidth,
         minimum = shortestWidth(tag, rule),
-        above = rule.riichi === "above" ? RIICHI_ABOVE * uiScale : 0,
+        above = rule.riichi === "above" ? RIICHI_ABOVE * scale : 0,
         beside = riichiBeside(tag, rule),
         bounds = {
-          left: rule.edge * uiScale - bleed.left,
-          right: table.width + bleed.right - rule.edge * uiScale,
+          left: rule.edge * scale - frame.left,
+          right: table.width + frame.right - rule.edge * scale,
         },
-        edge = TAG_EDGE * uiScale;
+        edge = TAG_EDGE * scale;
       const room: TagRoom = {
         inside: {
           x: bounds.left - EDGE_TOLERANCE,
@@ -144,7 +121,7 @@ export function createLabels(host: TableHost): Labels {
           h: table.height - 2 * edge + 2 * EDGE_TOLERANCE,
         },
         blocked,
-        clearance: TAG_CLEARANCE * uiScale,
+        clearance: TAG_CLEARANCE * scale,
       };
       const whole = ({ x, y, w, h }: ScreenRect): ScreenRect => ({
         x: x - beside,
@@ -157,7 +134,7 @@ export function createLabels(host: TableHost): Labels {
           tagTrack(
             slot,
             { width, minimum, height, above },
-            gap * uiScale,
+            gap * scale,
             bounds,
             table,
             composition,
@@ -165,7 +142,7 @@ export function createLabels(host: TableHost): Labels {
           ),
           whole,
           room,
-          uiScale,
+          scale,
           Math.max(table.width, table.height),
         );
       // 元の幅の名札が辺のどこにも空いていなければ、名前を切った幅で探し直す。
@@ -182,34 +159,31 @@ export function createLabels(host: TableHost): Labels {
   }
 
   return {
-    sideRoom(form, uiScale) {
-      const layout = LAYOUT_OF[form];
+    sideRoom({ layout, scale }) {
       if (layout !== "desktop") return 0;
       const { gap, tags } = TAG_RULES[layout];
       return Math.max(
         ...(["west", "east"] as const).map((slot) =>
-          playerLabels[slot].hidden
+          tagOf(slot).hidden
             ? 0
-            : shortestWidth(playerLabels[slot], tags[slot]) +
-              (gap + tags[slot].edge) * uiScale,
+            : shortestWidth(tagOf(slot), tags[slot]) +
+              (gap + tags[slot].edge) * scale,
         ),
       );
     },
-    update(table, composition, frame) {
+    update(table, composition, screen) {
       // 名前と「リーチ」の文字の幅は、字の読み込みで変わる。
-      const key = [
-        frame.scenarioPlace,
-        ...Object.values(playerLabels).map(
+      const key = PLACEMENT_ORDER.map(tagOf)
+        .map(
           (tag) =>
             `${tag.hidden}:${nameOf(tag)?.textContent}:${nameOf(tag)?.scrollWidth}:${riichiOf(tag)?.offsetWidth}`,
-        ),
-      ].join("|");
+        )
+        .join("|");
       if (placed?.composition !== composition || placed.key !== key) {
         placed = { composition, key };
-        placeTags(table, composition, frame);
+        placeTags(table, composition, screen);
       }
-      if (REVIEW_PLACE[frame.form] === "table")
-        placeCandidates(host, table.height, frame.uiScale);
+      placeCandidates(host, table.height, screen.scale);
     },
   };
 }

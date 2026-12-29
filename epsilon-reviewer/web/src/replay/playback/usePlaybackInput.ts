@@ -1,5 +1,5 @@
-import { useEffect, type RefObject } from "react";
-import type { Playback } from "./usePlayback.ts";
+import { useEffect } from "react";
+import { useReplay } from "../ReplayContext.ts";
 
 /** これらの要素の中でキーを押したりホイールを回したりしても、再生は動かさない。 */
 const INTERACTIVE_TARGETS =
@@ -14,15 +14,19 @@ const WHEEL_PAUSE_MS = 150;
 /** deltaMode の値のうち、量が px のもの（WheelEvent.DOM_DELTA_PIXEL）。 */
 const DELTA_PIXEL = 0;
 
-/** 続いている wheel の操作。rest は、まだ位置の移動に替えていない縦の量（px、0 以上）。 */
-interface WheelTravel {
-  readonly time: number;
-  readonly direction: number;
-  readonly rest: number;
-}
+const boxAround = (target: EventTarget | null, selector: string) =>
+  target instanceof Element ? target.closest(selector) : null;
 
-const insideInteractive = (target: EventTarget | null, selector: string) =>
-  target instanceof Element && target.closest(selector) !== null;
+/** 再生の操作として受けるイベントか。修飾キーを押したイベントと、ほかの操作の要素の中のイベントは受けない。 */
+const isForPlayback = (event: KeyboardEvent | WheelEvent) =>
+  !(
+    event.defaultPrevented ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.shiftKey ||
+    boxAround(event.target, INTERACTIVE_TARGETS)
+  );
 
 /** 欄が amount の向き（正が下）にまだ送れるか。拡大の端数で残る 1px 未満のずれは、端に着いたと見る。 */
 const scrollsToward = (box: Element, amount: number) =>
@@ -31,118 +35,79 @@ const scrollsToward = (box: Element, amount: number) =>
     : box.scrollTop >= 1;
 
 /**
- * wheel のイベント 1 つで位置を動かすか（1 つのイベントで動かすのは 1 つまで）と、次のイベントへ持ち越す状態を返す。
- * 操作の始めのイベントはすぐ動かす。続くイベントと、向きを変えた後のイベントは、量が WHEEL_STEP_PX たまるごとに動かす。
- *
- * @param amount 縦の量（px）。正が進む向き
- * @param time イベントの時刻（ms）
+ * 縦のホイールの操作を、1 つずつの位置の移動に数え直して move を呼ぶ。操作の始めのイベントではすぐ動かし、続くイベント
+ * と向きを変えた後のイベントでは、縦の量が WHEEL_STEP_PX たまるごとに動かす。欄を送った操作は、欄が端に着いた後の慣性
+ * まで欄に任せ、端で新しく始めた操作で再生を動かす。
  */
-function wheelStep(
-  previous: WheelTravel | null,
-  amount: number,
-  time: number,
-): { step: boolean; travel: WheelTravel } {
-  const direction = Math.sign(amount);
-  const carried =
-    previous === null || time - previous.time > WHEEL_PAUSE_MS
-      ? WHEEL_STEP_PX
-      : previous.direction === direction
-        ? previous.rest
-        : 0;
-  const total = carried + Math.abs(amount);
-  return {
-    step: total >= WHEEL_STEP_PX,
-    travel: { time, direction, rest: total % WHEEL_STEP_PX },
+export function wheelListener(move: (delta: 1 | -1) => void) {
+  /** 続いている操作の最後のイベントの時刻と向きと、まだ移動に替えていない縦の量（px）。 */
+  let travel = { time: -Infinity, direction: 0, rest: 0 };
+  /** 欄を送った最後のイベントの時刻。 */
+  let scrolledAt = -Infinity;
+  return (event: WheelEvent) => {
+    const { deltaX, deltaY, timeStamp: time } = event;
+    if (!isForPlayback(event) || Math.abs(deltaX) >= Math.abs(deltaY)) return;
+    const box = boxAround(event.target, SCROLL_BOXES);
+    if (
+      box &&
+      (time - scrolledAt <= WHEEL_PAUSE_MS || scrollsToward(box, deltaY))
+    ) {
+      scrolledAt = time;
+      travel = { time: -Infinity, direction: 0, rest: 0 };
+      return;
+    }
+    event.preventDefault();
+    const direction = deltaY > 0 ? 1 : -1,
+      // 行やページで数えるホイールには刻みがあるので、イベント 1 つを 1 刻みとして扱う。
+      amount =
+        event.deltaMode === DELTA_PIXEL ? Math.abs(deltaY) : WHEEL_STEP_PX,
+      carried =
+        time - travel.time > WHEEL_PAUSE_MS
+          ? WHEEL_STEP_PX
+          : travel.direction === direction
+            ? travel.rest
+            : 0,
+      total = carried + amount;
+    travel = { time, direction, rest: total % WHEEL_STEP_PX };
+    if (total >= WHEEL_STEP_PX) move(direction);
   };
 }
 
 /**
- * ← → で 1 つ戻る・進む。Space で再生と一時停止を切り替え、Esc でメニューを閉じる。縦のホイールは 1 刻みで 1 つ進む・戻る。
- * タッチパッドのように小さな wheel のイベントが続くときは、イベントの数ではなく縦の量に応じて動かす。
- * 結果の画面の欄の上では、欄がその向きに送れるうちは欄を送る。欄を送った操作は、欄が端に着いた後の慣性まで欄に任せ、
- * 端で新しく始めた操作で再生を動かす。
+ * ← → で 1 つ戻る・進む。Space で再生と一時停止を切り替える。縦のホイールは 1 刻みで 1 つ動かす。メニューを開いている
+ * 間は、Esc で閉じるだけにする。
  */
-export function usePlaybackInput({
-  surface,
-  playback,
-  menuOpen,
-  closeMenu,
-}: {
-  surface: RefObject<HTMLElement | null>;
-  playback: Playback;
-  menuOpen: boolean;
-  closeMenu: () => void;
-}) {
+export function usePlaybackInput(
+  menuOpen: boolean,
+  closeMenu: () => void,
+): void {
+  const { playback, elements } = useReplay();
   const { move, togglePlay } = playback;
   useEffect(() => {
-    const element = surface.current!;
-    const keyboard = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape" && menuOpen) {
+    if (menuOpen) {
+      const escape = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         closeMenu();
-        return;
-      }
-      if (
-        menuOpen ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.shiftKey ||
-        insideInteractive(event.target, INTERACTIVE_TARGETS)
-      )
-        return;
-      if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-        event.preventDefault();
-        move(event.key === "ArrowRight" ? 1 : -1);
-      } else if (event.key === " ") {
-        event.preventDefault();
-        if (!event.repeat) togglePlay();
-      }
-    };
-    let travel: WheelTravel | null = null;
-    /** 欄を送った最後の wheel の時刻（ms）。 */
-    let scrolledAt = -Infinity;
-    const wheel = (event: WheelEvent) => {
-      if (
-        menuOpen ||
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.shiftKey ||
-        Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
-        insideInteractive(event.target, INTERACTIVE_TARGETS)
-      )
-        return;
-      const box =
-        event.target instanceof Element
-          ? event.target.closest(SCROLL_BOXES)
-          : null;
-      if (
-        box !== null &&
-        (event.timeStamp - scrolledAt <= WHEEL_PAUSE_MS ||
-          scrollsToward(box, event.deltaY))
-      ) {
-        scrolledAt = event.timeStamp;
-        travel = null;
-        return;
-      }
+      };
+      document.addEventListener("keydown", escape);
+      return () => document.removeEventListener("keydown", escape);
+    }
+    const surface = elements.root.current!;
+    const keyboard = (event: KeyboardEvent) => {
+      if (!isForPlayback(event)) return;
+      const { key, repeat } = event;
+      if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== " ") return;
       event.preventDefault();
-      // 行やページで数える wheel は刻みのあるホイールなので、イベント 1 つを 1 刻みとして扱う。
-      const amount =
-        event.deltaMode === DELTA_PIXEL
-          ? event.deltaY
-          : Math.sign(event.deltaY) * WHEEL_STEP_PX;
-      const next = wheelStep(travel, amount, event.timeStamp);
-      travel = next.travel;
-      if (next.step) move(next.travel.direction);
+      if (key !== " ") move(key === "ArrowRight" ? 1 : -1);
+      else if (!repeat) togglePlay();
     };
+    const wheel = wheelListener(move);
     document.addEventListener("keydown", keyboard);
-    element.addEventListener("wheel", wheel, { passive: false });
+    surface.addEventListener("wheel", wheel, { passive: false });
     return () => {
       document.removeEventListener("keydown", keyboard);
-      element.removeEventListener("wheel", wheel);
+      surface.removeEventListener("wheel", wheel);
     };
-  }, [surface, menuOpen, closeMenu, move, togglePlay]);
+  }, [elements, menuOpen, closeMenu, move, togglePlay]);
 }

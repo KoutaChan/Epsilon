@@ -42,7 +42,7 @@ export interface CenterDisplay {
   readonly group: Group;
   readonly screen: Mesh;
   paint(
-    frame: Pick<TableFrame, "snapshot" | "dealer" | "viewSeat" | "labels">,
+    frame: Pick<TableFrame, "state" | "dealer" | "viewSeat" | "labels">,
   ): void;
 }
 
@@ -84,8 +84,8 @@ export function createCenterDisplay(
   return {
     group,
     screen,
-    paint({ snapshot, dealer, viewSeat, labels }) {
-      const { players, activeSeat, remaining } = snapshot;
+    paint({ state, dealer, viewSeat, labels }) {
+      const { players, activeSeat, remaining } = state;
       paintPanel(context);
       for (const { slot, seat } of slottedSeats(viewSeat, players.length)) {
         const { angle } = seatPoint(slot, 0, 0);

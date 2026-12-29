@@ -1,54 +1,66 @@
+import type { TableState } from "@epsilon-reviewer/protocol/result";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { roundName, windName } from "../../language/format";
 import { useLanguage } from "../../language/useLanguage";
-import type { Snapshot } from "../document/types.ts";
+import type { Game } from "../document/types.ts";
+import type { Screen } from "../layout/screen.ts";
 import type { Playback } from "../playback/usePlayback.ts";
-import { scenarioPlace, uiScale } from "../layout/screenForm.ts";
-import type { Screen } from "../layout/useScreen.ts";
+import { playerRowSpan } from "./renderer/geometry/rows.ts";
 import { createTableRenderer } from "./renderer/tableRenderer.ts";
 import type { TableRenderer, TableTargets } from "./renderer/types.ts";
-import { tableHost, type TableElements } from "./tableElements.ts";
+import type { TableElements } from "./tableElements.ts";
+
+export interface DrawnTable {
+  /** もしもの当たり判定の形。求めていない間は null。 */
+  readonly targets: TableTargets | null;
+  /** 描画が失敗したか。 */
+  readonly failed: boolean;
+  /** 描画を作り直す。 */
+  retry(): void;
+}
 
 /**
- * 卓の描画を作って局面を渡す。渡す局面は卓に描く局面で、もしもの写しのこともある。もしもの当たり判定を
- * 求めている間は、その形を描画から受け取る。
+ * 卓の描画を作り、局面を渡す。
+ *
+ * @param state 卓に描く局面。もしもで変えた写しのこともある
+ * @param targeting もしもの当たり判定を求めるか
  */
 export function useTableRenderer(
   elements: TableElements,
   playback: Playback,
-  { form, frame }: Screen,
-  { snapshot, targets }: { snapshot: Snapshot; targets: boolean },
-) {
+  screen: Screen,
+  state: TableState,
+  targeting: boolean,
+): DrawnTable {
   const { t } = useLanguage();
-  const { dispatch, rowWidth, round, event, seat, reveal, animateDraw } =
+  const { game, round, position, seat, reveal, animateDraw, dispatch } =
     playback;
-  const [error, setError] = useState(false);
+  const { event } = position;
+  const span = useMemo(() => longestRow(game), [game]);
+  const [failed, setFailed] = useState(false);
   const [generation, setGeneration] = useState(0);
-  const [tableTargets, setTableTargets] = useState<TableTargets | null>(null);
+  const [targets, setTargets] = useState<TableTargets | null>(null);
   const renderer = useRef<TableRenderer | null>(null);
-  const scale = uiScale(frame, form);
-  const panelPlace = scenarioPlace(frame, form);
-  const { left, right, top } = frame;
   useEffect(() => {
-    const failed = (cause: unknown) => {
-      console.error("The table renderer failed.", cause);
-      setError(true);
+    const onError = (error: unknown) => {
+      console.error("The table renderer failed.", error);
+      setFailed(true);
       dispatch({ type: "pause" });
     };
     try {
-      renderer.current = createTableRenderer(tableHost(elements), rowWidth, {
-        onError: failed,
-        onTargets: setTableTargets,
+      renderer.current = createTableRenderer(elements, span, {
+        onError,
+        onTargets: setTargets,
       });
-    } catch (cause) {
-      failed(cause);
+    } catch (error) {
+      onError(error);
     }
     return () => {
       renderer.current?.dispose();
       renderer.current = null;
-      setTableTargets(null);
+      setTargets(null);
     };
-  }, [elements, generation, dispatch, rowWidth]);
+  }, [elements, generation, dispatch, span]);
   const labels = useMemo(
     () => ({
       remaining: t("replay.remaining"),
@@ -58,48 +70,46 @@ export function useTableRenderer(
     }),
     [t, round],
   );
-  // 卓は、画面と同じ局面のオブジェクトをそのまま使って描く。対局の状態を React の DOM から読み取ることはしない。
   useEffect(() => {
     renderer.current?.update({
-      snapshot,
+      state,
       event,
       dealer: round.dealer,
       viewSeat: seat,
       reveal,
       animateDraw,
-      form,
-      uiScale: scale,
-      scenarioPlace: panelPlace,
-      bleed: { left, right, top },
+      screen,
       labels,
-      targets,
+      targets: targeting,
     });
   }, [
-    snapshot,
+    generation,
+    state,
     event,
     round,
     seat,
     reveal,
     animateDraw,
-    form,
-    scale,
-    panelPlace,
-    left,
-    right,
-    top,
+    screen,
     labels,
-    targets,
-    generation,
+    targeting,
   ]);
   return {
-    /** もしもの当たり判定の形。当たり判定を求めていない間は null。 */
-    targets: targets ? tableTargets : null,
-    /** 描画が失敗したか。 */
-    error,
-    /** 描画を作り直す。 */
+    targets: targeting ? targets : null,
+    failed,
     retry: () => {
-      setError(false);
+      setFailed(false);
       setGeneration((value) => value + 1);
     },
   };
+}
+
+/** 対局全体で、1 つの席の列がいちばん長くなるときの幅。カメラを、対局の間は動かさずに済む。 */
+function longestRow({ rounds }: Game): number {
+  let longest = 0;
+  for (const { tables } of rounds)
+    for (const { players } of tables)
+      for (const { melds } of players)
+        longest = Math.max(longest, playerRowSpan(melds));
+  return longest;
 }

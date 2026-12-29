@@ -1,5 +1,4 @@
 import type { ErrorBody } from "./errors.ts";
-import { isFields } from "./values.ts";
 
 // 操作の要求と応答の中身。書く側は、値の無いフィールドを書かない（null も書かない）。
 
@@ -29,21 +28,6 @@ export interface RankReward {
   scale: number;
   /** 1 位からの順位ごとの報酬（この単位での数）。人数と同じ数だけ並び、下の順位ほど小さいか同じ。 */
   ranks: readonly number[];
-}
-
-/** 値が RankReward の形なら true。 */
-export function isRankReward(value: unknown): value is RankReward {
-  if (!isFields(value)) return false;
-  const { unit, scale, ranks } = value;
-  return (
-    REWARD_UNITS.some((known) => known === unit) &&
-    typeof scale === "number" &&
-    Number.isFinite(scale) &&
-    scale > 0 &&
-    Array.isArray(ranks) &&
-    ranks.length > 0 &&
-    ranks.every((rank) => typeof rank === "number" && Number.isFinite(rank))
-  );
 }
 
 /** カタログの 1 つのモデル。使えない理由は Java のログに残し、画面には送らない。 */

@@ -3,7 +3,7 @@ import { Languages, PanelRight, Ruler, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { errorKey, languages } from "../language/catalog";
 import { useLanguage } from "../language/useLanguage";
-import { LOSS_NAMES } from "../replay/document/lossFormat.ts";
+import { REWARD_FORMATS } from "../replay/document/loss.ts";
 import { useSetting } from "./deviceSetting.ts";
 import {
   LOSS_UNITS,
@@ -106,7 +106,7 @@ export function LossUnitSelect({ reward }: { reward: RankReward | undefined }) {
   const { t } = useLanguage();
   const [unit, setUnit] = useSetting(lossUnit);
   const names = {
-    reward: LOSS_NAMES[reward?.unit ?? "TENHOU_PT"],
+    reward: REWARD_FORMATS[reward?.unit ?? "TENHOU_PT"].name,
     raw: "replay.lossUnitRaw",
   } as const satisfies Record<LossUnit, string>;
   return (

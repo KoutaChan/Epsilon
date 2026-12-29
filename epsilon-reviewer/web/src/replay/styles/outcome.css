@@ -6,12 +6,12 @@
 /* 解析の欄（候補・解析の指標・再生の操作）のある形では、結果の画面を卓の側にだけ重ね、欄は卓の画面と同じに出して
    使えるようにする。欄から開いたメニューは卓の側へはみ出すので、開いている間は欄を結果の画面より手前に置く。 */
 #epsilon-review-material
-  .em-device[data-panel]
+  .em-device[data-style="sidebar"]
   :is(.em-playback, .em-review-detail) {
   visibility: visible;
 }
 #epsilon-review-material:not([data-stage="table"])
-  .em-device[data-panel]
+  .em-device[data-style="sidebar"]
   .em-review-detail:has(details[open]) {
   z-index: 31;
 }
@@ -26,10 +26,14 @@
   place-items: center;
   padding: clamp(8px, 2.2vmin, 28px);
 }
-#epsilon-review-material .em-device[data-panel="below"] .em-outcome {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="portrait"])
+  .em-outcome {
   bottom: calc(100% - var(--em-review-top, 550px));
 }
-#epsilon-review-material .em-device[data-sidebar] .em-outcome {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="desktop"])
+  .em-outcome {
   right: var(--em-sidebar);
 }
 #epsilon-review-material .em-outcome :is(h1, h2, p, ol, dl, dd) {
@@ -659,7 +663,7 @@
   padding-top: calc(14px * var(--em-o));
   border-top: 1px solid var(--em-rule);
 }
-#epsilon-review-material [data-result="draw"] .em-outcome-scores {
+#epsilon-review-material [data-winners="0"] .em-outcome-scores {
   padding-top: 0;
   border-top: 0;
 }

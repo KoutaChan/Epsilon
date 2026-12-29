@@ -1,70 +1,130 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Pause,
+  Play,
+} from "lucide-react";
+import type { MessageKey } from "../../language/catalog";
 import { useLanguage } from "../../language/useLanguage";
-import type { TableElements } from "../table/tableElements.ts";
-import { JumpButtons } from "./JumpButtons";
+import type { Judgement } from "../document/judgement.ts";
+import { useReplay } from "../ReplayContext.ts";
 import { OptionsMenu } from "./OptionsMenu";
-import { RoundPicker } from "./RoundPicker";
-import { SeatPicker } from "./SeatPicker";
-import { TransportButtons } from "./TransportButtons";
-import type { DecisionJumps } from "./useDecisionJumps.ts";
-import type { Playback } from "./usePlayback.ts";
+import { RoundPicker, SeatPicker } from "./Pickers";
 import { usePlaybackMenu } from "./usePlaybackMenu.ts";
 
-/**
- * 再生の操作バー。局・視点・設定の 3 つのメニューと、戻る・再生・進むボタンを並べる。jumps を渡すと、
- * 見ている席の前後の悪手と、AI の最善と違う判断へ移るボタンも並べる。局と対局の結果の画面の間は、解析の欄に置く形
- * では卓の画面と同じに使え、卓に重ねる形では隠れるので押せなくする。
- */
-export function PlaybackControls({
-  elements,
-  playback,
-  jumps,
-  onBack,
-  backLabel,
-  onShare,
-}: {
-  elements: TableElements;
-  playback: Playback;
-  jumps: DecisionJumps | null;
-  onBack: () => void;
-  backLabel: string;
-  onShare: (() => void) | null;
-}) {
+/** 再生の操作バー。局・視点・設定のメニューと、戻る・再生・進むのボタンを並べる。 */
+export function PlaybackControls() {
   const { t } = useLanguage();
-  const menu = usePlaybackMenu(elements, playback);
+  const { playback, screen, elements } = useReplay();
+  const menu = usePlaybackMenu();
   return (
     <nav
       className="em-playback"
       ref={elements.playback}
       aria-label={t("replay.controls")}
-      inert={playback.stage !== "table" && !playback.controlsOnResults}
+      inert={playback.position.stage !== "table" && !playback.controlsOnResults}
     >
-      <RoundPicker elements={elements} playback={playback} menu={menu} />
-      <SeatPicker elements={elements} playback={playback} menu={menu} />
-      {jumps && (
-        <JumpButtons
-          elements={elements}
-          jumps={jumps}
-          onJump={(mark) => {
-            menu.dismiss();
-            playback.dispatch({ type: "jump", ...mark });
-          }}
-        />
-      )}
-      <TransportButtons
-        elements={elements}
-        playback={playback}
-        onAct={menu.dismiss}
-      />
+      <RoundPicker menu={menu} />
+      <SeatPicker menu={menu} />
+      {screen.style === "sidebar" && <JumpButtons onJump={menu.dismiss} />}
+      <TransportButtons onToggle={menu.dismiss} />
       <div className="em-playback-meta">
-        <OptionsMenu
-          elements={elements}
-          playback={playback}
-          menu={menu}
-          onBack={onBack}
-          backLabel={backLabel}
-          onShare={onShare}
-        />
+        <OptionsMenu menu={menu} />
       </div>
     </nav>
+  );
+}
+
+function TransportButtons({ onToggle }: { onToggle: () => void }) {
+  const { t } = useLanguage();
+  const { playback, elements } = useReplay();
+  const { playing, canPrevious, canNext, canPlay, move } = playback;
+  return (
+    <div className="em-transport">
+      <button
+        ref={elements.control}
+        className="em-icon"
+        data-step="-1"
+        aria-label={t("replay.previous")}
+        disabled={!canPrevious}
+        onClick={() => move(-1)}
+      >
+        <ChevronLeft />
+        <span className="em-action-label">{t("common.back")}</span>
+      </button>
+      <button
+        ref={elements.control}
+        className="em-icon em-play"
+        aria-label={t(playing ? "replay.pause" : "replay.play")}
+        disabled={!canPlay && !playing}
+        onClick={() => {
+          onToggle();
+          playback.togglePlay();
+        }}
+      >
+        {playing ? <Pause /> : <Play />}
+      </button>
+      <button
+        ref={elements.control}
+        className="em-icon"
+        data-step="1"
+        aria-label={t("replay.next")}
+        disabled={!canNext}
+        onClick={() => move(1)}
+      >
+        <span className="em-action-label">{t("replay.forward")}</span>
+        <ChevronRight />
+      </button>
+    </div>
+  );
+}
+
+interface Jump {
+  readonly label: MessageKey;
+  readonly forward: boolean;
+  lands(judgement: Judgement): boolean;
+}
+
+const badMove = ({ badMove }: Judgement) => badMove;
+const mismatch = ({ matched }: Judgement) => !matched;
+const JUMPS: readonly Jump[] = [
+  { label: "replay.previousBadMove", forward: false, lands: badMove },
+  { label: "replay.nextBadMove", forward: true, lands: badMove },
+  { label: "replay.previousMismatch", forward: false, lands: mismatch },
+  { label: "replay.nextMismatch", forward: true, lands: mismatch },
+];
+
+/** 見ている席の、今の位置の前後でいちばん近い悪手と、AI の最善と違う判断へ移るボタン。 */
+function JumpButtons({ onJump }: { onJump: () => void }) {
+  const { t } = useLanguage();
+  const { playback, elements } = useReplay();
+  const { judgements, index, seat, dispatch } = playback;
+  const own = judgements.filter((judgement) => judgement.seat === seat);
+  return (
+    <div className="em-review-jumps">
+      {JUMPS.map(({ label, forward, lands }) => {
+        const target = forward
+          ? own.find((entry) => entry.position > index && lands(entry))
+          : own.findLast((entry) => entry.position < index && lands(entry));
+        return (
+          <button
+            key={label}
+            ref={elements.control}
+            className="em-jump"
+            disabled={!target}
+            onClick={() => {
+              onJump();
+              dispatch({ type: "go", index: target!.position });
+            }}
+          >
+            {!forward && <ChevronsLeft aria-hidden="true" />}
+            <span>{t(label)}</span>
+            {forward && <ChevronsRight aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </div>
   );
 }

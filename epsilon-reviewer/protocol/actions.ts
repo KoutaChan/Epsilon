@@ -36,11 +36,20 @@ export interface ActionShape {
   tile: string | null;
 }
 
+export function isActionId(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= FIRST_ACTION_ID.NUKI
+  );
+}
+
 /** @throws RangeError 行動の番号でない */
 export function actionOf(actionId: number): ActionShape {
-  const type = ACTION_TYPES.findLast((it) => FIRST_ACTION_ID[it] <= actionId);
-  if (!Number.isInteger(actionId) || !type || actionId > FIRST_ACTION_ID.NUKI)
+  if (!isActionId(actionId))
     throw new RangeError(`Invalid action ID: ${actionId}`);
+  const type = ACTION_TYPES.findLast((it) => FIRST_ACTION_ID[it] <= actionId)!;
   if (type !== "DAHAI" && type !== "RIICHI_DAHAI")
     return { type, tsumogiri: false, tile: null };
   // 手出し 34・ツモ切り 34・赤の手出し 3・赤のツモ切り 3 の順に並ぶ。

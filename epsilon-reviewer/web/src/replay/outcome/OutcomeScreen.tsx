@@ -1,195 +1,118 @@
 import { ArrowLeft, ArrowRight, RotateCcw, Share2 } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { MessageKey } from "../../language/catalog";
 import { roundName } from "../../language/format";
 import { useLanguage } from "../../language/useLanguage";
 import {
-  collectWinningHands,
-  rankFinalPlayers,
-  roundScoreChanges,
-  summarizeDraw,
-  type DrawSummary,
-} from "../document/outcomeSummary.ts";
-import type { ReplayRound } from "../document/types.ts";
-import { usePlayerNames } from "../names/usePlayerNames.ts";
-import type { Playback } from "../playback/usePlayback.ts";
-import type { TableElements } from "../table/tableElements.ts";
-import { RoundScores } from "./RoundScores";
-import { WinningHandArticle } from "./WinningHand";
+  summarizeRound,
+  winMethod,
+  type DrawKind,
+} from "../document/outcome.ts";
+import type { Round } from "../document/types.ts";
+import { useReplay } from "../ReplayContext.ts";
+import { FinalRanking } from "./FinalRanking";
+import { RoundResult } from "./RoundResult";
 
 const DRAW_TITLES = {
   exhaustive: "event.ryukyoku",
   abortive: "outcome.abortiveDraw",
   nagashi: "outcome.nagashiMangan",
-} as const satisfies Record<DrawSummary["kind"], MessageKey>;
+} as const satisfies Record<DrawKind, MessageKey>;
 
 /**
- * 局の精算（和了の手・点数の増減）と、対局の結果（順位）を見せる画面。出たときと別の結果へ移ったときは、見出しへ
- * フォーカスを移す。結果の画面の間も使える再生の操作で移り、その操作がまだ押せるときは、フォーカスをその操作に残す。
+ * 局の精算（和了の手と点数の増減）か、対局の結果（順位）を見せる画面。出たときと別の結果へ移ったときは、見出しへフォーカス
+ * を移す。結果の画面の間も使える再生の操作で移り、その操作がまだ押せるときは、フォーカスをその操作に残す。
  */
-export function OutcomeScreen({
-  elements,
-  playback,
-  onBack,
-  backLabel,
-  onShare,
-}: {
-  elements: TableElements;
-  playback: Playback;
-  onBack: () => void;
-  backLabel: string;
-  onShare: (() => void) | null;
-}) {
-  const { t, language } = useLanguage();
-  const names = usePlayerNames();
-  const {
-    model,
-    stage,
-    round,
-    snapshot,
-    nextRound,
-    outcomeEvents,
-    move,
-    dispatch,
-  } = playback;
+export function OutcomeScreen() {
+  const { t } = useLanguage();
+  const { playback, elements, back, share } = useReplay();
+  const { game, position, round, table, controlsOnResults, move, dispatch } =
+    playback;
   const heading = useRef<HTMLHeadingElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const isMatch = stage === "match-result";
-  const scoreTitle = t("outcome.finalScores");
-  const winners = collectWinningHands(outcomeEvents);
-  const draw =
-    isMatch || winners.length > 0
-      ? null
-      : summarizeDraw(playback.roundStart, snapshot);
-  const number = (value: number) => value.toLocaleString(language);
-  const name = (seat: number) => names.name(snapshot.players[seat]!.name, seat);
-  const roundLabel = (entry: ReplayRound) =>
-    entry.honba
-      ? t("outcome.roundHonba", {
-          round: roundName(entry, t),
-          honba: t("replay.honbaCount", { count: entry.honba }),
-        })
-      : roundName(entry, t);
-  const title = isMatch
-    ? t("outcome.matchTitle")
-    : draw
-      ? t(DRAW_TITLES[draw.kind])
-      : winners.length === 1
-        ? t(`outcome.${winners[0]!.method}`)
-        : t("outcome.multipleRon", { count: winners.length });
+  const summary = useMemo(
+    () =>
+      position.stage === "match-result"
+        ? null
+        : summarizeRound(round.tables[0]!, table, position.outcomes),
+    [position, round, table],
+  );
   useLayoutEffect(() => {
     const focused = document.activeElement;
-    const inControls =
-      playback.controlsOnResults &&
+    const operating =
+      controlsOnResults &&
       focused !== null &&
       !focused.matches(":disabled") &&
-      Boolean(elements.playback.current?.contains(focused));
-    if (!inControls) heading.current!.focus({ preventScroll: true });
+      elements.playback.current?.contains(focused);
+    if (!operating) heading.current!.focus({ preventScroll: true });
     content.current!.scrollTop = 0;
-  }, [stage, round.index]);
+  }, [position]);
+
+  const roundLabel = (entry: Round) =>
+    entry.honba === 0
+      ? roundName(entry, t)
+      : t("outcome.roundHonba", {
+          round: roundName(entry, t),
+          honba: t("replay.honbaCount", { count: entry.honba }),
+        });
+  const title = () => {
+    if (!summary) return t("outcome.matchTitle");
+    const { wins, draw } = summary;
+    if (draw) return t(DRAW_TITLES[draw]);
+    return wins.length === 1
+      ? t(`outcome.${winMethod(wins[0]!)}`)
+      : t("outcome.multipleRon", { count: wins.length });
+  };
+  const next = game.rounds[position.round + 1];
   return (
     <section
       className="em-outcome"
-      data-outcome={isMatch ? "match" : "round"}
-      data-result={isMatch ? undefined : draw ? "draw" : winners[0]!.method}
-      data-winners={isMatch ? undefined : winners.length}
+      data-outcome={summary ? "round" : "match"}
+      data-winners={summary?.wins.length}
       aria-labelledby="outcome-title"
     >
       <div className="em-outcome-panel">
         <header className="em-outcome-header">
-          <p>{isMatch ? scoreTitle : roundLabel(round)}</p>
+          <p>{summary ? roundLabel(round) : t("outcome.finalScores")}</p>
           <h1 id="outcome-title" ref={heading} tabIndex={-1}>
-            {title}
+            {title()}
           </h1>
         </header>
         <div className="em-outcome-scroll" ref={content}>
-          {isMatch ? (
-            <ol className="em-final-ranking" aria-label={scoreTitle}>
-              {rankFinalPlayers(snapshot.players, model.record.finalScores).map(
-                ({ player, score, rank }) => (
-                  <li
-                    key={player.seat}
-                    data-rank={rank}
-                    data-perspective={player.seat === playback.seat}
-                  >
-                    <span
-                      className="em-final-rank"
-                      aria-label={t("outcome.rank", { rank })}
-                    >
-                      {rank}
-                    </span>
-                    <span className="em-final-name">
-                      {names.name(player.name, player.seat)}
-                      {player.seat === playback.seat && (
-                        <small>{t("outcome.perspective")}</small>
-                      )}
-                    </span>
-                    <strong>
-                      {number(score)}
-                      <small>{t("outcome.points")}</small>
-                    </strong>
-                  </li>
-                ),
-              )}
-            </ol>
-          ) : (
-            <div className="em-round-outcome">
-              {winners.length > 0 && (
-                <div className="em-wins">
-                  {winners.map((winner) => (
-                    <WinningHandArticle
-                      key={winner.player.seat}
-                      winner={winner}
-                      round={round}
-                      dora={snapshot.dora}
-                      name={name}
-                    />
-                  ))}
-                </div>
-              )}
-              <RoundScores
-                round={round}
-                snapshot={snapshot}
-                changes={roundScoreChanges(playback.roundStart, snapshot)}
-                winners={winners}
-                draw={draw}
-                name={name}
-              />
-            </div>
-          )}
+          {summary ? <RoundResult summary={summary} /> : <FinalRanking />}
         </div>
         <footer className="em-outcome-footer">
           <button className="em-outcome-back" onClick={() => move(-1)}>
             <ArrowLeft />
             <span>
-              {t(isMatch ? "outcome.backToSettlement" : "outcome.backToTable")}
+              {t(summary ? "outcome.backToTable" : "outcome.backToSettlement")}
             </span>
           </button>
-          {isMatch ? (
+          {summary ? (
+            <button className="em-outcome-primary" onClick={() => move(1)}>
+              <span>
+                {t(next ? "outcome.nextRound" : "outcome.toMatchResult")}
+                {next && <small>{roundLabel(next)}</small>}
+              </span>
+              <ArrowRight />
+            </button>
+          ) : (
             <div className="em-outcome-final-actions">
-              {onShare && (
-                <button onClick={onShare}>
+              {share && (
+                <button onClick={share}>
                   <Share2 />
                   <span>{t("share.title")}</span>
                 </button>
               )}
-              <button onClick={() => dispatch({ type: "round", index: 0 })}>
+              <button onClick={() => dispatch({ type: "go", index: 0 })}>
                 <RotateCcw />
                 <span>{t("outcome.replayFromStart")}</span>
               </button>
-              <button className="em-outcome-primary" onClick={onBack}>
-                {backLabel}
+              <button className="em-outcome-primary" onClick={back.leave}>
+                {back.label}
                 <ArrowRight />
               </button>
             </div>
-          ) : (
-            <button className="em-outcome-primary" onClick={() => move(1)}>
-              <span>
-                {t(nextRound ? "outcome.nextRound" : "outcome.toMatchResult")}
-                {nextRound && <small>{roundLabel(nextRound)}</small>}
-              </span>
-              <ArrowRight />
-            </button>
           )}
         </footer>
       </div>

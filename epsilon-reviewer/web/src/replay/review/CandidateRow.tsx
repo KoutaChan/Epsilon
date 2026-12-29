@@ -1,171 +1,184 @@
 import { ChevronRight } from "lucide-react";
-import type { KeyboardEvent } from "react";
-import { Tile } from "../../ui/Tile";
 import { actionMessage } from "../../language/actionMessages";
-import type { Translate } from "../../language/catalog";
 import { useLanguage } from "../../language/useLanguage";
-import { gradeLoss } from "../document/decisionGrade.ts";
-import type { Candidate } from "../document/types.ts";
-import type { OriginalCandidate } from "../scenario/scenario.ts";
+import { pressable } from "../../ui/pressable.ts";
+import { Tile } from "../../ui/Tile";
+import type { Candidate } from "../document/candidates.ts";
+import { gradeLoss } from "../document/judgement.ts";
+import { useReplay } from "../ReplayContext.ts";
+import { useLossFormat } from "./useLossFormat.ts";
 
-/** 候補の行動の名前。 */
-export const candidateAction = (candidate: Candidate, t: Translate) =>
-  t(actionMessage(candidate.type, candidate.tsumogiri));
+/** 候補の行動の名前を返す関数。 */
+export function useActionName(): (candidate: Candidate) => string {
+  const { t } = useLanguage();
+  return ({ type, tsumogiri }) => t(actionMessage(type, tsumogiri));
+}
+
+/** 元の局面での、同じ行動の候補とその順位（1 から）。 */
+interface PreviousCandidate {
+  readonly candidate: Candidate;
+  readonly rank: number;
+}
 
 /** 百分率の数字（小数 1 桁、単位なし）。 */
-const percent = (probability: number) => (probability * 100).toFixed(1);
+const percent = ({ probability }: Candidate) => (probability * 100).toFixed(1);
 
-/** 元の局面と比べた順位の動き。 */
-type RankMove = "up" | "down" | "same";
-
-const rankMove = (before: number, now: number): RankMove =>
-  before > now ? "up" : before < now ? "down" : "same";
+/** 損失を短い文にする関数。損失の無い手は「最善」と書く。 */
+function useLossText(): (loss: number) => string {
+  const { t } = useLanguage();
+  const formatLoss = useLossFormat();
+  return (loss) =>
+    gradeLoss(loss) === "best"
+      ? t("grade.best")
+      : t("candidate.loss", { loss: formatLoss(loss) });
+}
 
 /**
- * 候補 1 つの行。行動の名前、牌、損失か選択率、実際の選択の印を出す。もしもの候補では、元の局面の値と順位の動きも
- * 添える。損失は局面ごとの最善手との差で、局面が違うとそのまま比べられないので、比べるのは順位の動きにする。
+ * 候補 1 つの行。行動の名前、牌、損失か選択率、実際の選択の印を出す。価値を推定したモデルでは損失を主に見せ、選択率は
+ * 推奨度として添える。もしもの間は、チー・ポンの行を押すと鳴いた後の打牌へ進む。
+ *
+ * @param rank 今の局面での順位（1 から）
+ * @param outside 上位に入らなかった実際の選択として、区切って出す行か
+ * @param yielding 欄が収まらないときに、上位に入らなかった実際の選択へ場所を譲る行か
+ * @param previous 元の局面での同じ行動の候補。元の局面と比べていなければ undefined、元の局面に無い行動なら null
  */
 export function CandidateRow({
   candidate,
   rank,
-  detail,
-  valued,
-  formatLoss,
   outside,
   yielding,
-  original,
-  onCall,
+  previous,
 }: {
   candidate: Candidate;
-  /** 今の局面での順位（1 から）。 */
   rank: number;
-  /** 一覧の行の形にするか。しなければ、卓に重ねる候補欄の形にする。 */
-  detail: boolean;
-  /** 価値を推定したモデルの候補か。そのときは損失を主に見せ、確率は推奨度として添える。 */
-  valued: boolean;
-  /** 損失を、モデルが学んだ報酬の単位の文字にする（符号なし）。 */
-  formatLoss: (loss: number) => string;
-  /** 上位に入らなかった実際の選択として、区切って出す行か。 */
   outside: boolean;
-  /** 欄が収まらないときに、上位に入らなかった実際の選択へ場所を譲る行か。 */
   yielding: boolean;
-  /** 元の局面の同じ行動の候補。元の局面と比べていなければ undefined、元の局面に無い行動なら null。 */
-  original: OriginalCandidate | null | undefined;
-  /** 行を押したときに、鳴いた後の打牌へ進む関数。進めない行では null。 */
-  onCall: ((candidate: Candidate) => void) | null;
+  previous: PreviousCandidate | null | undefined;
 }) {
   const { t } = useLanguage();
-  const action = candidateAction(candidate, t);
-  const rate = percent(candidate.probability);
-  const loss = candidate.valueLoss ?? 0;
-  const grade = valued ? gradeLoss(loss) : null;
-  const lossText = (value: number) =>
-    gradeLoss(value) === "best"
-      ? t("grade.best")
-      : t("candidate.loss", { loss: formatLoss(value) });
+  const { screen, scenario } = useReplay();
+  const formatLoss = useLossFormat();
+  const lossText = useLossText();
+  const { type, tiles, loss, chosen } = candidate;
+  const action = useActionName()(candidate);
+  const rate = percent(candidate);
+  const grade = loss === null ? null : gradeLoss(loss);
   const description = grade
     ? t("candidate.valueDescription", {
         action,
         grade: t(`grade.${grade}`),
-        loss: formatLoss(loss),
+        loss: formatLoss(loss!),
         rate,
       })
     : t("candidate.description", { action, rate });
-  const figure = grade ? (
-    <>
-      {lossText(loss)}
-      <small className="em-choice-preference">
-        {t("candidate.preference", { rate })}
-      </small>
-    </>
-  ) : (
-    <>
-      {rate}
-      <small>{t("candidate.rateUnit")}</small>
-    </>
-  );
-  const gradeClass = grade ? ` em-grade-${grade}` : "";
-  const chosen = candidate.chosen && (
-    <span className="em-choice-tail">{t("candidate.chosen")}</span>
-  );
-  // 横の一覧では、牌のある候補の「実際の選択」を牌と損失の下の段へ分けて置き、候補欄の幅を抑える。牌の無い見送りや和了では、牌の位置に置く。
-  const below = !detail && candidate.tiles.length > 0;
-  const move = original ? rankMove(original.rank, rank) : null;
-  const previousRate = original ? percent(original.previous.probability) : "";
-  const comparison = original !== undefined && (
-    <div className="em-scenario-compare">
-      <span>
-        {!original
-          ? t("scenario.rankNew")
-          : valued
-            ? t("scenario.compare", {
-                value: lossText(original.previous.valueLoss ?? 0),
-                rate: previousRate,
-              })
-            : t("scenario.compareRate", { rate: previousRate })}
-      </span>
-      {original && move && (
-        <span data-move={move}>
-          {move === "same"
-            ? t("scenario.rankSame")
-            : t(move === "up" ? "scenario.rankUp" : "scenario.rankDown", {
-                from: original.rank,
-                to: rank,
-              })}
-        </span>
-      )}
-    </div>
-  );
-  const next = onCall ? t("scenario.callNext", { action }) : undefined;
-  const label = candidate.chosen
+  const label = chosen
     ? t("candidate.withChosen", {
         description,
         chosen: t("candidate.chosen"),
       })
     : description;
+  // 大明槓の後は嶺上のツモが分からないので、鳴いた後の打牌へ進めるのはチーとポンだけ。
+  const follow = type === "CHI" || type === "PON" ? scenario.branchTo : null;
+  const next = t("scenario.callNext", { action });
+  const overlay = screen.layout === "desktop" && screen.style === "modern";
+  const figure = (
+    <span
+      className={`${overlay ? "em-choice-rate" : "em-review-value"}${grade ? ` em-grade-${grade}` : ""}`}
+    >
+      {grade ? lossText(loss!) : rate}
+      <small className={grade ? "em-choice-preference" : undefined}>
+        {grade ? t("candidate.preference", { rate }) : t("candidate.rateUnit")}
+      </small>
+    </span>
+  );
+  const chosenMark = chosen && (
+    <span className="em-choice-tail">{t("candidate.chosen")}</span>
+  );
+  // 卓に重ねる欄では、牌のある候補の印を牌の下の段へ分け、欄の幅を抑える。
+  const markBelow = overlay && tiles.length > 0;
   return (
     <li
-      className={`${detail ? "em-review-row em-review-action" : "em-action-row"}${rank === 1 ? " is-top" : ""}${outside ? " is-outside" : ""}${yielding ? " is-yielding" : ""}${onCall ? " is-callable" : ""}`}
-      aria-label={next ? t("candidate.withNext", { label, next }) : label}
-      {...(onCall && {
-        role: "button",
-        tabIndex: 0,
+      className={[
+        overlay ? "em-action-row" : "em-review-row em-review-action",
+        rank === 1 && "is-top",
+        outside && "is-outside",
+        yielding && "is-yielding",
+        follow && "is-callable",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      aria-label={follow ? t("candidate.withNext", { label, next }) : label}
+      {...(follow && {
         title: next,
-        onClick: () => onCall(candidate),
-        onKeyDown: (event: KeyboardEvent) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          onCall(candidate);
-        },
+        ...pressable(() => follow(candidate)),
       })}
     >
-      {detail && <span className="em-review-rank">{rank}</span>}
+      {!overlay && <span className="em-review-rank">{rank}</span>}
       <div className="em-review-copy">
         <div className="em-choice-line">
           <span className="em-choice-name">
             {action}
-            {onCall && (
+            {follow && (
               <ChevronRight className="em-scenario-next" aria-hidden="true" />
             )}
           </span>
-          {!detail && (
-            <span className={`em-choice-rate${gradeClass}`}>{figure}</span>
-          )}
+          {overlay && figure}
         </div>
-        {(candidate.tiles.length > 0 || chosen) && (
+        {(tiles.length > 0 || chosen) && (
           <div className="em-choice-tiles">
-            {candidate.tiles.map((tile, tileIndex) => (
-              <Tile tile={tile} key={tileIndex} />
+            {tiles.map((tile, index) => (
+              <Tile tile={tile} key={index} />
             ))}
-            {!below && chosen}
+            {!markBelow && chosenMark}
           </div>
         )}
-        {below && chosen}
-        {comparison}
+        {markBelow && chosenMark}
+        {previous !== undefined && (
+          <Comparison previous={previous} rank={rank} />
+        )}
       </div>
-      {detail && (
-        <span className={`em-review-value${gradeClass}`}>{figure}</span>
-      )}
+      {!overlay && figure}
     </li>
+  );
+}
+
+/**
+ * 元の局面での値と、順位の動き。損失は局面ごとの最善手との差で、局面が違うとそのまま比べられないので、動きは順位で
+ * 出す。
+ */
+function Comparison({
+  previous,
+  rank,
+}: {
+  previous: PreviousCandidate | null;
+  rank: number;
+}) {
+  const { t } = useLanguage();
+  const lossText = useLossText();
+  if (previous === null)
+    return (
+      <div className="em-scenario-compare">
+        <span>{t("scenario.rankNew")}</span>
+      </div>
+    );
+  const { candidate, rank: from } = previous;
+  const rate = percent(candidate);
+  const move = from > rank ? "up" : from < rank ? "down" : "same";
+  return (
+    <div className="em-scenario-compare">
+      <span>
+        {candidate.loss === null
+          ? t("scenario.compareRate", { rate })
+          : t("scenario.compare", { value: lossText(candidate.loss), rate })}
+      </span>
+      <span data-move={move}>
+        {move === "same"
+          ? t("scenario.rankSame")
+          : t(move === "up" ? "scenario.rankUp" : "scenario.rankDown", {
+              from,
+              to: rank,
+            })}
+      </span>
+    </div>
   );
 }

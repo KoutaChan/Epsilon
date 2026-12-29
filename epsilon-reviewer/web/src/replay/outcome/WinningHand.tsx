@@ -1,81 +1,68 @@
-import type { Meld } from "@epsilon-reviewer/protocol/result";
+import type { Meld, WinDetails } from "@epsilon-reviewer/protocol/result";
 import type { CSSProperties } from "react";
-import { Tile } from "../../ui/Tile";
-import { meldFace } from "../../ui/tileAssets.ts";
 import { actionMessageKeys } from "../../language/actionMessages";
 import { useLanguage } from "../../language/useLanguage";
-import type { WinningHand } from "../document/outcomeSummary.ts";
-import type { ReplayRound } from "../document/types.ts";
-import { SeatWind } from "./SeatWind";
-import { WinningIndicators, WinningValue, WinningYaku } from "./WinningDetails";
+import { yakuLabel } from "../../language/yakuMessages";
+import { Tile } from "../../ui/Tile";
+import { meldFace } from "../../ui/tileAssets.ts";
+import { limitName, winMethod } from "../document/outcome.ts";
+import type { WinOutcome } from "../document/types.ts";
+import { useReplay } from "../ReplayContext.ts";
+import { usePlayerName } from "../usePlayerName.ts";
+import { SeatWind } from "./RoundResult";
 
-/** 牌と牌の間隔（牌の幅を 1 とした比）。 */
-const RESULT_TILE_GAP = 0.025;
-/** 手牌・和了牌・副露のまとまりどうしの間隔（牌の幅を 1 とした比）。 */
-const RESULT_GROUP_GAP = 0.35;
+/** 牌と牌の間隔と、手牌・和了牌・副露のまとまりどうしの間隔（牌の幅を 1 とした比）。 */
+const TILE_GAP = 0.025;
+const GROUP_GAP = 0.35;
 
 /** 副露 1 つの幅（牌の幅を 1 とした比）。加槓で足した牌は鳴いた牌の上に重ねるので、幅に数えない。 */
-function meldUnits(meld: Meld): number {
-  const tileCount = meld.tiles.length - Number(meld.type === "KAKAN");
-  return (
-    tileCount +
-    Number(meld.calledIndex >= 0) / 3 +
-    (tileCount - 1) * RESULT_TILE_GAP
-  );
+function meldUnits({ type, tiles, calledIndex }: Meld): number {
+  const count = type === "KAKAN" ? tiles.length - 1 : tiles.length;
+  const sideways = calledIndex >= 0 ? 1 / 3 : 0;
+  return count + sideways + (count - 1) * TILE_GAP;
 }
 
 /**
- * 和了 1 つの欄。和了した席と和了の種類、和了の大きさ、手、役、ドラの表示牌と抜いた北を出す。
- * 手は、広い所では 1 列に並べ、狭い所では副露を次の列に送る。牌の幅は、列の幅（牌の幅を 1 とした比。1 列のときと、
- * 副露を送ったとき）から CSS が決める。
+ * 手の列の幅を CSS へ渡す。手は、広い所では 1 列（row）に並べ、狭い所では副露を次の列に送る（wrap は長い方の列）。
+ * 牌の幅は、この幅が欄に収まるように CSS が決める。
  */
-export function WinningHandArticle({
-  winner,
-  round,
-  dora,
-  name,
-}: {
-  winner: WinningHand;
-  round: ReplayRound;
-  dora: readonly string[];
-  name: (seat: number) => string;
-}) {
-  const { t } = useLanguage();
-  const {
-    hand,
-    winningTile,
-    details,
-    player: { seat, melds, nuki },
-  } = winner;
-  const closedUnits =
-    hand.length + 1 + (hand.length - 1) * RESULT_TILE_GAP + RESULT_GROUP_GAP;
-  const meldsUnits =
-    melds.reduce((units, meld) => units + meldUnits(meld), 0) +
-    Math.max(0, melds.length - 1) * RESULT_GROUP_GAP;
-  const style = {
-    "--em-result-row-units":
-      closedUnits + (melds.length > 0 ? RESULT_GROUP_GAP + meldsUnits : 0),
-    "--em-result-wrap-units": Math.max(closedUnits, meldsUnits),
-    "--em-result-tile-gap-units": RESULT_TILE_GAP,
-    "--em-result-group-gap-units": RESULT_GROUP_GAP,
+function rowStyle(hand: readonly string[], melds: readonly Meld[]) {
+  const closed = hand.length + 1 + (hand.length - 1) * TILE_GAP + GROUP_GAP;
+  const open = melds.reduce(
+    (units, meld, index) => units + (index && GROUP_GAP) + meldUnits(meld),
+    0,
+  );
+  return {
+    "--em-result-row-units": open === 0 ? closed : closed + GROUP_GAP + open,
+    "--em-result-wrap-units": Math.max(closed, open),
+    "--em-result-tile-gap-units": TILE_GAP,
+    "--em-result-group-gap-units": GROUP_GAP,
   } as CSSProperties;
+}
+
+/** 和了 1 つの欄。和了した席と和了の種類、和了の大きさ、手、役、ドラの表示牌と抜いた北を出す。 */
+export function WinningHand({ win }: { win: WinOutcome }) {
+  const { t } = useLanguage();
+  const nameOf = usePlayerName();
+  const { table } = useReplay().playback;
+  const { hand, melds, nuki } = table.players[win.actor]!;
   return (
-    <article className="em-win" style={style}>
+    <article className="em-win" style={rowStyle(hand, melds)}>
       <header className="em-win-who">
-        <SeatWind seat={seat} round={round} />
-        <h2>{name(seat)}</h2>
+        <SeatWind seat={win.actor} />
+        <h2>{nameOf(win.actor)}</h2>
         <p>
-          {winner.method === "ron"
-            ? t("outcome.ronFrom", { name: name(winner.target) })
+          {winMethod(win) === "ron"
+            ? t("outcome.ronFrom", { name: nameOf(win.target) })
             : t("outcome.tsumo")}
         </p>
       </header>
-      <WinningValue details={details} />
+      <WinningValue details={win.details} />
       <div
         className="em-result-hand"
         role="group"
         aria-label={t("outcome.winningHand")}
-        data-stacked={melds.some((meld) => meld.type === "KAKAN")}
+        data-stacked={melds.some(({ type }) => type === "KAKAN")}
       >
         <div className="em-result-closed">
           <div className="em-result-concealed">
@@ -84,7 +71,7 @@ export function WinningHandArticle({
             ))}
           </div>
           <div className="em-result-winning-tile">
-            <Tile tile={winningTile} />
+            <Tile tile={win.winningTile} />
             <span>{t("outcome.winningTile")}</span>
           </div>
         </div>
@@ -94,21 +81,31 @@ export function WinningHandArticle({
             role="group"
             aria-label={t("outcome.melds")}
           >
-            {melds.map((_, index) => {
-              const meldIndex = melds.length - 1 - index;
-              return <WinningMeld key={meldIndex} meld={melds[meldIndex]!} />;
-            })}
+            {melds
+              .map((meld, index) => <WinningMeld key={index} meld={meld} />)
+              .reverse()}
           </div>
         )}
       </div>
-      <WinningYaku details={details} />
-      <WinningIndicators details={details} dora={dora} nuki={nuki} />
+      <WinningYaku yaku={win.details.yaku} />
+      <div className="em-win-indicators">
+        <WinningTiles label={t("outcome.doraIndicators")} tiles={table.dora} />
+        <WinningTiles
+          label={t("outcome.uraIndicators")}
+          tiles={win.details.uraIndicators ?? []}
+        />
+        <WinningTiles
+          label={t("outcome.nuki")}
+          tiles={Array<string>(nuki).fill("N")}
+        />
+      </div>
     </article>
   );
 }
 
 function WinningMeld({ meld }: { meld: Meld }) {
   const { t } = useLanguage();
+  const added = meld.type === "KAKAN" ? meld.addedIndex : null;
   return (
     <div
       className="em-result-meld"
@@ -116,7 +113,7 @@ function WinningMeld({ meld }: { meld: Meld }) {
       aria-label={t(actionMessageKeys[meld.type])}
     >
       {meld.tiles.map((_, index) => {
-        if (meld.type === "KAKAN" && index === meld.addedIndex) return null;
+        if (index === added) return null;
         const sideways = index === meld.calledIndex;
         return (
           <span
@@ -125,14 +122,94 @@ function WinningMeld({ meld }: { meld: Meld }) {
             key={index}
           >
             <Tile tile={meldFace(meld, index)} />
-            {sideways && meld.type === "KAKAN" && (
+            {sideways && added !== null && (
               <span className="em-result-added-tile">
-                <Tile tile={meld.tiles[meld.addedIndex]!} />
+                <Tile tile={meld.tiles[added]!} />
               </span>
             )}
           </span>
         );
       })}
+    </div>
+  );
+}
+
+/** 役満の倍数の呼び方。 */
+function useYakumanName(): (count: number) => string {
+  const { t } = useLanguage();
+  return (count) =>
+    t(count === 1 ? "outcome.yakuman" : "outcome.multipleYakuman", { count });
+}
+
+/** 和了の大きさ。満貫以上の呼び名（役満なら役満）、点数、翻と符を出す。 */
+function WinningValue({ details }: { details: WinDetails }) {
+  const { t, language } = useLanguage();
+  const yakumanName = useYakumanName();
+  const { han, fu, points, yakuman } = details;
+  const limit = limitName(details);
+  const hanText = t("outcome.han", { count: han });
+  return (
+    <p className="em-win-value">
+      {(yakuman > 0 || limit) && (
+        <strong className="em-win-limit">
+          {limit ? t(`outcome.limit.${limit}`) : yakumanName(yakuman)}
+        </strong>
+      )}
+      <span className="em-win-points">
+        {points.toLocaleString(language)}
+        <small>{t("outcome.points")}</small>
+      </span>
+      {yakuman === 0 && (
+        <span className="em-win-hanfu">
+          {fu === undefined
+            ? hanText
+            : t("outcome.hanFu", {
+                han: hanText,
+                fu: t("outcome.fu", { count: fu }),
+              })}
+        </span>
+      )}
+    </p>
+  );
+}
+
+/** 役とドラの一覧。 */
+function WinningYaku({ yaku }: Pick<WinDetails, "yaku">) {
+  const { t } = useLanguage();
+  const yakumanName = useYakumanName();
+  return (
+    <dl className="em-win-yaku" aria-label={t("outcome.yaku")}>
+      {yaku.map(({ code, han, yakuman }, index) => (
+        <div key={index} data-bonus={code.endsWith("DORA")}>
+          <dt>{yakuLabel(code, t)}</dt>
+          <dd>
+            {yakuman > 0
+              ? yakumanName(yakuman)
+              : t("outcome.han", { count: han })}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** 名前の付いた牌のまとまり。牌が無ければ何も出さない。 */
+function WinningTiles({
+  label,
+  tiles,
+}: {
+  label: string;
+  tiles: readonly string[];
+}) {
+  if (tiles.length === 0) return null;
+  return (
+    <div className="em-win-indicator" role="group" aria-label={label}>
+      <span aria-hidden="true">{label}</span>
+      <div>
+        {tiles.map((tile, index) => (
+          <Tile key={index} tile={tile} />
+        ))}
+      </div>
     </div>
   );
 }

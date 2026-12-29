@@ -7,8 +7,7 @@ import {
   type MouseEventHandler,
 } from "react";
 import { useDismiss } from "../../ui/useDismiss.ts";
-import type { TableElements } from "../table/tableElements.ts";
-import type { Playback } from "./usePlayback.ts";
+import { useReplay } from "../ReplayContext.ts";
 import { usePlaybackInput } from "./usePlaybackInput.ts";
 
 /** 操作バーのメニュー。局、視点、設定。 */
@@ -26,36 +25,29 @@ export interface PlaybackMenu {
 }
 
 /**
- * 操作バーのメニューの開閉。同時に開くのは 1 つまで。操作バーの外を押したときと、操作バーを隠す結果の画面（解析の
- * 欄の無い形）に移ったときに閉じる。キーとホイールでの再生の操作もここで受け、メニューを開いている間は Esc で閉じる
- * だけにする。
+ * 操作バーのメニューの開閉。同時に開くのは 1 つまで。操作バーの外を押したときと、操作バーの使えない位置に移ったときに
+ * 閉じる。キーとホイールでの再生の操作もここで受け、メニューを開いている間は Esc で閉じるだけにする。
  */
-export function usePlaybackMenu(
-  elements: TableElements,
-  playback: Playback,
-): PlaybackMenu {
-  const { stage, controlsOnResults, dispatch } = playback;
+export function usePlaybackMenu(): PlaybackMenu {
+  const { playback, elements } = useReplay();
+  const { position, controlsOnResults, dispatch } = playback;
   const [open, setOpen] = useState<Menu | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const close = useCallback(() => {
-    if (open) opener.current?.focus();
+    opener.current?.focus();
     setOpen(null);
-  }, [open]);
+  }, []);
   const dismiss = useCallback(() => setOpen(null), []);
-  usePlaybackInput({
-    surface: elements.root,
-    playback,
-    menuOpen: open !== null,
-    closeMenu: close,
-  });
-  const insideBar = useCallback(
-    (node: Element) => Boolean(elements.playback.current?.contains(node)),
-    [elements],
+  usePlaybackInput(open !== null, close);
+  useDismiss(
+    open !== null,
+    (target) => elements.playback.current!.contains(target),
+    dismiss,
   );
-  useDismiss(open !== null, insideBar, dismiss);
+  const usable = position.stage === "table" || controlsOnResults;
   useEffect(() => {
-    if (stage !== "table" && !controlsOnResults) setOpen(null);
-  }, [stage, controlsOnResults]);
+    if (!usable) dismiss();
+  }, [usable, dismiss]);
   const toggle = (target: Menu) => (event: MouseEvent<HTMLElement>) => {
     event.preventDefault();
     dispatch({ type: "pause" });

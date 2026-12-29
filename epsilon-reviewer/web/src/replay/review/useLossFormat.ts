@@ -1,18 +1,17 @@
-import type { RankReward } from "@epsilon-reviewer/protocol/model";
 import { useMemo } from "react";
 import { useLanguage } from "../../language/useLanguage";
 import { useSetting } from "../../settings/deviceSetting.ts";
 import { lossUnit } from "../../settings/settings.ts";
-import { lossFormatter } from "../document/lossFormat.ts";
+import { lossFormat } from "../document/loss.ts";
+import { useReplay } from "../ReplayContext.ts";
 
-/** 損失を、設定した出し方の、今の言語の文字にする関数を返す（lossFormatter）。 */
-export function useLossFormat(
-  reward: RankReward | undefined,
-): (loss: number) => string {
+/** 損失を文字にする関数を返す。単位は、設定に従って、モデルが学んだ報酬の単位か、モデルの効用のままにする。 */
+export function useLossFormat(): (loss: number) => string {
   const { t, language } = useLanguage();
+  const { reward } = useReplay().playback.game.model;
   const [unit] = useSetting(lossUnit);
   return useMemo(
-    () => lossFormatter(reward, language, (key) => t(key), unit),
-    [reward, t, language, unit],
+    () => lossFormat(unit === "raw" ? undefined : reward, language, t),
+    [unit, reward, language, t],
   );
 }

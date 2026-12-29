@@ -17,37 +17,39 @@ const ABOVE_BOTTOM = 8;
  * @param height 卓の枠の高さ（px）
  */
 export function placeCandidates(
-  { board, device, playerLabels, candidates }: TableHost,
+  host: TableHost,
   height: number,
-  uiScale: number,
+  scale: number,
 ): void {
-  const column = candidates();
+  const column = host.candidates.current;
   if (!column) return;
-  const west = elementRect(board, playerLabels.west),
+  const board = host.board.current!,
+    south = host.labels.south.current!,
+    west = elementRect(board, host.labels.west.current!),
     { x, w } = elementRect(board, column),
     // 自家の名札と、その左の「リーチ」の文字。欄の幅の下にあれば、欄をその上までに収める。
-    own = playerLabels.south.hidden
-      ? []
-      : [
-          playerLabels.south,
-          ...playerLabels.south.querySelectorAll(".em-player-riichi"),
-        ].map((element) => elementRect(board, element)),
+    own = [south, ...south.querySelectorAll(".em-player-riichi")].map(
+      (element) => elementRect(board, element),
+    ),
     under =
       own.some((box) => box.x < x + w) && own.some((box) => box.x + box.w > x),
     bottom = under ? Math.min(...own.map((box) => box.y)) : height,
     preferred = Math.max(
       height * TOP_SHARE,
-      west.y + west.h + BELOW_TAG * uiScale,
+      west.y + west.h + BELOW_TAG * scale,
     );
   const topOf = (tight: boolean) => {
     column.toggleAttribute("data-tight", tight);
     return Math.min(
       preferred,
-      bottom - column.offsetHeight - ABOVE_BOTTOM * uiScale,
+      bottom - column.offsetHeight - ABOVE_BOTTOM * scale,
     );
   };
   let top = topOf(false);
   if (column.querySelector(".is-yielding") && top < preferred)
     top = topOf(true);
-  device.style.setProperty("--em-action-candidates-top", top + "px");
+  host.device.current!.style.setProperty(
+    "--em-action-candidates-top",
+    top + "px",
+  );
 }

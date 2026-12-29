@@ -1,30 +1,28 @@
-import type { RecordSummary } from "@epsilon-reviewer/protocol/model";
-import type { ActionType } from "@epsilon-reviewer/protocol/actions";
 import type {
   CandidateSet,
   EventKind,
-  PlayerState,
   ResultModel,
   RoundOutcome,
-  StateDelta,
   TableState,
 } from "@epsilon-reviewer/protocol/result";
 
-// 読み込んだ解析結果。文書の配列やオブジェクトは、写さずにそのまま使う。局面は、見るときに stateReader が作る。
-
-export interface ReplayModel {
-  readonly resultId: string;
-  readonly createdAt: string;
-  /** 解析したモデル。報酬（reward）があれば、損失はその単位で出す。 */
-  readonly model: ResultModel;
-  readonly record: RecordSummary;
-  /** 価値を推定するモデルで、表示に使う温度。温度が無ければ、候補の値は確率。 */
+/** 読み込んだ対局と、その解析。 */
+export interface Game {
+  /** 席ごとの名前。名前の無い席は空の文字列。 */
+  readonly names: readonly string[];
+  /** 席ごとの最終の持ち点。 */
+  readonly finalScores: readonly number[];
+  /** 解析したモデル。学んだ報酬（reward）があれば、損失をその単位で出せる。 */
+  readonly model: Pick<ResultModel, "displayName" | "version" | "reward">;
+  /** 価値を推定するモデルで、表示する確率を作る温度。無ければ、候補の値は確率。 */
   readonly temperature: number | undefined;
-  readonly rounds: readonly ReplayRound[];
+  readonly rounds: readonly Round[];
+  /** 再生の位置。対局の始めから順に並ぶ。 */
+  readonly positions: readonly Position[];
 }
 
-export interface ReplayRound {
-  /** ReplayModel.rounds の中で何番目の局か。もしもの要求で局を指すのに使う（要求の round）。 */
+export interface Round {
+  /** 文書の rounds の何番目か。もしもの要求で局を指す番号。 */
   readonly index: number;
   /** (場風) × 席の数 + (局 − 1)。 */
   readonly roundIndex: number;
@@ -32,77 +30,42 @@ export interface ReplayRound {
   readonly dealer: number;
   /** 席の数（4 人か 3 人）。 */
   readonly seats: number;
-  readonly start: TableState;
-  /** 局面の差分の列。局面 k（k = 0..deltas.length）は、start に deltas[0..k-1] を順に適用したもの。 */
-  readonly deltas: readonly StateDelta[];
-  readonly steps: readonly ReplayStep[];
+  /** 局の始めから順に並べた局面。局面が変わるイベントごとに 1 つ増える。変わらない席と配列は、前の局面と同じオブジェクト。 */
+  readonly tables: readonly TableState[];
+  /** この局の再生の位置。Game.positions の first から end の手前まで。 */
+  readonly first: number;
+  readonly end: number;
 }
 
-export type HoraOutcome = Extract<RoundOutcome, { type: "hora" }>;
-export type DrawOutcome = Extract<RoundOutcome, { type: "ryukyoku" }>;
-/** 局の結果を持たないイベントの種類。 */
-export type PlainEventKind = Exclude<EventKind, "hora" | "ryukyoku">;
+/** 再生の位置で見せる物。卓、局の精算、対局の結果。 */
+export type Stage = "table" | "round-result" | "match-result";
 
-interface StepBase {
-  /** 局の中で何番目の手順か。 */
-  readonly index: number;
-  /** 局面の番号（局の始めから適用した差分の数）。 */
+export interface Position {
+  readonly stage: Stage;
+  /** Game.rounds の何番目の局か。 */
+  readonly round: number;
+  readonly event: GameEvent;
+  /** 見せる局面（Round.tables の番号）。判断のある位置では、その判断の局面。 */
+  readonly frame: number;
+  /** この位置での判断。席ごとに 1 つまで。 */
+  readonly decisions: readonly Decision[];
+  /** 局の精算の位置での、和了（ダブロンなら人数分）か流局。 */
+  readonly outcomes: readonly RoundOutcome[];
+}
+
+export interface GameEvent {
+  readonly kind: EventKind;
+  /** 動いた席。席の無いイベントでは -1。 */
+  readonly seat: number;
+  /** イベントの直後の局面（Round.tables の番号）。 */
   readonly frame: number;
 }
 
-interface EventBase extends StepBase {
-  readonly decision: false;
-  /** 牌譜の中で何番目のイベントか。 */
+export interface Decision {
+  readonly seat: number;
+  /** 判断の結果として起きたイベントが、牌譜の何番目か。もしもの要求で判断を指す番号。 */
   readonly eventIndex: number;
-  /** 動いた席。席の無いイベントでは -1。 */
-  readonly actor: number;
-}
-
-/** 牌譜のイベント。局の結果を持つのは和了（hora）と流局（ryukyoku）だけ。 */
-export type EventStep =
-  | (EventBase & { readonly eventType: "hora"; readonly outcome: HoraOutcome })
-  | (EventBase & {
-      readonly eventType: "ryukyoku";
-      readonly outcome: DrawOutcome;
-    })
-  | (EventBase & {
-      readonly eventType: PlainEventKind;
-      readonly outcome: null;
-    });
-
-/** 1 つの席の判断。 */
-export interface DecisionStep extends StepBase {
-  readonly decision: true;
-  /** 判断の結果が出たイベントが、牌譜の中で何番目か。 */
-  readonly eventIndex: number;
-  /** 判断する席。 */
-  readonly actor: number;
   readonly set: CandidateSet;
 }
 
-export type ReplayStep = EventStep | DecisionStep;
-
-export interface PlayerSnapshot extends PlayerState {
-  readonly seat: number;
-  readonly name: string;
-}
-
-export interface TableSnapshot extends Omit<TableState, "players"> {
-  readonly players: readonly PlayerSnapshot[];
-}
-
-/** 手順と、そのときの局面。 */
-export type Snapshot = ReplayStep & TableSnapshot;
-export type EventSnapshot = EventStep & TableSnapshot;
-
-/** 表示用の候補。値は、文書にある候補の行から作る。 */
-export interface Candidate {
-  readonly actionId: number;
-  readonly type: ActionType;
-  readonly tiles: readonly string[];
-  readonly probability: number;
-  /** 最善手との価値の差。価値を推定しないモデルでは null。 */
-  readonly valueLoss: number | null;
-  readonly chosen: boolean;
-  readonly tsumogiri: boolean;
-}
+export type WinOutcome = Extract<RoundOutcome, { type: "hora" }>;

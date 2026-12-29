@@ -1,115 +1,137 @@
-import { ReviewFormatError } from "./formatError.ts";
 import type {
-  DecisionStep,
-  EventStep,
-  ReplayModel,
-  ReplayStep,
-} from "./types.ts";
+  RoundDocument,
+  RoundOutcome,
+  Splice,
+  StateDelta,
+  TableState,
+} from "@epsilon-reviewer/protocol/result";
+import { fail, inside } from "./shape.ts";
+import type { Decision, GameEvent, Position, Stage } from "./types.ts";
 
-export type ReplayStage = "table" | "round-result" | "match-result";
-export interface ReplayPosition {
-  readonly kind: ReplayStage;
-  readonly event: EventStep;
-  /** 卓に出す局面の手順（判断があれば、最初の判断の手順）。 */
-  readonly snapshot: ReplayStep;
-  readonly decisions: readonly DecisionStep[];
-  readonly outcomeEvents: readonly EventStep[];
-}
-/** 再生の位置の列を、局ごとに並べたもの。 */
-export type Timelines = readonly (readonly ReplayPosition[])[];
-
-interface OpenPosition {
-  kind: ReplayStage;
-  event: EventStep;
-  snapshot: ReplayStep;
-  decisions: DecisionStep[];
-  outcomeEvents: EventStep[];
+interface OpenPosition extends Position {
+  frame: number;
+  readonly decisions: Decision[];
+  readonly outcomes: RoundOutcome[];
 }
 
-/** 全ての局について再生の位置を作る。対局の結果の位置は、最後の局にだけ付ける。 */
-export function buildTimelines(model: ReplayModel): Timelines {
-  return model.rounds.map((round, index) =>
-    buildPlaybackPositions(round.steps, index === model.rounds.length - 1),
-  );
-}
+/**
+ * 局の手順を始めから順に適用し、局面と再生の位置を作る。
+ *
+ * @param round 局の番号
+ * @param last 対局の最後の局か。最後の局の後ろには、対局の結果の位置を付ける
+ */
+export function readTimeline(
+  document: RoundDocument,
+  round: number,
+  last: boolean,
+): {
+  readonly tables: readonly TableState[];
+  readonly positions: readonly Position[];
+} {
+  const tables = [document.start];
+  const positions: OpenPosition[] = [];
+  let eventIndex = document.firstEvent;
+  let gameEnd: GameEvent | null = null;
 
-// 保存された局面と判断は、写さずにそのまま使う。同じ牌へのダブロン・トリロンは、1 つの精算の位置にまとめる。
-export function buildPlaybackPositions(
-  steps: readonly ReplayStep[],
-  includeMatchResult = false,
-): readonly ReplayPosition[] {
-  const first = steps[0];
-  if (!first || first.decision)
-    throw new ReviewFormatError("A round must start with an event.");
-  let current: OpenPosition = {
-    kind: "table",
-    event: first,
-    snapshot: first,
-    decisions: [],
-    outcomeEvents: [],
+  const open = (stage: Stage, event: GameEvent): OpenPosition => {
+    const position: OpenPosition = {
+      stage,
+      round,
+      event,
+      frame: event.frame,
+      decisions: [],
+      outcomes: [],
+    };
+    positions.push(position);
+    return position;
   };
-  const positions = [current];
-  let matchStep: EventStep | null = null;
-  for (let index = 1; index < steps.length; index++) {
-    const step = steps[index]!;
-    if (step.decision) {
-      if (current.decisions.length === 0) current.snapshot = step;
-      current.decisions.push(step);
+
+  for (const [index, step] of document.steps.entries()) {
+    const current = positions.at(-1);
+    if (!("event" in step)) {
+      if (current!.decisions.length === 0) current!.frame = tables.length - 1;
+      current!.decisions.push({ seat: step.seat, eventIndex, set: step });
       continue;
     }
-    switch (step.eventType) {
+    eventIndex++;
+    const { delta, outcome } = step;
+    if (delta)
+      tables.push(
+        inside(`.steps[${index}].delta`, () =>
+          applyDelta(tables.at(-1)!, delta),
+        ),
+      );
+    const frame = tables.length - 1;
+    const event = { kind: step.event, seat: step.actor ?? -1, frame };
+    switch (step.event) {
+      // 同じ牌へのダブロン・トリロンは、1 つの精算の位置にまとめる。
       case "hora":
-      case "ryukyoku":
-        if (current.kind !== "round-result") {
-          current = {
-            kind: "round-result",
-            event: step,
-            snapshot: step,
-            decisions: [],
-            outcomeEvents: [],
-          };
-          positions.push(current);
-        }
-        current.snapshot = step;
-        current.outcomeEvents.push(step);
-        continue;
+      case "ryukyoku": {
+        const settled =
+          current?.stage === "round-result"
+            ? current
+            : open("round-result", event);
+        settled.frame = frame;
+        settled.outcomes.push(outcome!);
+        break;
+      }
       case "end_kyoku":
-        if (current.kind === "round-result") current.snapshot = step;
-        continue;
+        if (current?.stage === "round-result") current.frame = frame;
+        break;
       case "end_game":
-        matchStep = step;
-        continue;
+        gameEnd = event;
+        break;
       case "reach":
-        continue;
+        break;
+      // 判断のある位置では、変わる前の選択率と変わった後の局面を同じ画面に出さないように、新しい位置を作る。
       case "reach_accepted":
       case "dora":
-        // 今の位置にまだ判断が無ければ、立直の成立やドラの表示をその位置の局面に入れる。
-        // 判断があれば新しい位置を作る。変わる前の選択率と、変わった後の局面を同じ画面に出さないため。
-        if (current.decisions.length === 0) {
-          current.snapshot = step;
-          continue;
-        }
+        if (current?.decisions.length === 0) current.frame = frame;
+        else open("table", event);
+        break;
+      default:
+        open("table", event);
     }
-    current = {
-      kind: "table",
-      event: step,
-      snapshot: step,
-      decisions: [],
-      outcomeEvents: [],
-    };
-    positions.push(current);
   }
-  if (
-    includeMatchResult &&
-    (matchStep !== null || current.kind === "round-result")
-  ) {
-    positions.push({
-      kind: "match-result",
-      event: matchStep ?? current.event,
-      snapshot: matchStep ?? current.snapshot,
-      decisions: [],
-      outcomeEvents: current.outcomeEvents,
-    });
-  }
-  return positions;
+  if (last && (gameEnd || positions.at(-1)!.stage === "round-result"))
+    open(
+      "match-result",
+      gameEnd ?? { kind: "end_game", seat: -1, frame: tables.length - 1 },
+    );
+  return { tables, positions };
+}
+
+function applyDelta(
+  table: TableState,
+  { players: changes = [], dora, ...values }: StateDelta,
+): TableState {
+  let players = table.players;
+  for (const { seat, hand, river, melds, ...values } of changes)
+    players = players.map((player, index) =>
+      index === seat
+        ? {
+            ...player,
+            ...values,
+            hand: applySplice(player.hand, hand),
+            river: applySplice(player.river, river),
+            melds: applySplice(player.melds, melds),
+          }
+        : player,
+    );
+  return { ...table, ...values, players, dora: applySplice(table.dora, dora) };
+}
+
+function applySplice<T>(
+  entries: readonly T[],
+  splice: Splice<T> | undefined,
+): readonly T[] {
+  if (splice === undefined) return entries;
+  const [index, removed, ...values] = splice;
+  if (index + removed > entries.length)
+    fail("must not replace entries past the end of a list");
+  return [
+    ...entries.slice(0, index),
+    ...values,
+    ...entries.slice(index + removed),
+  ];
 }

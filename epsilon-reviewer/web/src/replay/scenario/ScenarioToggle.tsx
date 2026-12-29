@@ -1,38 +1,30 @@
 import { Split } from "lucide-react";
 import { seatName } from "../../language/format";
 import { useLanguage } from "../../language/useLanguage";
-import type { Playback } from "../playback/usePlayback.ts";
-import type { Scenario } from "./useScenario.ts";
+import { useReplay } from "../ReplayContext.ts";
 
-/**
- * もしもを始める・終えるボタン。AI の候補の見出しの左に置く。押せないときは押せない理由を、押せるときはボタンの名前を
- * title に出す。
- */
-export function ScenarioToggle({
-  scenario,
-  playback,
-}: {
-  scenario: Pick<Scenario, "active" | "available" | "canStart" | "toggle">;
-  playback: Pick<Playback, "round" | "seat">;
-}) {
+/** もしもを始める・終えるボタン。押せないときは、その理由を title に出す。 */
+export function ScenarioToggle() {
   const { t } = useLanguage();
+  const { playback, scenario } = useReplay();
+  const { active, available, hasDecision, toggle } = scenario;
+  const enabled = active || (available && hasDecision);
   const label = t("scenario.button");
-  const reason =
-    scenario.active || scenario.canStart
-      ? undefined
-      : scenario.available
-        ? t("scenario.noTurn", {
-            seat: seatName(playback.seat, playback.round, t),
-          })
-        : t("scenario.unavailableModel");
+  const title = enabled
+    ? label
+    : available
+      ? t("scenario.noTurn", {
+          seat: seatName(playback.seat, playback.round, t),
+        })
+      : t("scenario.unavailableModel");
   return (
     <button
       className="em-scenario-toggle"
       aria-label={label}
-      aria-pressed={scenario.active}
-      disabled={!scenario.active && !scenario.canStart}
-      title={reason ?? label}
-      onClick={scenario.toggle}
+      aria-pressed={active}
+      disabled={!enabled}
+      title={title}
+      onClick={toggle}
     >
       <Split aria-hidden="true" />
       <span className="em-scenario-toggle-label">{label}</span>

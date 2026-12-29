@@ -7,6 +7,7 @@ import {
 } from "./dimensions.ts";
 import { TILE_HEIGHT } from "./metrics.ts";
 import { ADDED_KAN_REACH } from "./rows.ts";
+import type { Span } from "./seats.ts";
 
 /** 席から見た卓の上の点。 */
 interface Spot {
@@ -96,5 +97,29 @@ export function nukiSpot(
       (column + index) * river.pitchX +
       river.tile * (1 / 2 + (TILE_HEIGHT - 1) + NUKI_GAP + 1 / 2),
     y: -river.radius - row * river.pitchY,
+  };
+}
+
+/**
+ * 抜いた北の全体を囲む、席から見た範囲。まだ抜いていない席では、1 枚目を置く所。
+ *
+ * @param count 抜いた北の数
+ */
+export function nukiArea(
+  count: number,
+  riverTiles: number,
+  dimensions: TableDimensions,
+): { readonly x: Span; readonly y: Span } {
+  const ends = [0, Math.max(count, 1) - 1].map((index) =>
+      nukiSpot(index, riverTiles, dimensions),
+    ),
+    half = dimensions.river.tile / 2,
+    { y } = ends[0]!;
+  return {
+    x: [
+      Math.min(...ends.map(({ x }) => x)) - half,
+      Math.max(...ends.map(({ x }) => x)) + half,
+    ],
+    y: [y - TILE_HEIGHT * half, y + TILE_HEIGHT * half],
   };
 }

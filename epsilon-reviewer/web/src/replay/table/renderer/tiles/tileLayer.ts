@@ -1,8 +1,7 @@
 import { MathUtils } from "three";
 import { slottedSeats, type SeatSlot } from "../../../document/seats.ts";
-import { LAYOUT_OF } from "../../../layout/screenForm.ts";
 import type { Composition } from "../camera/composition.ts";
-import { FRAMINGS } from "../camera/framing.ts";
+import { framingOf } from "../camera/framing.ts";
 import { DIMENSIONS } from "../geometry/dimensions.ts";
 import {
   oppositeSlot,
@@ -49,15 +48,15 @@ export function createTileLayer(
   >();
   return {
     update(
-      { snapshot, event, viewSeat, reveal, animateDraw, form },
+      { state, event, viewSeat, reveal, animateDraw, screen },
       { slots, handLine },
     ) {
-      const layout = LAYOUT_OF[form],
+      const { layout } = screen,
         dimensions = DIMENSIONS[layout],
         { opponents } = dimensions,
-        elevation = MathUtils.degToRad(FRAMINGS[form].elevation),
-        seated = slottedSeats(viewSeat, snapshot.players.length),
-        eastMelds = snapshot.players[seated[1]!.seat]!.melds;
+        elevation = MathUtils.degToRad(framingOf(screen).elevation),
+        seated = slottedSeats(viewSeat, state.players.length),
+        eastMelds = state.players[seated[1]!.seat]!.melds;
       const rowOf = (slot: SeatSlot, seat: number): OpponentRow | null => {
         if (slot === "south") return null;
         const range =
@@ -68,18 +67,14 @@ export function createTileLayer(
                 opponents,
               )
             : slots[slot];
-        return placeOpponentRow(
-          snapshot.players[seat]!.melds,
-          range,
-          opponents,
-        );
+        return placeOpponentRow(state.players[seat]!.melds, range, opponents);
       };
       let rebuilt = false,
         arrival: Arrival | null = null;
       for (const { slot, seat } of seated) {
-        const player = snapshot.players[seat]!,
+        const player = state.players[seat]!,
           row = rowOf(slot, seat),
-          discarded = event.eventType === "dahai" && event.actor === seat,
+          discarded = event.kind === "dahai" && event.seat === seat,
           basis = [
             layout,
             viewSeat,
@@ -101,10 +96,7 @@ export function createTileLayer(
             handLine,
             concealed: !reveal,
             discarded,
-            drew:
-              animateDraw &&
-              event.eventType === "tsumo" &&
-              event.actor === seat,
+            drew: animateDraw && event.kind === "tsumo" && event.seat === seat,
           },
           dimensions,
           elevation,

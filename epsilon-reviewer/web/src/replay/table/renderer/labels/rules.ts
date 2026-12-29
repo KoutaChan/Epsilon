@@ -1,5 +1,5 @@
 import type { SeatSlot } from "../../../document/seats.ts";
-import type { Layout } from "../../../layout/screenForm.ts";
+import type { Layout } from "../../../layout/screen.ts";
 
 // 名札の決まり。長さは、部品の縮尺が 1 のときの px。
 //

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LAYOUT_OF } from "../../../src/replay/layout/screenForm.ts";
 import { meets } from "../../../src/replay/table/renderer/camera/view.ts";
 import { DIMENSIONS } from "../../../src/replay/table/renderer/geometry/dimensions.ts";
 import { tileAreas } from "../../../src/replay/table/renderer/labels/areas.ts";
@@ -63,44 +62,39 @@ function tagRect({ style, offsetWidth }, width) {
 
 for (const seats of [4, 3])
   test(`name tags stay in the frame, off the tiles and off each other with ${seats} players`, () => {
-    for (const screen of SCREENS) {
-      const { form, width, height, uiScale } = screen,
-        playerLabels = Object.fromEntries(
+    for (const view of SCREENS) {
+      const { screen, width, height } = view,
+        tagOf = Object.fromEntries(
           ["south", "east", "north", "west"].map((slot) => [
             slot,
-            element(90 * uiScale),
+            { current: element(90 * screen.scale) },
           ]),
         );
-      playerLabels.north.hidden = seats === 3;
+      tagOf.north.current.hidden = seats === 3;
       const labels = createLabels({
-          board: element(width, height),
-          playerLabels,
+          board: { current: element(width, height) },
+          labels: tagOf,
           controls: new Set(),
-          candidates: () => null,
+          candidates: { current: null },
         }),
-        { fit, table } = compose(screen),
-        composition = fit({
-          sides: { left: 0, right: 0, tag: labels.sideRoom(form, uiScale) },
-        });
-      labels.update(table, composition, {
-        form,
-        uiScale,
-        scenarioPlace: "head",
-        bleed: { left: 0, right: 0, top: 0 },
-      });
-      const shown = Object.entries(playerLabels).filter(
-          ([, tag]) => !tag.hidden,
+        { fit, table } = compose(view),
+        composition = fit({ tagRoom: labels.sideRoom(screen) });
+      labels.update(table, composition, screen);
+      const shown = Object.entries(tagOf).filter(
+          ([, tag]) => !tag.current.hidden,
         ),
-        tags = shown.map(([, tag]) => tagRect(tag, width)),
+        tags = shown.map(([, tag]) => tagRect(tag.current, width)),
         areas = tileAreas(
           table,
           composition,
-          DIMENSIONS[LAYOUT_OF[form]],
+          DIMENSIONS[screen.layout],
           shown.map(([slot]) => slot),
         );
       for (const [i, tag] of tags.entries()) {
-        const name = `${screen.name}: ${shown[i][0]}`;
-        assert.ok(tag.x >= 0 && tag.x + tag.w <= width, name);
+        const name = `${view.name}: ${shown[i][0]}`;
+        // 横長の画面では、名札は枠の左右に余る幅まで出てよい。
+        const { left, right } = screen.frame;
+        assert.ok(tag.x >= -left && tag.x + tag.w <= width + right, name);
         assert.ok(tag.y >= 0 && tag.y + tag.h <= height, name);
         for (const other of [...areas, ...tags.slice(i + 1), composition.hud])
           assert.equal(meets(tag, other, 0), false, name);

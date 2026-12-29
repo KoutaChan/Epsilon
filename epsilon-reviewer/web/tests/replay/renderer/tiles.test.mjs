@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MeshBasicMaterial, Vector3 } from "three";
-import { FRAMINGS } from "../../../src/replay/table/renderer/camera/framing.ts";
+import { framingOf } from "../../../src/replay/table/renderer/camera/framing.ts";
 import { createCompositionFitter } from "../../../src/replay/table/renderer/camera/composition.ts";
 import { toScreen } from "../../../src/replay/table/renderer/camera/view.ts";
 import { DIMENSIONS } from "../../../src/replay/table/renderer/geometry/dimensions.ts";
@@ -23,10 +23,10 @@ const context = new Proxy(
 );
 globalThis.document = { createElement: () => ({ getContext: () => context }) };
 
-/** 画面 screen の卓に、局面の牌を置く。 */
-function open(screen = SCREENS[0]) {
+/** 画面 view の卓に、局面の牌を置く。 */
+function open(view = SCREENS[0]) {
   const scene = createTableScene(1),
-    { width, height, form, uiScale } = screen,
+    { screen, width, height } = view,
     composition = createCompositionFitter(
       scene.table.camera,
       scene.hand.camera,
@@ -34,36 +34,39 @@ function open(screen = SCREENS[0]) {
     ).fit({
       width,
       height,
-      form,
-      uiScale,
-      playbackHeight: 52 * uiScale,
+      screen,
+      playbackHeight: 52 * screen.scale,
       hud: null,
-      sides: { left: 0, right: 0, tag: 0 },
+      tagRoom: 0,
     }),
     face = new MeshBasicMaterial(),
     layer = createTileLayer(scene, { get: () => face }, SPAN);
-  scene.shape(DIMENSIONS.desktop, FRAMINGS[form].surface, 1);
+  scene.shape(DIMENSIONS.desktop, framingOf(screen).surface, 1);
   const table = { camera: scene.table.camera, width, height },
     hand = { camera: scene.hand.camera, width, height };
   return {
     scene,
     table,
     hand,
-    update: (snapshot, fields = {}) =>
+    update: (state, fields = {}) =>
       layer.update(
         {
-          snapshot,
-          event: { eventType: "none", actor: -1 },
+          state,
+          event: { kind: "start_kyoku", seat: -1 },
           viewSeat: 0,
           reveal: true,
           animateDraw: true,
-          form,
+          screen,
           ...fields,
         },
         composition,
       ),
-    targets: (placed, viewSeat = 0, seats = 4) =>
-      tableTargets(table, hand, placed, scene.display.screen, viewSeat, seats),
+    targets: (placed, state, viewSeat = 0) =>
+      tableTargets({ table, hand }, placed, scene.display.screen, {
+        state,
+        viewSeat,
+        screen,
+      }),
   };
 }
 
@@ -90,10 +93,10 @@ test("only the seats whose tiles changed are built again", () => {
 
 test("a tile that was just drawn arrives from its lifted place, and only for the seat that drew it", () => {
   const drawn = tableState({ 0: { draw: "5p" }, 1: { draw: "5p" } }),
-    draw = (actor, fields) =>
-      open().update(drawn, { event: { eventType: "tsumo", actor }, ...fields });
-  for (const actor of [0, 1]) {
-    const { arrival } = draw(actor);
+    draw = (seat, fields) =>
+      open().update(drawn, { event: { kind: "tsumo", seat }, ...fields });
+  for (const seat of [0, 1]) {
+    const { arrival } = draw(seat);
     assert.notEqual(arrival, null);
   }
   assert.equal(draw(2).arrival, null);
@@ -117,10 +120,12 @@ const inside = (points, { x, y }) =>
   });
 
 test("a target covers the face of its own tile, and the nearer tile's target lies above", () => {
-  for (const screen of [SCREENS[0], SCREENS[4], SCREENS[8]]) {
-    const { table, hand, update, targets } = open(screen),
-      placed = update(tableState({ 0: { draw: "5p" } })),
-      { rivers, hands, scores } = targets(placed);
+  for (const view of [SCREENS[0], SCREENS[4], SCREENS[8]]) {
+    const { table, hand, update, targets } = open(view),
+      state = tableState({ 0: { draw: "5p" } }),
+      placed = update(state),
+      { rivers, hands, scores, nuki } = targets(placed, state);
+    assert.deepEqual(nuki, []);
     assert.equal(rivers.length, placed.river.length);
     assert.deepEqual(
       hands.map(({ index }) => index).sort((a, b) => a - b),
@@ -131,13 +136,13 @@ test("a target covers the face of its own tile, and the nearer tile's target lie
       [0, 1, 2, 3],
     );
     /** いちばん上に重なる当たり判定が、その牌のものか。 */
-    const picks = (view, list, piece, same) => {
+    const picks = (camera, list, piece, same) => {
       const face = piece.tile.children[0].localToWorld(
           new Vector3(0, 0, TILE_DEPTH),
         ),
-        spot = toScreen(view, face.x, face.y, face.z),
+        spot = toScreen(camera, face.x, face.y, face.z),
         top = list.findLast(({ points }) => inside(points, spot));
-      assert.ok(top && same(top), screen.name);
+      assert.ok(top && same(top), view.name);
     };
     for (const piece of placed.river)
       picks(
@@ -152,19 +157,23 @@ test("a target covers the face of its own tile, and the nearer tile's target lie
 });
 
 test("three players leave the opposite side of the table empty", () => {
-  const { scene, update, targets } = open(),
-    placed = update(tableState({ 1: { nuki: 2 }, 2: { river: river(3) } }, 3), {
-      viewSeat: 1,
-    }),
-    { scores } = targets(placed, 1, 3);
-  assert.deepEqual(
-    scores.map(({ seat }) => seat),
-    [1, 2, 0],
-  );
+  const { scene, table, update, targets } = open(),
+    state = tableState({ 1: { nuki: 2 }, 2: { river: river(3) } }, 3),
+    placed = update(state, { viewSeat: 1 }),
+    { scores, nuki } = targets(placed, state, 1);
+  for (const list of [scores, nuki])
+    assert.deepEqual(
+      list.map(({ seat }) => seat),
+      [1, 2, 0],
+    );
   assert.equal(tilesOf(placed, 2).length, 3);
   // 見ている席の抜いた北は、河の牌とは別に卓に置く。
   const own = tilesOf(placed, 1)[0].parent;
   assert.equal(own.children.length, 18 + 2);
+  for (const north of own.children.slice(18)) {
+    const { x, y, z } = north.localToWorld(new Vector3(0, 0, TILE_DEPTH));
+    assert.ok(inside(nuki[0].points, toScreen(table, x, y, z)));
+  }
   assert.ok(scene.table.scene.children.includes(own));
 });
 

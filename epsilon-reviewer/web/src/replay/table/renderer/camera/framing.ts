@@ -1,4 +1,9 @@
-import { MODERN_SIDE, type ScreenForm } from "../../../layout/screenForm.ts";
+import type { TableStyle } from "../../../../settings/settings.ts";
+import {
+  MODERN_SIDE,
+  type Layout,
+  type Screen,
+} from "../../../layout/screen.ts";
 import { TAG_ROOM } from "../labels/rules.ts";
 
 /**
@@ -99,34 +104,44 @@ const PORTRAIT: Framing = {
   surface: { framed: false, felt: [4, 6], weave: [12, 18], fill: false },
 };
 
-export const FRAMINGS: Readonly<Record<ScreenForm, Framing>> = {
-  sidebar: {
-    ...DESKTOP,
-    underHand: TAG_ROOM,
-    handWidth: (width) => width * 0.9,
-    handInset: 0,
-    side: 0,
-    bar: { below: "hand", gap: 0, reserved: false },
-    surface: { framed: true, felt: null, weave: [3, 3], fill: true },
+const FRAMINGS: Readonly<
+  Record<Layout, Readonly<Record<TableStyle, Framing>>>
+> = {
+  desktop: {
+    sidebar: {
+      ...DESKTOP,
+      underHand: TAG_ROOM,
+      handWidth: (width) => width * 0.9,
+      handInset: 0,
+      side: 0,
+      bar: { below: "hand", gap: 0, reserved: false },
+      surface: { framed: true, felt: null, weave: [3, 3], fill: true },
+    },
+    modern: {
+      ...DESKTOP,
+      underHand: 0,
+      // 上家の牌を候補欄に入れず、右も同じだけ空けて卓を真ん中に置く。手前の手牌の列は、候補欄に入るときだけ右へ
+      // ずらし、画面の右の端の手前までに収める。
+      side: MODERN_SIDE,
+      handWidth: (width) => width - MODERN_SIDE - width * 0.05,
+      handInset: MODERN_SIDE,
+      bar: { below: "hand", gap: 7.5, reserved: true },
+      // 牌の大きさが画面の高さで決まる横に長い画面で、卓が牌に比べて大きく映りすぎないよう、下の角までは広げない。
+      surface: { framed: true, felt: null, weave: [3, 3], fill: false },
+    },
   },
-  modern: {
-    ...DESKTOP,
-    underHand: 0,
-    // 上家の牌を候補欄に入れず、右も同じだけ空けて卓を真ん中に置く。手前の手牌の列は、候補欄に入るときだけ右へ
-    // ずらし、画面の右の端の手前までに収める。
-    side: MODERN_SIDE,
-    handWidth: (width) => width - MODERN_SIDE - width * 0.05,
-    handInset: MODERN_SIDE,
-    bar: { below: "hand", gap: 7.5, reserved: true },
-    // 牌の大きさが画面の高さで決まる横に長い画面で、卓が牌に比べて大きく映りすぎないよう、下の角までは広げない。
-    surface: { framed: true, felt: null, weave: [3, 3], fill: false },
+  portrait: {
+    // 卓の下に、横長の画面の右の欄と同じ欄を置く。余った高さも欄に配り、卓の上はドラ表示の分だけ空ける。
+    sidebar: {
+      ...PORTRAIT,
+      top: 72,
+      bottom: PORTRAIT_PANEL_HEIGHT,
+      spare: 0,
+    },
+    modern: PORTRAIT,
   },
-  // 卓の下に Sidebar と同じ欄を置く。余った高さも欄に配り、卓の上はドラ表示の分だけ空ける。
-  portraitSidebar: {
-    ...PORTRAIT,
-    top: 72,
-    bottom: PORTRAIT_PANEL_HEIGHT,
-    spare: 0,
-  },
-  portrait: PORTRAIT,
 };
+
+export function framingOf({ layout, style }: Screen): Framing {
+  return FRAMINGS[layout][style];
+}

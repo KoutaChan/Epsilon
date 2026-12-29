@@ -63,7 +63,7 @@ function assertApart(groups, message) {
 test("a river has six tiles in its first two rows and the rest in the third, and a called riichi tile passes its turn on", () => {
   const { river: size } = DIMENSIONS.desktop,
     tiles = river(21);
-  tiles[2] = discard("5p", { riichi: true, called: true });
+  tiles[2] = discard("5p", "riichi", "called");
   const placed = placeRiver(tiles, size),
     depth = (row) => -size.radius - row * size.pitchY;
   assert.deepEqual(

@@ -1,71 +1,75 @@
-import { actionOf } from "@epsilon-reviewer/protocol/actions";
-import {
-  candidateLosses,
-  candidateProbabilities,
-  candidateTiles,
-  type CandidateSet,
-} from "@epsilon-reviewer/protocol/result";
-import type { Candidate } from "./types.ts";
+import { actionOf, type ActionType } from "@epsilon-reviewer/protocol/actions";
+import type { CandidateSet } from "@epsilon-reviewer/protocol/result";
 
-const cache = new WeakMap<CandidateSet, readonly Candidate[]>();
+/** 画面に出す候補。 */
+export interface Candidate {
+  readonly actionId: number;
+  readonly type: ActionType;
+  readonly tsumogiri: boolean;
+  /** 切る牌か、鳴きに使う牌。牌の無い手では空。 */
+  readonly tiles: readonly string[];
+  readonly probability: number;
+  /** 最善手との価値の差。価値を推定しないモデルでは null。 */
+  readonly loss: number | null;
+  /** 牌譜で選んだ手か。 */
+  readonly chosen: boolean;
+}
 
-/**
- * 判断の候補の行を、表示用の候補に直す。同じ判断（同じ CandidateSet のオブジェクト）の候補は、初めて見たときに 1 回だけ作って覚える。
- * 温度には解析結果の文書の温度を渡す。覚えた候補は温度で区別しないので、渡す判断はその文書の判断ともしもの答えに限る。
- */
+/** @param temperature 価値を推定するモデルの、表示する確率を作る温度。無ければ、候補の値は確率 */
 export function readCandidates(
-  set: CandidateSet,
+  { candidates, chosen }: CandidateSet,
   temperature: number | undefined,
 ): readonly Candidate[] {
-  const cached = cache.get(set);
-  if (cached) return cached;
-  const probabilities = candidateProbabilities(set, temperature);
-  const losses = candidateLosses(set, temperature);
-  const candidates = set.candidates.map((row, index): Candidate => {
-    const { type, tsumogiri } = actionOf(row[0]);
+  const values = candidates.map((row) => row[1]);
+  const probabilities =
+    temperature === undefined ? values : softmax(values, temperature);
+  return candidates.map((row, index) => {
+    const { type, tsumogiri, tile } = actionOf(row[0]);
     return {
       actionId: row[0],
       type,
-      tiles: candidateTiles(row),
-      probability: probabilities[index]!,
-      valueLoss: losses?.[index] ?? null,
-      chosen: index === set.chosen,
       tsumogiri,
+      tiles: row.length === 3 ? row[2] : tile === null ? [] : [tile],
+      probability: probabilities[index]!,
+      loss: temperature === undefined ? null : row[1],
+      chosen: index === chosen,
     };
   });
-  cache.set(set, candidates);
-  return candidates;
 }
 
-/** 候補欄に出す上位の件数。 */
-const LISTED = 3;
+/** 損失から確率を作る。Java の表示と同じ値になるように、候補の順に足し、float32 に丸める。 */
+function softmax(losses: readonly number[], temperature: number): number[] {
+  const weights = losses.map((loss) => Math.exp(-loss / temperature));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights.map((weight) => Math.fround(weight / total));
+}
+
+/** 上位だけを出す欄に並べる件数。 */
+const TOP = 3;
+
+/** 上位だけを出す欄の行。 */
+export interface TopCandidates {
+  readonly top: readonly Candidate[];
+  /** 上位に入らなかった、実際の選択。本来の順位のまま、区切って末尾に出す。 */
+  readonly outside: Candidate | null;
+  /** 欄が画面に収まらないときに外す、最後の候補。実際の選択なら外さないので null。 */
+  readonly yielding: Candidate | null;
+}
 
 /**
- * 候補欄に出す行を返す。上位 3 件と、上位に入らなかった実際の選択（本来の順位のまま、区切って末尾に出す）と、
- * 欄が収まらないときに外す 3 番目の候補（実際の選択が上位の外にあれば、その場所を実際の選択に譲る）。3 番目の候補が
- * 実際の選択なら外さない。
- * もしもの比較の間は、実際の選択を出さない。実際の選択は元の局面での手で、もしもの局面の手ではないため。出さない分、比較の行で高くなった欄も画面に収まる。
- *
- * @param all 上位 3 件に絞らず、全部の候補を順位のまま返す。送れる欄に出すとき
+ * @param comparing もしもの候補を元の局面と比べているか。実際の選択は元の局面での手なので、比べている間は末尾に出さない
  */
-export function listedCandidates(
+export function topCandidates(
   candidates: readonly Candidate[],
   comparing: boolean,
-  all = false,
-): {
-  top: readonly Candidate[];
-  outside: Candidate | null;
-  yielding: Candidate | null;
-} {
-  if (all) return { top: candidates, outside: null, yielding: null };
-  const top = candidates.slice(0, LISTED);
-  const outside = comparing
-    ? null
-    : (candidates.slice(LISTED).find((candidate) => candidate.chosen) ?? null);
-  const third = top[LISTED - 1];
+): TopCandidates {
+  const top = candidates.slice(0, TOP);
+  const last = top[TOP - 1];
   return {
     top,
-    outside,
-    yielding: third && !third.chosen ? third : null,
+    outside:
+      (!comparing && candidates.slice(TOP).find(({ chosen }) => chosen)) ||
+      null,
+    yielding: last && !last.chosen ? last : null,
   };
 }

@@ -1,192 +1,190 @@
-import type { KeyboardEvent, ReactNode } from "react";
-import { tileName } from "../../ui/Tile";
+import type { ReactNode } from "react";
 import { seatName } from "../../language/format";
 import { useLanguage } from "../../language/useLanguage";
-import { usePlayerNames } from "../names/usePlayerNames.ts";
-import type { Playback } from "../playback/usePlayback.ts";
+import { pressable } from "../../ui/pressable.ts";
+import { tileName } from "../../ui/Tile";
+import { useReplay } from "../ReplayContext.ts";
 import type { ScreenPoint, TableTargets } from "../table/renderer/types.ts";
+import { usePlayerName } from "../usePlayerName.ts";
 import {
-  canEditHand,
-  canEditRiver,
-  handOrigin,
-  targetKey,
-  type ScenarioTarget,
-} from "./scenario.ts";
-import type { Scenario } from "./useScenario.ts";
+  numberAt,
+  riverTile,
+  spotKey,
+  tileAt,
+  type RiverSpot,
+  type Spot,
+} from "./edit.ts";
+import { canEdit } from "./limits.ts";
 
-/** 押せる所に共通の属性。変えた所は薄紫、選んでいる所は白の縁で示す。編集の吹き出しは、data-scenario-key の属性を目印に位置を合わせる。 */
-function useTargetState(
-  scenario: Scenario,
-  target: ScenarioTarget,
-  label: string,
-) {
+/** 変えられる所に共通の属性と読み上げの文。変えた所は薄紫、選んでいる所は白の縁で示す。 */
+function useSpot(spot: Spot, label: string) {
   const { t } = useLanguage();
-  const key = targetKey(target);
-  const edited = scenario.changes.some((change) => targetKey(change) === key);
-  const description = edited ? t("scenario.changed", { target: label }) : label;
+  const { changed, editing } = useReplay().scenario;
+  const key = spotKey(spot);
+  const title = changed.has(key)
+    ? t("scenario.changed", { target: label })
+    : label;
+  const selection = editing!.selection;
   return {
-    "data-scenario-key": key,
-    "data-edited": edited,
-    "aria-pressed":
-      scenario.selection !== null && targetKey(scenario.selection) === key,
-    "aria-label": description,
-    description,
+    title,
+    choose: () => editing!.select(spot),
+    state: {
+      "data-scenario-key": key,
+      "data-edited": changed.has(key),
+      "aria-pressed": selection !== null && spotKey(selection) === key,
+      "aria-label": title,
+    },
   };
 }
 
-/** 卓の外の DOM（ドラ表示牌・供託・本場）を押せる所にする。 */
+/** 卓に重ねる DOM の、変えられる所のボタン。 */
 export function ScenarioPick({
-  scenario,
-  target,
+  spot,
   label,
   className,
   children,
 }: {
-  scenario: Scenario;
-  target: ScenarioTarget;
+  spot: Spot;
   label: string;
   className: string;
-  children?: ReactNode;
+  children: ReactNode;
 }) {
-  const { description, ...state } = useTargetState(scenario, target, label);
+  const { title, choose, state } = useSpot(spot, label);
   return (
     <button
       type="button"
       className={`em-scenario-pick ${className}`}
       {...state}
-      title={description}
-      onClick={() => scenario.select(target)}
+      title={title}
+      onClick={choose}
     >
       {children}
     </button>
   );
 }
 
-function TargetShape({
-  scenario,
-  target,
-  points,
+/** @param empty まだ物の無い所か */
+function Shape({
+  spot,
   label,
+  points,
+  empty = false,
 }: {
-  scenario: Scenario;
-  target: ScenarioTarget;
-  points: readonly ScreenPoint[];
+  spot: Spot;
   label: string;
+  points: readonly ScreenPoint[];
+  empty?: boolean;
 }) {
-  const { description, ...state } = useTargetState(scenario, target, label);
-  const choose = () => scenario.select(target);
+  const { title, choose, state } = useSpot(spot, label);
   return (
     <polygon
       points={points.map((point) => point.join(",")).join(" ")}
-      role="button"
-      tabIndex={0}
+      data-empty={empty || undefined}
       {...state}
-      onClick={choose}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        choose();
-      }}
+      {...pressable(choose)}
     >
-      <title>{description}</title>
+      <title>{title}</title>
     </polygon>
   );
 }
 
 /**
- * 3D の卓の上に、中央の点数・河の牌・自分の手牌の輪郭を、当たり判定として重ねる。輪郭の形は描画から受け取る。
- * 手牌は卓の絵より手前に描くので、手牌の輪郭もいちばん後に重ねる。
- * 位置や席を変えた最初の描画では、形はまだ前の局面のものなので、今の局面に牌の無い形は出さない。
+ * 卓の絵の上に、変えられる所の輪郭を当たり判定として重ねる。手牌は卓の絵より手前に描くので、手牌の輪郭もいちばん後に
+ * 重ねる。位置や席を変えた最初の描画では、輪郭はまだ前の局面の物なので、今の局面に牌の無い輪郭は出さない。
  */
-export function ScenarioTargets({
-  scenario,
-  targets,
-  playback,
-}: {
-  scenario: Scenario;
-  targets: TableTargets;
-  playback: Playback;
-}) {
+export function ScenarioTargets({ targets }: { targets: TableTargets }) {
   const { t, language } = useLanguage();
-  const names = usePlayerNames();
-  const { seat, round, decision } = playback;
-  const { snapshot, handOrigins } = scenario.edited;
-  const viewer = snapshot.players[seat]!;
-  const name = (target: number) =>
-    names.name(snapshot.players[target]!.name, target);
-  const label = (target: string, value: string) =>
+  const nameOf = usePlayerName();
+  const { playback, scenario } = useReplay();
+  const { round, seat: viewer } = playback;
+  const { table, handOrigins } = scenario.editing!;
+  const drawIndex = table.players[viewer]!.hand.length;
+  const labelOf = (target: string, value: string) =>
     t("scenario.targetValue", { target, value });
+  const ownerOf = (seat: number) => ({
+    name: nameOf(seat),
+    seat: seatName(seat, round, t),
+  });
+  const discardLabel = (spot: RiverSpot) => {
+    const { tile, tsumogiri } = riverTile(table, spot);
+    return labelOf(
+      t("scenario.turn", { name: nameOf(spot.seat), turn: spot.index + 1 }),
+      t("scenario.tileStyle", {
+        tile: tileName(tile, t),
+        style: t(tsumogiri ? "scenario.tsumogiri" : "scenario.tedashi"),
+      }),
+    );
+  };
   return (
     <svg
       className="em-scenario-targets"
       role="group"
       aria-label={t("scenario.targets")}
     >
-      {targets.scores.map((shape) => (
-        <TargetShape
-          key={`score:${shape.seat}`}
-          scenario={scenario}
-          target={{ kind: "score", seat: shape.seat }}
-          points={shape.points}
-          label={label(
-            t("scenario.score", {
-              name: name(shape.seat),
-              seat: seatName(shape.seat, round, t),
-            }),
+      {targets.scores.map(({ seat, points }) => (
+        <Shape
+          key={seat}
+          spot={{ kind: "score", seat }}
+          points={points}
+          label={labelOf(
+            t("scenario.score", ownerOf(seat)),
             t("scenario.points", {
-              points:
-                snapshot.players[shape.seat]!.score.toLocaleString(language),
+              points: table.players[seat]!.score.toLocaleString(language),
             }),
           )}
         />
       ))}
-      {targets.rivers
-        .filter((shape) => canEditRiver(snapshot, shape.seat, shape.index))
-        .map((shape) => {
-          const tile = snapshot.players[shape.seat]!.river[shape.index]!;
-          return (
-            <TargetShape
-              key={`river:${shape.seat}:${shape.index}`}
-              scenario={scenario}
-              target={{ kind: "river", seat: shape.seat, index: shape.index }}
-              points={shape.points}
-              label={label(
-                t("scenario.turn", {
-                  name: name(shape.seat),
-                  turn: shape.index + 1,
-                }),
-                t("scenario.tileStyle", {
-                  tile: tileName(tile.tile, t),
-                  style: t(
-                    tile.tsumogiri ? "scenario.tsumogiri" : "scenario.tedashi",
-                  ),
-                }),
-              )}
+      {targets.nuki.map(({ seat, points }) => {
+        const spot = { kind: "nuki", seat } as const;
+        const count = numberAt(table, spot);
+        return (
+          <Shape
+            key={seat}
+            spot={spot}
+            points={points}
+            empty={count === 0}
+            label={labelOf(
+              t("scenario.nuki", ownerOf(seat)),
+              t("scenario.nukiCount", { count }),
+            )}
+          />
+        );
+      })}
+      {targets.rivers.map(({ seat, index, points }) => {
+        const spot = { kind: "river", seat, index } as const;
+        return (
+          canEdit(table, spot) && (
+            <Shape
+              key={spotKey(spot)}
+              spot={spot}
+              points={points}
+              label={discardLabel(spot)}
             />
-          );
-        })}
-      {targets.hands
-        .filter((shape) => canEditHand(snapshot, seat, decision, shape.index))
-        .map((shape) => {
-          const draw = shape.index === viewer.hand.length;
-          return (
-            <TargetShape
-              key={`hand:${shape.index}`}
-              scenario={scenario}
-              target={{
-                kind: "hand",
-                index: handOrigin(handOrigins, shape.index),
-              }}
-              points={shape.points}
-              label={label(
-                draw
+          )
+        );
+      })}
+      {targets.hands.map(({ index, points }) => {
+        const spot = {
+          kind: "hand",
+          seat: viewer,
+          index: handOrigins[index] ?? index,
+        } as const;
+        return (
+          canEdit(table, spot) && (
+            <Shape
+              key={spotKey(spot)}
+              spot={spot}
+              points={points}
+              label={labelOf(
+                index === drawIndex
                   ? t("scenario.drawTile")
-                  : t("scenario.handTile", { number: shape.index + 1 }),
-                tileName(draw ? viewer.draw! : viewer.hand[shape.index]!, t),
+                  : t("scenario.handTile", { number: index + 1 }),
+                tileName(tileAt(table, spot), t),
               )}
             />
-          );
-        })}
+          )
+        );
+      })}
     </svg>
   );
 }

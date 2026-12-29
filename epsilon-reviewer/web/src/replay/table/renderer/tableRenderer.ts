@@ -4,9 +4,8 @@ import {
   SRGBColorSpace,
   WebGLRenderer,
 } from "three";
-import { LAYOUT_OF } from "../../layout/screenForm.ts";
 import { createCompositionFitter } from "./camera/composition.ts";
-import { FRAMINGS } from "./camera/framing.ts";
+import { framingOf } from "./camera/framing.ts";
 import { drawWidened, type View } from "./camera/view.ts";
 import { DIMENSIONS } from "./geometry/dimensions.ts";
 import { createLabels } from "./labels/labels.ts";
@@ -51,6 +50,7 @@ function createWebGL(): WebGLRenderer {
  * 卓を描く。局面は受け取ったまま使い、書き換えない。描き直すのは、局面か画面の大きさか、重ねる欄の大きさが変わった
  * ときと、ツモ牌が届く間だけ。
  *
+ * @param host 描画が使う要素。操作バー・もしもの欄・候補の欄のほかは、もう付いていること
  * @param span 自家の列を置く幅（対局でいちばん長い列を置く幅）
  */
 export function createTableRenderer(
@@ -58,7 +58,9 @@ export function createTableRenderer(
   span: number,
   events: TableEvents,
 ): TableRenderer {
-  const { root, board, device } = host,
+  const root = host.root.current!,
+    board = host.board.current!,
+    { style } = host.device.current!,
     webgl = createWebGL(),
     anisotropy = webgl.capabilities.getMaxAnisotropy(),
     presentation = createPresentation(root, board),
@@ -104,18 +106,18 @@ export function createTableRenderer(
   function sync() {
     const { clientWidth: width, clientHeight: height } = board;
     if (!frame || lost || !width || !height) return;
-    const { form, uiScale, bleed } = frame,
+    const { screen } = frame,
+      outer = screen.frame,
       table = { camera: scene.table.camera, width, height };
     views = { table, hand: { camera: scene.hand.camera, width, height } };
-    resize(width + bleed.left + bleed.right, height + bleed.top);
-    presentation.place(width, height, bleed);
-    const hud = host.dora.getBoundingClientRect(),
+    resize(width + outer.left + outer.right, height + outer.top);
+    presentation.place(width, height, outer);
+    const hud = host.dora.current!.getBoundingClientRect(),
       composition = fitter.fit({
         width,
         height,
-        form,
-        uiScale,
-        playbackHeight: host.playback()?.offsetHeight ?? 0,
+        screen,
+        playbackHeight: host.playback.current?.offsetHeight ?? 0,
         hud:
           hud.width && hud.height
             ? {
@@ -124,13 +126,8 @@ export function createTableRenderer(
                 height: hud.height,
               }
             : null,
-        sides: {
-          left: bleed.left,
-          right: bleed.right,
-          tag: labels.sideRoom(form, uiScale),
-        },
-      }),
-      { style } = device;
+        tagRoom: labels.sideRoom(screen),
+      });
     style.setProperty("--em-playback-top", composition.playbackTop + "px");
     style.setProperty("--em-review-top", composition.reviewTop + "px");
     style.setProperty("--em-hud-top", composition.hudTop + "px");
@@ -140,8 +137,8 @@ export function createTableRenderer(
       return;
     }
     scene.shape(
-      DIMENSIONS[LAYOUT_OF[form]],
-      FRAMINGS[form].surface,
+      DIMENSIONS[screen.layout],
+      framingOf(screen).surface,
       composition.expansion,
     );
     scene.display.paint(frame);
@@ -155,7 +152,7 @@ export function createTableRenderer(
       };
     }
     watchOverlays();
-    labels.update(table, composition, frame);
+    labels.update(table, composition, screen);
     draw();
     sendTargets();
   }
@@ -186,14 +183,14 @@ export function createTableRenderer(
       }
     }
     // 卓と手前の手牌は別々のシーンで、手牌を卓の絵の上に重ねる。
-    const { bleed } = frame!;
+    const outer = frame!.screen.frame;
     webgl.autoClear = true;
-    drawWidened(views!.table, bleed, () =>
+    drawWidened(views!.table, outer, () =>
       webgl.render(scene.table.scene, scene.table.camera),
     );
     webgl.autoClear = false;
     webgl.clearDepth();
-    drawWidened(views!.hand, bleed, () =>
+    drawWidened(views!.hand, outer, () =>
       webgl.render(scene.hand.scene, scene.hand.camera),
     );
     presentation.draw(webgl.domElement);
@@ -203,14 +200,7 @@ export function createTableRenderer(
   function sendTargets() {
     if (!frame || !views || !placed) return;
     const targets = frame.targets
-        ? tableTargets(
-            views.table,
-            views.hand,
-            placed,
-            scene.display.screen,
-            frame.viewSeat,
-            frame.snapshot.players.length,
-          )
+        ? tableTargets(views, placed, scene.display.screen, frame)
         : null,
       next = JSON.stringify(targets);
     if (next === sentTargets) return;
@@ -222,7 +212,7 @@ export function createTableRenderer(
   const overlays = new ResizeObserver(refresh);
   let watched: readonly (HTMLElement | null)[] = [];
   function watchOverlays() {
-    const next = [host.panel(), host.candidates()];
+    const next = [host.panel.current, host.candidates.current];
     for (const old of watched)
       if (old && !next.includes(old)) overlays.unobserve(old);
     for (const overlay of next)

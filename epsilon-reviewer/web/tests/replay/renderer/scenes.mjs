@@ -1,17 +1,12 @@
 // 描画の試験で使う、画面の大きさ・副露・局面。GPU も DOM も使わない。
 
 import { PerspectiveCamera } from "three";
-import {
-  LAYOUT_OF,
-  screenFrame,
-  sidebarWidth,
-  uiScale,
-} from "../../../src/replay/layout/screenForm.ts";
+import { layoutScreen } from "../../../src/replay/layout/screen.ts";
 import { createCompositionFitter } from "../../../src/replay/table/renderer/camera/composition.ts";
 import { playerRowSpan } from "../../../src/replay/table/renderer/geometry/rows.ts";
-import { discard, meld, player, table } from "../fixtures.mjs";
+import { discard, meld, table } from "../fixtures.mjs";
 
-/** 画面の形ごとの、卓の枠の大きさ（px）と部品の縮尺。 */
+/** 画面の形と、その卓の枠の大きさ（px）。 */
 export const SCREENS = [
   [1920, 1080, "sidebar"],
   [1366, 768, "sidebar"],
@@ -19,19 +14,18 @@ export const SCREENS = [
   [1920, 1080, "modern"],
   [1366, 768, "modern"],
   [844, 390, "modern"],
-  [390, 844, "portraitSidebar"],
-  [360, 640, "portraitSidebar"],
-  [390, 844, "portrait"],
-  [360, 640, "portrait"],
-].map(([screenWidth, screenHeight, form]) => {
-  const frame = screenFrame({ width: screenWidth, height: screenHeight }, form),
-    column = form === "sidebar" ? sidebarWidth(frame) : 0;
+  [390, 844, "sidebar"],
+  [360, 640, "sidebar"],
+  [390, 844, "modern"],
+  [360, 640, "modern"],
+].map(([width, height, style]) => {
+  const screen = layoutScreen({ width, height }, style),
+    { layout, frame, sidebar } = screen;
   return {
-    name: `${form} ${screenWidth}x${screenHeight}`,
-    form,
-    width: Math.round(frame.width - column),
+    name: `${layout} ${style} ${width}x${height}`,
+    screen,
+    width: Math.round(frame.width - sidebar),
     height: frame.height,
-    uiScale: uiScale(frame, form),
   };
 });
 
@@ -65,29 +59,26 @@ const HUD = {
 export const SPAN = playerRowSpan(MELD_ROWS[4]);
 
 /** 画面に合わせたカメラと、各部の置き場。 */
-export function compose({ form, width, height, uiScale }) {
+export function compose({ screen, width, height }) {
   const camera = new PerspectiveCamera(55, 1, 0.1, 160),
     handCamera = new PerspectiveCamera();
   camera.up.set(0, 0, 1);
   handCamera.up.set(0, 0, 1);
-  const fitter = createCompositionFitter(camera, handCamera, SPAN),
-    playbackHeight = 52 * uiScale,
+  const { layout, scale } = screen,
+    fitter = createCompositionFitter(camera, handCamera, SPAN),
+    playbackHeight = 52 * scale,
     hud = Object.fromEntries(
-      Object.entries(HUD[LAYOUT_OF[form]]).map(([key, value]) => [
-        key,
-        value * uiScale,
-      ]),
+      Object.entries(HUD[layout]).map(([key, value]) => [key, value * scale]),
     ),
-    fit = (size = {}) =>
+    fit = (change = {}) =>
       fitter.fit({
         width,
         height,
-        form,
-        uiScale,
+        screen,
         playbackHeight,
         hud,
-        sides: { left: 0, right: 0, tag: 0 },
-        ...size,
+        tagRoom: 0,
+        ...change,
       });
   return {
     fit,
@@ -101,22 +92,21 @@ export function compose({ form, width, height, uiScale }) {
 /** 立直の宣言牌を declared 枚目に持つ、count 枚の河。 */
 export const river = (count, declared = -1) =>
   Array.from({ length: count }, (_, i) =>
-    discard("3s", { riichi: i === declared }),
+    i === declared ? discard("3s", "riichi") : discard("3s"),
   );
 
 /** 手牌と 18 枚の河を持つ席の局面。players は席ごとに変える所。 */
 export function tableState(players, seats = 4) {
   return table(
-    {
-      players: Array.from({ length: seats }, (_, seat) => {
-        const fields = players[seat] ?? {};
-        return player({
-          hand: Array(13 - 3 * (fields.melds?.length ?? 0)).fill("1m"),
-          river: river(18, 4),
-          ...fields,
-        });
-      }),
-    },
+    Array.from({ length: seats }, (_, seat) => {
+      const fields = players[seat] ?? {};
+      return {
+        hand: Array(13 - 3 * (fields.melds?.length ?? 0)).fill("1m"),
+        river: river(18, 4),
+        ...fields,
+      };
+    }),
+    {},
     seats,
   );
 }

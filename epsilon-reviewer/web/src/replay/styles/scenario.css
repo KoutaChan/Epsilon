@@ -74,25 +74,25 @@
   margin-left: auto;
 }
 /* 解析の欄では、ボタンを見出しの行より少し高くする。 */
-#epsilon-review-material .em-device[data-panel] .em-scenario-toggle {
+#epsilon-review-material .em-device[data-style="sidebar"] .em-scenario-toggle {
   --em-scenario-toggle-size: 1.6em;
 }
 /* 縦の画面の一覧の見出しは文字が小さいので、ボタンを指で押せる高さにする。 */
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-scenario-toggle {
   --em-scenario-toggle-size: 28px;
   padding: 0 10px;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-scenario-toggle
   svg {
   width: 16px;
   height: 16px;
 }
 #epsilon-review-material
-  .em-device[data-layout="portrait"]:not([data-panel])
+  .em-device[data-layout="portrait"][data-style="modern"]
   .em-scenario-toggle-label {
   font-size: 12px;
 }
@@ -128,8 +128,14 @@
   stroke: var(--em-scenario);
   filter: drop-shadow(0 0 5px #b8a3ffb0);
 }
+/* まだ物の無い所は、点線の枠で示す。 */
+#epsilon-review-material .em-scenario-targets polygon[data-empty]:not(:hover) {
+  stroke: #a3dff188;
+  stroke-dasharray: 4 3;
+}
 #epsilon-review-material .em-scenario-targets polygon[aria-pressed="true"] {
   stroke: #f2f6fa;
+  stroke-dasharray: none;
   filter: drop-shadow(0 0 6px #a3dff1cc);
 }
 #epsilon-review-material .em-dora > .em-scenario-pick {
@@ -175,6 +181,7 @@
       var(--em-frame-gap, 0px)
   );
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(6 * var(--w));
   width: var(--em-dora-width, 166px);
   min-width: 200px;
@@ -204,6 +211,7 @@
   position: static;
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: calc(6 * var(--w));
   width: auto;
@@ -269,8 +277,25 @@
   color: #b6c9d5;
   font-size: calc(13 * var(--w));
 }
-#epsilon-review-material .em-scenario-state[data-error="true"] {
-  color: #f1b2b2;
+#epsilon-review-material .em-scenario-error {
+  display: flex;
+  flex-basis: 100%;
+  gap: 0.45em;
+  margin: 0;
+  padding: 0.45em 0.6em;
+  border-radius: 5px;
+  background: #6b242a59;
+  box-shadow: inset 0 0 0 1px #ff8d8547;
+  color: #ffc9c3;
+  font-size: calc(13 * var(--w));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material :is(.em-scenario-error, .em-scenario-warnings) svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  margin-top: 0.17em;
 }
 #epsilon-review-material .em-scenario-actions {
   display: grid;
@@ -493,6 +518,14 @@
   align-self: center;
   text-align: center;
 }
+#epsilon-review-material .em-scenario-hint {
+  color: #b6c9d5;
+  font-size: calc(12 * var(--w));
+}
+#epsilon-review-material .em-scenario-hint-reason {
+  display: block;
+  color: #f3c48f;
+}
 #epsilon-review-material .em-scenario-restore {
   justify-self: start;
   margin: calc(-4 * var(--w)) 0 0 calc(-6 * var(--w));
@@ -567,6 +600,86 @@
   font-size: max(10px, calc(12px * var(--em-pc-ui-scale)));
   line-height: 1.4;
 }
+/* もしも: 元の局面から変わった状況。候補の上に短い文を並べ、詳しい文はボタンで開くダイアログに出す。 */
+#epsilon-review-material .em-scenario-warnings {
+  margin-bottom: 0.6em;
+  padding: 0.4em 0.6em;
+  border-radius: 5px;
+  background: #5c431859;
+  box-shadow: inset 0 0 0 1px #f3c48f47;
+  color: #fde3be;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+#epsilon-review-material
+  .em-device[data-layout="desktop"]
+  .em-scenario-warnings {
+  font-size: max(11px, calc(13px * var(--em-pc-ui-scale)));
+}
+#epsilon-review-material .em-scenario-warnings ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#epsilon-review-material .em-scenario-warnings > ul > li {
+  display: flex;
+  gap: 0.45em;
+}
+/* 卓に重ねる候補欄はドラ表示の下に収めるので、4 行（小さい枠では 2 行）を超える分は中で送る。 */
+#epsilon-review-material .em-action-candidates .em-scenario-warnings > ul {
+  max-height: 4lh;
+  overflow-y: auto;
+}
+#epsilon-review-material
+  .em-device[data-small]
+  .em-action-candidates
+  .em-scenario-warnings
+  > ul {
+  max-height: 2lh;
+}
+#epsilon-review-material .em-scenario-warnings button {
+  display: flex;
+  padding: 0.3em 0;
+  border: 0;
+  background: transparent;
+  color: var(--em-primary);
+  font-size: inherit;
+}
+#epsilon-review-material .em-warning-details {
+  width: min(360px, 92vw);
+  max-height: 80dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--em-container);
+  box-shadow: 0 5px 20px #0005;
+  color: #e9f2f7;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-y: auto;
+}
+#epsilon-review-material .em-warning-details::backdrop {
+  background: #020a1399;
+}
+#epsilon-review-material .em-warning-details header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 16px;
+  font-size: 16px;
+}
+#epsilon-review-material .em-warning-details li {
+  padding: 10px 16px;
+  border-top: 1px solid #ffffff17;
+}
+#epsilon-review-material .em-warning-details strong {
+  color: #fde3be;
+  font-weight: 500;
+}
+
 /* 解析の結果を待つ間は元の候補を薄くして、古い数字と取り違えないようにする。 */
 #epsilon-review-material
   [data-scenario="loading"]

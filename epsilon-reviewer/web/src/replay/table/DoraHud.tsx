@@ -1,55 +1,25 @@
+import { useLanguage } from "../../language/useLanguage";
 import { Tile, tileName } from "../../ui/Tile";
 import { BACK } from "../../ui/tileAssets.ts";
-import { useLanguage } from "../../language/useLanguage";
-import type { Snapshot } from "../document/types.ts";
+import { useReplay } from "../ReplayContext.ts";
 import { ScenarioPick } from "../scenario/ScenarioTargets";
-import type { Scenario } from "../scenario/useScenario.ts";
-import type { TableElements } from "./tableElements.ts";
 
 /** ドラ表示牌の枠の数。めくっていない枠は裏向きの牌で埋める。 */
 const DORA_SLOTS = 5;
 
+const STICKS = [
+  { kind: "kyotaku", label: "replay.kyotakuCount", stick: "is-riichi" },
+  { kind: "honba", label: "replay.honbaCount", stick: "" },
+] as const;
+
 /**
- * 卓の左上のドラ表示。ドラ表示牌と、供託・本場の本数を出す。もしもで編集している間は、めくってある牌と本数を
- * 押して変えられる。
- *
- * @param snapshot 卓に描いている局面
+ * 卓の左上のドラ表示。ドラ表示牌と、供託・本場の本数を出す。もしもで編集している間は、めくってある牌と本数を押して
+ * 変えられる。
  */
-export function DoraHud({
-  elements,
-  snapshot,
-  scenario,
-}: {
-  elements: TableElements;
-  snapshot: Snapshot;
-  scenario: Scenario;
-}) {
+export function DoraHud() {
   const { t } = useLanguage();
-  const { editing } = scenario;
-  const sticks = [
-    {
-      kind: "kyotaku" as const,
-      label: t("replay.kyotakuCount", { count: snapshot.kyotaku }),
-      content: (
-        <>
-          <span className="em-point-stick is-riichi" aria-hidden="true" />
-          <span aria-hidden="true">{t("replay.kyotaku")}</span>
-          <strong aria-hidden="true">{snapshot.kyotaku}</strong>
-        </>
-      ),
-    },
-    {
-      kind: "honba" as const,
-      label: t("replay.honbaCount", { count: snapshot.honba }),
-      content: (
-        <>
-          <span className="em-point-stick" aria-hidden="true" />
-          <span aria-hidden="true">{t("replay.honba")}</span>
-          <strong aria-hidden="true">{snapshot.honba}</strong>
-        </>
-      ),
-    },
-  ];
+  const { scenario, elements } = useReplay();
+  const { table, editing } = scenario;
   return (
     <div
       className="em-dora-hud"
@@ -58,12 +28,11 @@ export function DoraHud({
     >
       <div className="em-dora">
         {Array.from({ length: DORA_SLOTS }, (_, index) => {
-          const tile = snapshot.dora[index] ?? BACK;
-          return editing && index < snapshot.dora.length ? (
+          const tile = table.dora[index];
+          return editing && tile ? (
             <ScenarioPick
               key={index}
-              scenario={scenario}
-              target={{ kind: "dora", index }}
+              spot={{ kind: "dora", index }}
               className="em-scenario-dora"
               label={t("scenario.targetValue", {
                 target: t("scenario.dora"),
@@ -73,17 +42,24 @@ export function DoraHud({
               <Tile tile={tile} />
             </ScenarioPick>
           ) : (
-            <Tile key={index} tile={tile} />
+            <Tile key={index} tile={tile ?? BACK} />
           );
         })}
       </div>
       <span className="em-dora-count">
-        {sticks.map(({ kind, label, content }) =>
-          editing ? (
+        {STICKS.map(({ kind, label: key, stick }) => {
+          const label = t(key, { count: table[kind] });
+          const content = (
+            <>
+              <span className={`em-point-stick ${stick}`} aria-hidden="true" />
+              <span aria-hidden="true">{t(`replay.${kind}`)}</span>
+              <strong aria-hidden="true">{table[kind]}</strong>
+            </>
+          );
+          return editing ? (
             <ScenarioPick
               key={kind}
-              scenario={scenario}
-              target={{ kind }}
+              spot={{ kind }}
               className="em-dora-stat"
               label={label}
             >
@@ -93,8 +69,8 @@ export function DoraHud({
             <span key={kind} className="em-dora-stat" aria-label={label}>
               {content}
             </span>
-          ),
-        )}
+          );
+        })}
       </span>
     </div>
   );

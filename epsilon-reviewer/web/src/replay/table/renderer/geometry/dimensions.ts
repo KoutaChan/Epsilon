@@ -1,5 +1,5 @@
 import type { SeatSlot } from "../../../document/seats.ts";
-import type { Layout } from "../../../layout/screenForm.ts";
+import type { Layout } from "../../../layout/screen.ts";
 import { TILE_HEIGHT } from "./metrics.ts";
 import { ADDED_KAN_REACH, CALLED_ROW_WIDTH } from "./rows.ts";
 

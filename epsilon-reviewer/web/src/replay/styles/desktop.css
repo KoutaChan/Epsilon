@@ -1,12 +1,12 @@
 /* PC: 手前の手牌の下に、操作を横一列に並べる。再生の操作と設定のメニューの大きさは、縦の画面の解析の欄でも同じ規則にする。 */
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-playback {
   height: calc(62px * var(--em-pc-ui-scale));
   border-radius: 7px;
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-icon, .em-info > summary) {
   width: calc(62px * var(--em-pc-ui-scale));
   min-width: calc(62px * var(--em-pc-ui-scale));
@@ -15,77 +15,81 @@
   border-radius: 6px;
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-icon[data-step] {
   width: calc(128px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-action-label {
   display: inline;
   font-size: calc(22px * var(--em-pc-ui-scale));
   line-height: 1.2;
   font-weight: 500;
 }
-/* Modern の操作バーが卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにする
-   （compact）。 */
-#epsilon-review-material .em-device[data-bar="compact"] .em-icon[data-step] {
-  width: calc(62px * var(--em-pc-ui-scale));
+/* Modern の操作バーが卓の左右に空ける幅（216px × 縮尺）の間に収まらない画面では、「戻る」「進む」の文字を外して矢印
+   だけにする。 */
+@media (max-width: 669px) {
+  #epsilon-review-material
+    .em-device[data-style="modern"]:where([data-layout="desktop"])
+    .em-icon[data-step] {
+    width: calc(62px * var(--em-pc-ui-scale));
+  }
+  #epsilon-review-material
+    .em-device[data-style="modern"]:where([data-layout="desktop"])
+    .em-icon[data-step]
+    .em-action-label {
+    display: none;
+  }
 }
 #epsilon-review-material
-  .em-device[data-bar="compact"]
-  .em-icon[data-step]
-  .em-action-label {
-  display: none;
-}
-#epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-icon, .em-info > summary)
   svg {
   width: calc(28px * var(--em-pc-ui-scale));
   height: calc(28px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-round-trigger, .em-seat-trigger) {
   height: calc(62px * var(--em-pc-ui-scale));
   font-size: calc(22px * var(--em-pc-ui-scale));
   gap: calc(8px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-round-trigger {
   width: calc(126px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-seat-trigger {
   width: calc(108px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-round-trigger, .em-seat-trigger, .em-round-menu, .em-seat-menu)
   svg {
   width: calc(18px * var(--em-pc-ui-scale));
   height: calc(18px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-round-menu {
   width: calc(260px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-seat-menu {
   width: calc(280px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-round-menu, .em-seat-menu) {
   padding: calc(6px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-round-menu, .em-seat-menu)
   button {
   min-height: calc(62px * var(--em-pc-ui-scale));
@@ -94,7 +98,7 @@
   font-size: calc(20px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-info-content {
   width: calc(340px * var(--em-pc-ui-scale));
   bottom: calc(70px * var(--em-pc-ui-scale));
@@ -103,12 +107,12 @@
   line-height: 1.4;
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-decision-stats {
   font-size: inherit;
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-option-toggle {
   min-height: calc(62px * var(--em-pc-ui-scale));
   margin-bottom: calc(12px * var(--em-pc-ui-scale));
@@ -116,28 +120,32 @@
   line-height: 1.4;
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-option-check {
   width: calc(28px * var(--em-pc-ui-scale));
   height: calc(28px * var(--em-pc-ui-scale));
   min-width: calc(28px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   :is(.em-info-content p, .em-info-content a, .em-position, .em-seek-label) {
   font-size: calc(16px * var(--em-pc-ui-scale));
   line-height: 1.5;
 }
 #epsilon-review-material
-  .em-device:is([data-layout="desktop"], [data-panel="below"])
+  .em-device:is([data-layout="desktop"], [data-style="sidebar"])
   .em-timeline {
   height: calc(62px * var(--em-pc-ui-scale));
 }
 /* 小さい枠の Sidebar: 卓の左上の狭い空きに収まるよう、供託と本場は棒の絵を外して言葉と数だけにする。 */
-#epsilon-review-material .em-device[data-sidebar][data-small] .em-dora-count {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="desktop"])[data-small]
+  .em-dora-count {
   padding-top: 4px;
 }
-#epsilon-review-material .em-device[data-sidebar][data-small] .em-point-stick {
+#epsilon-review-material
+  .em-device[data-style="sidebar"]:where([data-layout="desktop"])[data-small]
+  .em-point-stick {
   display: none;
 }
 #epsilon-review-material .em-device[data-layout="desktop"] .em-dora-count {
@@ -226,17 +234,17 @@
 }
 /* 小さい枠の Modern: 候補欄の行の余白を詰めて、上家の名札の下に 3 件が収まる高さにする。 */
 #epsilon-review-material
-  .em-device[data-small]:not([data-sidebar])
+  .em-device[data-small][data-style="modern"]
   .em-action-heading {
   margin-bottom: calc(4px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-small]:not([data-sidebar])
+  .em-device[data-small][data-style="modern"]
   .em-action-list {
   gap: calc(4px * var(--em-pc-ui-scale));
 }
 #epsilon-review-material
-  .em-device[data-small]:not([data-sidebar])
+  .em-device[data-small][data-style="modern"]
   .em-action-row {
   min-height: 0;
   padding: calc(4px * var(--em-pc-ui-scale)) calc(10px * var(--em-pc-ui-scale));

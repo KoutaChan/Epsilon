@@ -1,10 +1,10 @@
 import { MathUtils, type PerspectiveCamera } from "three";
-import { LAYOUT_OF, type ScreenForm } from "../../../layout/screenForm.ts";
+import type { Screen } from "../../../layout/screen.ts";
 import { DIMENSIONS, type OpponentDimensions } from "../geometry/dimensions.ts";
 import { DRAW_LIFT, TILE_GLYPH } from "../geometry/metrics.ts";
 import { PLAYER_ROW_MARGIN, type HandLine } from "../geometry/rows.ts";
 import { TAG_CLEARANCE } from "../labels/rules.ts";
-import { FRAMINGS } from "./framing.ts";
+import { framingOf } from "./framing.ts";
 import { createHandRow } from "./handCamera.ts";
 import {
   clipSlots,
@@ -26,9 +26,7 @@ export interface CompositionRequest {
   /** 卓の枠の大きさ。 */
   readonly width: number;
   readonly height: number;
-  readonly form: ScreenForm;
-  /** 部品と間隔の縮尺。 */
-  readonly uiScale: number;
+  readonly screen: Screen;
   readonly playbackHeight: number;
   /** ドラ表示（供託・本場を含む）の左の端と大きさ。牌はこの矩形に入れない。見えていなければ null。 */
   readonly hud: {
@@ -36,12 +34,8 @@ export interface CompositionRequest {
     readonly width: number;
     readonly height: number;
   } | null;
-  /** 上家と下家の名札の置き場。left・right は卓の枠の外に見えている幅、tag は列の外の端から名札が要る幅。 */
-  readonly sides: {
-    readonly left: number;
-    readonly right: number;
-    readonly tag: number;
-  };
+  /** 上家と下家の名札が、列の外の端から要る幅。 */
+  readonly tagRoom: number;
 }
 
 /** カメラを合わせた後の、各部の置き場。長さは px で、卓の枠の左上が原点。 */
@@ -80,13 +74,14 @@ function compose(
   span: number,
   request: CompositionRequest,
 ): Composition {
-  const { width, height, form, uiScale, playbackHeight, hud, sides } = request,
-    framing = FRAMINGS[form],
-    dimensions = DIMENSIONS[LAYOUT_OF[form]],
+  const { width, height, screen, playbackHeight, hud, tagRoom } = request,
+    { scale, frame } = screen,
+    framing = framingOf(screen),
+    dimensions = DIMENSIONS[screen.layout],
     { opponents } = dimensions,
     table: View = { camera, width, height },
     hand: View = { camera: handCamera, width, height };
-  camera.fov = framing.fov(width / uiScale);
+  camera.fov = framing.fov(width / scale);
   camera.aspect = handCamera.aspect = width / height;
   const handRow = createHandRow(hand, span),
     // 卓と一緒に動くドラ表示には、届く途中のツモ牌も入れない。
@@ -94,13 +89,13 @@ function compose(
       dimensions,
       framing.hudAboveTable === null ? 0 : DRAW_LIFT,
     ),
-    top = framing.top * uiScale,
-    gap = framing.gap(width / uiScale) * uiScale,
-    barGap = framing.bar.gap * uiScale,
+    top = framing.top * scale,
+    gap = framing.gap(width / scale) * scale,
+    barGap = framing.bar.gap * scale,
     barRoom = framing.bar.reserved ? barGap + playbackHeight : 0,
     tableRoom = Math.min(
       width * TABLE_WIDTH_SHARE,
-      width - 2 * framing.side * uiScale,
+      width - 2 * framing.side * scale,
     );
 
   /** 上家と下家の列の線の内に入る、手前の列のいちばん広い幅。 */
@@ -114,7 +109,7 @@ function compose(
   /** 手前の列を置く幅を、画面のどれだけに映すか。牌の大きさは対面の牌から決める。 */
   function handWidth(tableHeight: number): number {
     const wanted = Math.min(
-      framing.handWidth(width / uiScale) * uiScale,
+      framing.handWidth(width / scale) * scale,
       span *
         Math.max(
           framing.handMinimum,
@@ -136,8 +131,8 @@ function compose(
     const row = handRow.fit(handWidth(image.h)),
       // 手前の牌の下に underHand を残す。手牌を囲む箱の手前の余白で足りない分を、画面の下に空ける。
       bottom = Math.max(
-        framing.bottom * uiScale,
-        framing.underHand * uiScale - (row.y + row.h - handRow.bottom()),
+        framing.bottom * scale,
+        framing.underHand * scale - (row.y + row.h - handRow.bottom()),
       ),
       total = image.h + gap + row.h + barRoom,
       free = height - top - bottom - total,
@@ -148,16 +143,16 @@ function compose(
 
   const hudTopOf = (tableTop: number) =>
     Math.max(
-      framing.hudTop * uiScale,
+      framing.hudTop * scale,
       framing.hudAboveTable === null
         ? 0
-        : tableTop - framing.hudAboveTable * uiScale,
+        : tableTop - framing.hudAboveTable * scale,
     );
   /** 牌を入れないドラ表示の矩形。 */
   const keepOut = (tableTop: number): KeepOut | null =>
     hud && {
       rect: { x: hud.left, y: hudTopOf(tableTop), w: hud.width, h: hud.height },
-      gap: TAG_CLEARANCE * uiScale,
+      gap: TAG_CLEARANCE * scale,
     };
   /** 真ん中に置いた列の端がドラ表示に映るか。卓と一緒に動くドラ表示からは、卓を小さくしても離れないので見ない。 */
   function rowsUnderHud(tableTop: number): boolean {
@@ -169,8 +164,8 @@ function compose(
     const west = rowMiddle(table, "west", opponents),
       east = rowMiddle(table, "east", opponents);
     return (
-      west.x + sides.left < sides.tag ||
-      width + sides.right - (east.x + east.w) < sides.tag
+      west.x + frame.left < tagRoom ||
+      width + frame.right - (east.x + east.w) < tagRoom
     );
   }
 
@@ -189,7 +184,7 @@ function compose(
   const { image, row, total, tableTop } = placed,
     handTop = tableTop + image.h + gap,
     // 列は左右の真ん中に置き、左の端が handInset より外に出る分だけ右へずらす。
-    handLeft = Math.max(framing.handInset * uiScale, (width - row.w) / 2);
+    handLeft = Math.max(framing.handInset * scale, (width - row.w) / 2);
   slideImage(hand, handLeft - row.x, handTop - row.y);
   const keep = keepOut(tableTop);
   return {

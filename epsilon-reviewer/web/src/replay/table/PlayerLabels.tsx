@@ -1,76 +1,49 @@
 import { seatName, windName } from "../../language/format";
 import { useLanguage } from "../../language/useLanguage";
-import {
-  displaySeats,
-  SEAT_SLOTS,
-  seatAt,
-  seatOffset,
-} from "../document/seats.ts";
-import type { Snapshot } from "../document/types.ts";
-import { usePlayerNames } from "../names/usePlayerNames.ts";
-import type { Playback } from "../playback/usePlayback.ts";
-import type { TableElements } from "./tableElements.ts";
+import { SEAT_SLOTS, slottedSeats, windIndex } from "../document/seats.ts";
+import { useReplay } from "../ReplayContext.ts";
+import { usePlayerName } from "../usePlayerName.ts";
 
 /**
- * 4 つの席の名札。自風・名前と、立直した席には「リーチ」を出す。置き場所は卓の描画が決める。
- *
- * @param snapshot 卓に描いている局面
+ * 4 つの席の名札。自風・名前と、立直した席には「リーチ」を出す。置き場所は卓の描画が決める。三人打ちの空いた席にも、
+ * 描画が 4 つの席の要素を受け取れるように、隠した名札を置く。
  */
-export function PlayerLabels({
-  elements,
-  playback,
-  snapshot,
-}: {
-  elements: TableElements;
-  playback: Pick<Playback, "round" | "seat">;
-  snapshot: Snapshot;
-}) {
+export function PlayerLabels() {
   const { t, language } = useLanguage();
-  const names = usePlayerNames();
-  const { round, seat } = playback;
-  return displaySeats(round.seats).map((offset, position) => {
-    const slot = SEAT_SLOTS[position]!;
-    // 三人打ちの空いた席にも、名札の要素は空のまま置いておく。卓の描画が 4 つの席の要素を受け取るため。
-    if (offset === null)
-      return (
-        <div
-          key={slot}
-          ref={elements.labels[slot]}
-          className="em-player-label"
-          data-player-label={slot}
-          hidden
-        />
-      );
-    const player = snapshot.players[seatAt(seat, offset, round.seats)]!,
-      name = names.name(player.name, player.seat),
-      wind = windName(
-        seatOffset(round.dealer, player.seat, round.seats),
-        t,
-        true,
-      );
+  const nameOf = usePlayerName();
+  const { playback, scenario, elements } = useReplay();
+  const { round, seat: viewer } = playback;
+  const { table } = scenario;
+  const seated = slottedSeats(viewer, round.seats);
+  return SEAT_SLOTS.map((slot) => {
+    const label = {
+      ref: elements.labels[slot],
+      className: "em-player-label",
+      "data-player-label": slot,
+    };
+    const seat = seated.find((entry) => entry.slot === slot)?.seat;
+    if (seat === undefined) return <div key={slot} {...label} hidden />;
+    const { score, riichi } = table.players[seat]!;
     return (
       <div
         key={slot}
-        ref={elements.labels[slot]}
-        className="em-player-label"
-        data-player-label={slot}
-        data-active={player.seat === snapshot.activeSeat}
+        {...label}
+        data-active={seat === table.activeSeat}
         title={t("replay.playerTitle", {
-          seat: seatName(player.seat, round, t),
-          name,
-          score: player.score.toLocaleString(language),
+          seat: seatName(seat, round, t),
+          name: nameOf(seat),
+          score: score.toLocaleString(language),
         })}
       >
-        <span className="em-player-wind">{wind}</span>
-        <span className="em-player-name">{name}</span>
-        {/*
-          立直は名札の上（対面と自家は名札の左）に「リーチ」と書き、名札の幅を変えない。名札は局面ごとに置き直さないため。
-          立直していない席にも見えない文字を置き、卓の描画が文字の幅を測れるようにする。
-        */}
+        <span className="em-player-wind">
+          {windName(windIndex(seat, round.dealer, round.seats), t, true)}
+        </span>
+        <span className="em-player-name">{nameOf(seat)}</span>
+        {/* 名札は局面ごとに置き直さないので、立直していない席にも見えない文字を置き、描画が文字の幅を測れるようにする。 */}
         <span
           className="em-player-riichi"
-          data-shown={player.riichi || undefined}
-          aria-hidden={!player.riichi || undefined}
+          data-shown={riichi || undefined}
+          aria-hidden={!riichi || undefined}
         >
           {t("mahjong.riichi")}
         </span>

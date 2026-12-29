@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { useLanguage } from "../../language/LanguageProvider";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { useLanguage } from "../../language/useLanguage";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import { ScenarioControls, ScenarioEditor } from "../scenario/ScenarioPanel";
 import { targetKey } from "../scenario/scenario.ts";

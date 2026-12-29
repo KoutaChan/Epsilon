@@ -6,7 +6,7 @@ import {
   playerName,
   sourceLabel,
 } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { HistoryMenu, type MenuAction } from "./HistoryMenu";
 
 /** 履歴の 1 項目のカード。席は最終の点数が高い順に並べ、点数の無い席は最後に置く。 */
@@ -27,7 +27,7 @@ export function HistoryCard({
   onChoose: (action: MenuAction) => void;
   onOpen: () => void;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const { record } = entry;
   const source = sourceLabel(record.source, t);
   const scores = record.names
@@ -44,7 +44,7 @@ export function HistoryCard({
           <strong className="source-label">{source}</strong>
           <span className="history-date">
             {t("history.analysedAt", {
-              date: dateLabel(entry.createdAt, locale, t),
+              date: dateLabel(entry.createdAt, language, t),
             })}
           </span>
           <p className="history-model">{modelLabel(entry.model)}</p>
@@ -66,7 +66,7 @@ export function HistoryCard({
               <div key={player.seat}>
                 <dt>{player.name}</dt>
                 <dd>
-                  {player.points.toLocaleString(locale)}
+                  {player.points.toLocaleString(language)}
                   <small>{t("common.points")}</small>
                 </dd>
               </div>

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { MISTAKE_LOSS } from "../document/decisionGrade.ts";
 import { summarizePlayerDecisions } from "../document/decisionStats.ts";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import { useDecisionRate } from "./useDecisionRate.ts";
 import { useLossFormat } from "./useLossFormat.ts";
@@ -16,7 +16,7 @@ export function DecisionStats({
 }: {
   playback: Pick<Playback, "model" | "snapshot" | "seat">;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const names = usePlayerNames();
   const { model, snapshot, seat } = playback;
   const statistics = useMemo(() => summarizePlayerDecisions(model), [model]);
@@ -34,7 +34,7 @@ export function DecisionStats({
       </strong>
       <span className="em-stats-scope">
         {t("replay.statisticsScope", {
-          count: stats.reviewed.toLocaleString(locale),
+          count: stats.reviewed.toLocaleString(language),
         })}
       </span>
       <dl>

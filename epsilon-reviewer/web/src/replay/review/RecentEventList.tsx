@@ -1,12 +1,12 @@
 import { Tile, tileName } from "../../ui/Tile";
 import type { Translate } from "../../language/catalog";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import {
   describeReplayEvent,
   type RecentReplayEvent,
   type ReplayEventDetails,
 } from "../document/recentEvents.ts";
-import { usePlayerNames, type PlayerNames } from "../names/playerNames.tsx";
+import { usePlayerNames, type PlayerNames } from "../names/usePlayerNames.ts";
 
 /** 画面の読み上げに使う 1 行を返す（動いた席の名前と行動、牌）。 */
 export function replayEventText(

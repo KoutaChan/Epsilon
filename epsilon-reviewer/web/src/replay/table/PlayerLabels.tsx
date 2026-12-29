@@ -1,5 +1,5 @@
 import { seatName, windName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import {
   displaySeats,
   SEAT_SLOTS,
@@ -7,7 +7,7 @@ import {
   seatOffset,
 } from "../document/seats.ts";
 import type { Snapshot } from "../document/types.ts";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import type { TableElements } from "./tableElements.ts";
 
@@ -25,7 +25,7 @@ export function PlayerLabels({
   playback: Pick<Playback, "round" | "seat">;
   snapshot: Snapshot;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const names = usePlayerNames();
   const { round, seat } = playback;
   return displaySeats(round.seats).map((offset, position) => {
@@ -58,7 +58,7 @@ export function PlayerLabels({
         title={t("replay.playerTitle", {
           seat: seatName(player.seat, round, t),
           name,
-          score: player.score.toLocaleString(locale),
+          score: player.score.toLocaleString(language),
         })}
       >
         <span className="em-player-wind">{wind}</span>

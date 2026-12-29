@@ -4,6 +4,7 @@ import {
   rewardUnitKey,
   type RewardUnitKey,
 } from "@epsilon-reviewer/protocol/result";
+import type { LossUnit } from "../../settings/settings.ts";
 
 /** 報酬の単位ごとの、損失を出す小数の桁数。天鳳 pt は 0.01 pt まで出す。 */
 const UNIT_DIGITS: Readonly<Record<RewardUnit, number>> = {
@@ -13,21 +14,11 @@ const UNIT_DIGITS: Readonly<Record<RewardUnit, number>> = {
 /** 効用のままの損失（従来の値）を出す小数の桁数。 */
 const UTILITY_DIGITS = 3;
 
-/**
- * 損失の出し方。reward はモデルが学んだ報酬の単位（天鳳 pt など）に直し、raw はモデルの効用のまま（従来の値）に
- * する。
- */
-export type LossUnit = "reward" | "raw";
-
-export const LOSS_UNITS: readonly LossUnit[] = ["reward", "raw"];
-
-/** 損失の出し方の既定。 */
-const DEFAULT_LOSS_UNIT: LossUnit = "reward";
-
-/** 端末に残した値から、損失の出し方を読む。残していないか、知らない値なら既定の出し方。 */
-export function lossUnitOf(stored: string | null): LossUnit {
-  return LOSS_UNITS.find((unit) => unit === stored) ?? DEFAULT_LOSS_UNIT;
-}
+/** 報酬の単位ごとの、損失の出し方の選択肢に出す名前。 */
+export const LOSS_NAMES = {
+  TENHOU_PT: "replay.lossUnitTenhouPt",
+  RANK: "replay.lossUnitRank",
+} as const satisfies Record<RewardUnit, string>;
 
 /**
  * 損失（最善手との価値の差、その平均、悪手のしきい値）を文字にする関数を作る。符号は付けない。出し方が reward で、

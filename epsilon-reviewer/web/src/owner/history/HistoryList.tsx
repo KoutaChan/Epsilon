@@ -15,7 +15,7 @@ import { useDismiss } from "../../ui/useDismiss";
 import type { Resource } from "../../ui/useResource";
 import { errorKey } from "../../language/catalog";
 import { modelLabel, sourceLabel } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { HistoryCard } from "./HistoryCard";
 import type { MenuAction } from "./HistoryMenu";
 
@@ -38,7 +38,7 @@ export function HistoryList({
   busy: boolean;
   actions: HistoryActions;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const [search, setSearch] = useState("");
   const [menu, setMenu] = useState<string | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -49,10 +49,10 @@ export function HistoryList({
       (entries ?? []).map((entry) => ({
         entry,
         text: `${entry.record.source} ${sourceLabel(entry.record.source, t)} ${entry.record.names.join(" ")} ${modelLabel(entry.model)}`.toLocaleLowerCase(
-          locale,
+          language,
         ),
       })),
-    [entries, t, locale],
+    [entries, t, language],
   );
   useDismiss(
     menu !== null,
@@ -63,7 +63,7 @@ export function HistoryList({
       trigger.current?.focus();
     },
   );
-  const query = search.toLocaleLowerCase(locale);
+  const query = search.toLocaleLowerCase(language);
   const shown = searchable
     .filter((item) => item.text.includes(query))
     .map((item) => item.entry);

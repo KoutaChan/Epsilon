@@ -1,5 +1,5 @@
 import { Smartphone } from "lucide-react";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 
 /** 縦に持った端末で卓の上に重ね、横向きにするよう案内する。 */
 export function RotateHint({ onDismiss }: { onDismiss: () => void }) {

@@ -1,7 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import { resultErrorDetail } from "../client/errors";
 import { errorKey } from "../language/catalog";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 
 export function ErrorBanner({
   error,

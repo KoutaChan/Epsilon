@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { useTableStyle } from "../../settings/tableStyle.ts";
+import { useSetting } from "../../settings/deviceSetting.ts";
+import { tableStyle } from "../../settings/settings.ts";
 import {
   screenForm,
   screenFrame,
@@ -24,7 +25,7 @@ export function useScreen(root: RefObject<HTMLElement | null>): Screen {
     width: window.innerWidth,
     height: window.innerHeight,
   }));
-  const [tableStyle] = useTableStyle();
+  const [style] = useSetting(tableStyle);
   useLayoutEffect(() => {
     const element = root.current!;
     const observer = new ResizeObserver(() => {
@@ -40,6 +41,6 @@ export function useScreen(root: RefObject<HTMLElement | null>): Screen {
     observer.observe(element);
     return () => observer.disconnect();
   }, [root]);
-  const form = screenForm(viewport, tableStyle);
+  const form = screenForm(viewport, style);
   return { form, frame: screenFrame(viewport, form) };
 }

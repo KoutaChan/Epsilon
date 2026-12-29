@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useDismiss } from "../../ui/useDismiss";
 import { errorKey, type MessageKey } from "../../language/catalog";
 import { seatName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { Playback } from "../playback/usePlayback.ts";
 import type { ScenarioPlace } from "../layout/screenForm.ts";
 import type { TableElements } from "../table/tableElements.ts";

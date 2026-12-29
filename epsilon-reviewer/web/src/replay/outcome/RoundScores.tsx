@@ -1,4 +1,4 @@
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import {
   seatRanks,
   type DrawSummary,
@@ -26,8 +26,8 @@ export function RoundScores({
   draw: DrawSummary | null;
   name: (seat: number) => string;
 }) {
-  const { t, locale } = useLanguage();
-  const number = (value: number) => value.toLocaleString(locale);
+  const { t, language } = useLanguage();
+  const number = (value: number) => value.toLocaleString(language);
   const ranks = seatRanks(snapshot.players.map((player) => player.score));
   const mark = (seat: number): { kind: string; label: string } | null => {
     const winner = winners.find((entry) => entry.player.seat === seat);

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { PlayerDecisionSummary } from "../document/decisionStats.ts";
 
 /**
@@ -10,9 +10,9 @@ export function useDecisionRate(): (
   stats: PlayerDecisionSummary,
   count: number,
 ) => string {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   return useMemo(() => {
-    const percent = new Intl.NumberFormat(locale, {
+    const percent = new Intl.NumberFormat(language, {
       style: "percent",
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
@@ -21,5 +21,5 @@ export function useDecisionRate(): (
       stats.reviewed === 0
         ? t("replay.noValue")
         : percent.format(count / stats.reviewed);
-  }, [t, locale]);
+  }, [t, language]);
 }

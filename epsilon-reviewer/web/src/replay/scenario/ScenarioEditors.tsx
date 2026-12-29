@@ -2,8 +2,8 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Tile, tileName } from "../../ui/Tile";
 import { seatName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { useLanguage } from "../../language/useLanguage";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import {
   SCORE_STEP,
@@ -263,11 +263,11 @@ export function ScoreEditor({
   scenario,
   playback,
 }: EditorProps<Extract<ScenarioTarget, { kind: "score" }>>) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const names = usePlayerNames();
   const value = scenario.edited.snapshot.players[target.seat]!.score;
   const original = scenario.original.players[target.seat]!.score;
-  const amount = (points: number) => Math.abs(points).toLocaleString(locale);
+  const amount = (points: number) => Math.abs(points).toLocaleString(language);
   return (
     <EditorFrame
       title={t("scenario.score", {
@@ -277,11 +277,11 @@ export function ScoreEditor({
         ),
         seat: seatName(target.seat, playback.round, t),
       })}
-      was={original.toLocaleString(locale)}
+      was={original.toLocaleString(language)}
       target={target}
       scenario={scenario}
     >
-      <div className="em-scenario-number">{value.toLocaleString(locale)}</div>
+      <div className="em-scenario-number">{value.toLocaleString(language)}</div>
       <div className="em-scenario-steps">
         {SCORE_STEPS.map((step) => (
           <button

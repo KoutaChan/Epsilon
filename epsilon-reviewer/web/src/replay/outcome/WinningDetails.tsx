@@ -1,6 +1,6 @@
 import type { WinDetails } from "@epsilon-reviewer/protocol/result";
 import { Tile } from "../../ui/Tile";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { yakuLabel } from "../../language/yakuMessages";
 import { limitName } from "../document/outcomeSummary.ts";
 
@@ -12,7 +12,7 @@ function useYakumanLabel() {
 
 /** 和了の大きさ。満貫以上の呼び名（役満なら役満）、点数、翻と符を出す。採点の内訳が無い和了では何も出さない。 */
 export function WinningValue({ details }: { details: WinDetails | null }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const yakumanLabel = useYakumanLabel();
   if (!details) return null;
   const limit = limitName(details);
@@ -36,7 +36,7 @@ export function WinningValue({ details }: { details: WinDetails | null }) {
       )}
       {details.points !== undefined && (
         <span className="em-win-points">
-          {details.points.toLocaleString(locale)}
+          {details.points.toLocaleString(language)}
           <small>{t("outcome.points")}</small>
         </span>
       )}

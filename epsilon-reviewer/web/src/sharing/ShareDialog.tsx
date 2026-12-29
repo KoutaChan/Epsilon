@@ -5,7 +5,7 @@ import { Dialog } from "../ui/Dialog";
 import { useResource } from "../ui/useResource";
 import { errorKey } from "../language/catalog";
 import { playerName } from "../language/format";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 import "./sharing.css";
 
 /** 共有リンクのダイアログ。コピーできなければ入力欄を選択して、手でコピーしてもらう。 */

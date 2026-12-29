@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { roundName, windName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { Snapshot } from "../document/types.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import { scenarioPlace, uiScale } from "../layout/screenForm.ts";

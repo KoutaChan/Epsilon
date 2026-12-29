@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, RotateCcw, Share2 } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { MessageKey } from "../../language/catalog";
 import { roundName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import {
   collectWinningHands,
   rankFinalPlayers,
@@ -11,7 +11,7 @@ import {
   type DrawSummary,
 } from "../document/outcomeSummary.ts";
 import type { ReplayRound } from "../document/types.ts";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import type { TableElements } from "../table/tableElements.ts";
 import { RoundScores } from "./RoundScores";
@@ -40,7 +40,7 @@ export function OutcomeScreen({
   backLabel: string;
   onShare: (() => void) | null;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const names = usePlayerNames();
   const {
     model,
@@ -61,7 +61,7 @@ export function OutcomeScreen({
     isMatch || winners.length > 0
       ? null
       : summarizeDraw(playback.roundStart, snapshot);
-  const number = (value: number) => value.toLocaleString(locale);
+  const number = (value: number) => value.toLocaleString(language);
   const name = (seat: number) => names.name(snapshot.players[seat]!.name, seat);
   const roundLabel = (entry: ReplayRound) =>
     entry.honba

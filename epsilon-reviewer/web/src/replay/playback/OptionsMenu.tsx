@@ -1,10 +1,13 @@
 import { ArrowLeft, MoreHorizontal, Share2 } from "lucide-react";
-import { TableStyleSelect } from "../../settings/TableStyleSelect";
-import { useLanguage } from "../../language/LanguageProvider";
-import { LanguageSelect } from "../../language/LanguageSelect";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { useLanguage } from "../../language/useLanguage";
+import { useSetting } from "../../settings/deviceSetting.ts";
+import { playerNames } from "../../settings/settings.ts";
+import {
+  LanguageSelect,
+  LossUnitSelect,
+  TableStyleSelect,
+} from "../../settings/SettingSelects";
 import { DecisionStats } from "../review/DecisionStats";
-import { LossUnitSelect } from "../review/LossUnitSelect";
 import type { TableElements } from "../table/tableElements.ts";
 import type { Playback } from "./usePlayback.ts";
 import type { PlaybackMenu } from "./usePlaybackMenu.ts";
@@ -29,7 +32,7 @@ export function OptionsMenu({
   onShare: (() => void) | null;
 }) {
   const { t } = useLanguage();
-  const names = usePlayerNames();
+  const [names, setNames] = useSetting(playerNames);
   const { model, stepIndex, last, reveal, dispatch } = playback;
   return (
     <details className="em-info" open={menu.open === "options"}>
@@ -58,8 +61,10 @@ export function OptionsMenu({
           <input
             className="em-option-check"
             type="checkbox"
-            checked={names.hidden}
-            onChange={(event) => names.setHidden(event.target.checked)}
+            checked={names === "hidden"}
+            onChange={(event) =>
+              setNames(event.target.checked ? "hidden" : "shown")
+            }
           />
         </label>
         <span className="em-position">

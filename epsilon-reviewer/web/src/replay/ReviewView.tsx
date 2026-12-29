@@ -1,7 +1,7 @@
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
 import { ArrowLeft, CircleAlert, LoaderCircle } from "lucide-react";
 import { lazy, Suspense, useMemo } from "react";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 import type { ReviewEntryProps } from "./reviewEntry.ts";
 import { decodeResult } from "./document/decodeResult.ts";
 import { ReviewFormatError } from "./document/formatError.ts";

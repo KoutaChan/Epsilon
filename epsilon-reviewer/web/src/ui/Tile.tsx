@@ -1,6 +1,6 @@
 import { HONOR_CODES, SUITS } from "@epsilon-reviewer/protocol/tiles";
 import type { Translate } from "../language/catalog";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 import { BACK, tileAsset } from "./tileAssets.ts";
 
 export function tileName(tile: string, t: Translate): string {

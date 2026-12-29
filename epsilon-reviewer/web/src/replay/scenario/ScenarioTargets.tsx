@@ -1,8 +1,8 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { tileName } from "../../ui/Tile";
 import { seatName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { useLanguage } from "../../language/useLanguage";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import type { ScreenPoint, TableTargets } from "../table/renderer/types.ts";
 import {
@@ -107,7 +107,7 @@ export function ScenarioTargets({
   targets: TableTargets;
   playback: Playback;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const names = usePlayerNames();
   const { seat, round, decision } = playback;
   const { snapshot, handOrigins } = scenario.edited;
@@ -135,7 +135,7 @@ export function ScenarioTargets({
             }),
             t("scenario.points", {
               points:
-                snapshot.players[shape.seat]!.score.toLocaleString(locale),
+                snapshot.players[shape.seat]!.score.toLocaleString(language),
             }),
           )}
         />

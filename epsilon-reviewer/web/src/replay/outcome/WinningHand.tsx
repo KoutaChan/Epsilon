@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { Tile } from "../../ui/Tile";
 import { meldFace } from "../../ui/tileAssets.ts";
 import { actionMessageKeys } from "../../language/actionMessages";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { WinningHand } from "../document/outcomeSummary.ts";
 import type { ReplayRound } from "../document/types.ts";
 import { SeatWind } from "./SeatWind";

@@ -1,6 +1,6 @@
 import { Tile, tileName } from "../../ui/Tile";
 import { BACK } from "../../ui/tileAssets.ts";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { Snapshot } from "../document/types.ts";
 import { ScenarioPick } from "../scenario/ScenarioTargets";
 import type { Scenario } from "../scenario/useScenario.ts";

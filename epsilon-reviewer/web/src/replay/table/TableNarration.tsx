@@ -1,7 +1,7 @@
 import { tileName } from "../../ui/Tile";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { Snapshot } from "../document/types.ts";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 
 /**

@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 
 /** モーダルのダイアログ。表示したときに showModal で開き、閉じたらフォーカスを元の要素へ戻す。Esc と背景のクリックでは onClose を呼ぶ。 */
 export function Dialog({

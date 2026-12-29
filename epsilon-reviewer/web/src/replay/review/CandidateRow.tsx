@@ -3,7 +3,7 @@ import type { KeyboardEvent } from "react";
 import { Tile } from "../../ui/Tile";
 import { actionMessage } from "../../language/actionMessages";
 import type { Translate } from "../../language/catalog";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { gradeLoss } from "../document/decisionGrade.ts";
 import type { Candidate } from "../document/types.ts";
 import type { OriginalCandidate } from "../scenario/scenario.ts";

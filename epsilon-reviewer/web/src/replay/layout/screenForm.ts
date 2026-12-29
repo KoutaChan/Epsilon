@@ -1,4 +1,4 @@
-import type { TableStyle } from "../../settings/tableStyle.ts";
+import type { TableStyle } from "../../settings/settings.ts";
 
 /** 卓の牌の並べ方を決める配置。横長の画面と、縦に持った電話。.em-device の data-layout に書く。 */
 export type Layout = "desktop" | "portrait";

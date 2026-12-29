@@ -1,6 +1,6 @@
 import { Split } from "lucide-react";
 import { seatName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { Playback } from "../playback/usePlayback.ts";
 import type { Scenario } from "./useScenario.ts";
 

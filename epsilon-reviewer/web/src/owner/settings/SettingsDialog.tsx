@@ -5,7 +5,7 @@ import type { DesktopSettingsAccess } from "../../client/client";
 import { Dialog } from "../../ui/Dialog";
 import { useTask } from "../../ui/useTask";
 import { errorKey } from "../../language/catalog";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 
 /** デスクトップ版の保存先の設定。変えるとすぐ保存され、解析を行う側は新しいフォルダーで開き直す。 */
 export function SettingsDialog({

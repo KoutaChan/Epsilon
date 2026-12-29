@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MISTAKE_LOSS } from "../../src/replay/document/decisionGrade.ts";
-import {
-  lossFormatter,
-  lossUnitOf,
-} from "../../src/replay/document/lossFormat.ts";
+import { lossFormatter } from "../../src/replay/document/lossFormat.ts";
 
 const FOUR = { unit: "TENHOU_PT", scale: 135, ranks: [90, 45, 0, -135] };
 const THREE = { unit: "TENHOU_PT", scale: 135, ranks: [135, 0, -135] };
@@ -47,11 +44,4 @@ test("the raw loss setting shows the utility with three decimals and no unit eve
     // 悪手のしきい値も従来の値で読む。
     assert.equal(format(MISTAKE_LOSS), "0.005");
   }
-});
-
-test("the loss setting read back from the device is the reward unit unless the raw value was kept", () => {
-  assert.equal(lossUnitOf(null), "reward");
-  assert.equal(lossUnitOf("reward"), "reward");
-  assert.equal(lossUnitOf("raw"), "raw");
-  assert.equal(lossUnitOf("pt"), "reward");
 });

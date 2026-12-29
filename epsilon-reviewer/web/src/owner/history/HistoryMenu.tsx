@@ -5,7 +5,7 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 
 export type MenuAction = "share" | "export" | "reanalyse" | "delete";
 

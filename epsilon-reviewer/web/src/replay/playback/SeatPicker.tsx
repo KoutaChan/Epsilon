@@ -1,8 +1,8 @@
 import { Check, ChevronDown } from "lucide-react";
 import { seatName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { seatAt } from "../document/seats.ts";
-import { usePlayerNames } from "../names/playerNames.tsx";
+import { usePlayerNames } from "../names/usePlayerNames.ts";
 import type { TableElements } from "../table/tableElements.ts";
 import type { Playback } from "./usePlayback.ts";
 import type { PlaybackMenu } from "./usePlaybackMenu.ts";

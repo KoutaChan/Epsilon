@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { summarizePlayerDecisions } from "../document/decisionStats.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import { useDecisionRate } from "./useDecisionRate.ts";
@@ -14,7 +14,7 @@ export function DecisionSummary({
 }: {
   playback: Pick<Playback, "model" | "roundIndex" | "seat">;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, language } = useLanguage();
   const { model, roundIndex, seat } = playback;
   const whole = useMemo(() => summarizePlayerDecisions(model), [model]);
   const round = useMemo(
@@ -47,7 +47,7 @@ export function DecisionSummary({
               {label}
               <small>
                 {t("replay.decisionCount", {
-                  count: stats.reviewed.toLocaleString(locale),
+                  count: stats.reviewed.toLocaleString(language),
                 })}
               </small>
             </th>

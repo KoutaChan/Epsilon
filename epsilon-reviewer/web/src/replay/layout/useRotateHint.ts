@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { storedSetting } from "../../settings/storedSetting.ts";
+import { useSyncExternalStore } from "react";
+import { useSetting } from "../../settings/deviceSetting.ts";
+import { rotateHint } from "../../settings/settings.ts";
 
-const setting = storedSetting("epsilon-reviewer.rotateHint");
-const DISMISSED = "dismissed";
 const TOUCH_QUERY = "(pointer: coarse)";
+
+const isTouch = () => matchMedia(TOUCH_QUERY).matches;
+
+function subscribe(listener: () => void) {
+  const query = matchMedia(TOUCH_QUERY);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
 
 export interface RotateHint {
   /** 横向きにするよう案内するか。 */
@@ -14,24 +21,15 @@ export interface RotateHint {
 
 /**
  * 指で触る端末を縦に持って卓を見ているときに、横向きにするよう案内するかを決める。マウスで操作する画面は、幅を
- * 狭めて縦長の配置になっても案内しない。閉じたことを端末に残せないウィンドウでは、開くたびに案内する。
+ * 狭めて縦長の配置になっても案内しない。
  *
  * @param portrait 卓が縦長の配置か
  */
 export function useRotateHint(portrait: boolean): RotateHint {
-  const [touch, setTouch] = useState(() => matchMedia(TOUCH_QUERY).matches);
-  const [dismissed, setDismissed] = useState(
-    () => setting.read() === DISMISSED,
-  );
-  useEffect(() => {
-    const query = matchMedia(TOUCH_QUERY);
-    const changed = () => setTouch(query.matches);
-    query.addEventListener("change", changed);
-    return () => query.removeEventListener("change", changed);
-  }, []);
-  const dismiss = useCallback(() => {
-    setDismissed(true);
-    setting.write(DISMISSED);
-  }, []);
-  return { visible: portrait && touch && !dismissed, dismiss };
+  const touch = useSyncExternalStore(subscribe, isTouch, isTouch);
+  const [hint, setHint] = useSetting(rotateHint);
+  return {
+    visible: portrait && touch && hint === "shown",
+    dismiss: () => setHint("dismissed"),
+  };
 }

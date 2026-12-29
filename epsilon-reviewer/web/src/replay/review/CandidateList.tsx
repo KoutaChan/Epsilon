@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { listedCandidates } from "../document/candidates.ts";
 import type { Playback } from "../playback/usePlayback.ts";
 import { compareCandidates, isCall } from "../scenario/scenario.ts";

@@ -7,7 +7,7 @@ import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
 import { RefreshCw } from "lucide-react";
 import { errorKey, type MessageKey } from "../../language/catalog";
 import { modelLabel, sourceLabel } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { jobEnded } from "./jobEnd.ts";
 import { useAnalysisJob } from "./useAnalysisJob";
 

@@ -1,6 +1,6 @@
 import { Dialog } from "../ui/Dialog";
 import { errorKey } from "../language/catalog";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 
 /** 解析結果を消す前の確認のダイアログ。開いている間は、操作の失敗をトーストではなくこのダイアログに出す。 */
 export function DeleteDialog({

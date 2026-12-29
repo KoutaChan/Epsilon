@@ -1,6 +1,6 @@
 import { api } from "../../client/platform";
 import { Dialog } from "../../ui/Dialog";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 
 /** 保存する情報の説明。保存先と送信するものの説明文は、Web 版とデスクトップ版で違う。 */
 export function StorageDialog({ onClose }: { onClose: () => void }) {

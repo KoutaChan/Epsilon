@@ -1,7 +1,7 @@
 import type { ImportedRecord } from "@epsilon-reviewer/protocol/model";
 import { ArrowLeft, ArrowRight, Check, LoaderCircle } from "lucide-react";
 import { playerName, seatName, sourceLabel } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import { ModelSelect } from "../models/ModelSelect";
 import type { Models } from "../models/useModels";
 

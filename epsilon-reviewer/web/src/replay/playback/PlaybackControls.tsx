@@ -1,4 +1,4 @@
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { TableElements } from "../table/tableElements.ts";
 import { JumpButtons } from "./JumpButtons";
 import { OptionsMenu } from "./OptionsMenu";

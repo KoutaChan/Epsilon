@@ -1,12 +1,12 @@
 import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { roundName } from "../language/format";
-import { useLanguage } from "../language/LanguageProvider";
+import { useLanguage } from "../language/useLanguage";
 import type { ScenarioClient } from "./reviewEntry.ts";
 import { describeReplayEvent } from "./document/recentEvents.ts";
 import type { Timelines } from "./document/timeline.ts";
 import type { ReplayModel } from "./document/types.ts";
-import { PlayerNamesProvider, usePlayerNames } from "./names/playerNames.tsx";
+import { usePlayerNames } from "./names/usePlayerNames.ts";
 import { OutcomeScreen } from "./outcome/OutcomeScreen";
 import { PlaybackControls } from "./playback/PlaybackControls";
 import { useDecisionJumps } from "./playback/useDecisionJumps.ts";
@@ -45,19 +45,11 @@ interface ReplayProps {
   onBack: () => void;
 }
 
-export function Replay(props: ReplayProps) {
-  return (
-    <PlayerNamesProvider>
-      <ReplayScreen {...props} />
-    </PlayerNamesProvider>
-  );
-}
-
 /**
  * 再生の画面。再生の位置、もしも、画面の形、卓の描画を作り、形に合わせて卓のまわりの部品を並べる。
  * 局と対局の結果の位置では、卓の上に結果の画面を重ねる。解析の欄のある形では、その間も欄を使える。
  */
-function ReplayScreen({
+export function Replay({
   model,
   timelines,
   initialSeat,

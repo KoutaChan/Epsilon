@@ -1,5 +1,5 @@
 import { roundName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { Playback } from "../playback/usePlayback.ts";
 import { CandidateList } from "../review/CandidateList";
 import { ScenarioControls } from "../scenario/ScenarioPanel";

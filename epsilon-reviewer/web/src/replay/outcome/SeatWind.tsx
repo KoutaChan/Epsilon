@@ -1,5 +1,5 @@
 import { seatName, windName } from "../../language/format";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 
 /** 席の風を 1 文字で出す印。読み上げには席の名前（東家など）を使う。 */
 export function SeatWind({

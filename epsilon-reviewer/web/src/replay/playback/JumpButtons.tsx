@@ -1,6 +1,6 @@
 import { ChevronsLeft, ChevronsRight } from "lucide-react";
 import type { MessageKey } from "../../language/catalog";
-import { useLanguage } from "../../language/LanguageProvider";
+import { useLanguage } from "../../language/useLanguage";
 import type { DecisionMark } from "../document/decisionMarks.ts";
 import type { TableElements } from "../table/tableElements.ts";
 import type { DecisionJumps } from "./useDecisionJumps.ts";

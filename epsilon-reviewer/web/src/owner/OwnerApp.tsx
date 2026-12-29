@@ -57,9 +57,10 @@ export function OwnerApp() {
     <div className="app-shell">
       <AppHeader
         busy={task.busy}
-        onFolderChanged={() => {
-          // 取り込んだ牌譜と解析中のジョブは、前の保存先のもの。
+        onRestarted={() => {
+          // 取り込んだ牌譜は、起動し直すと消える。
           goHome();
+          models.catalog.reload();
           history.reload();
         }}
       />

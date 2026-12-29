@@ -81,7 +81,7 @@ test("requests reach the engine over the pipes and replies come back in any orde
   assert.equal(spawns(), 1);
 });
 
-for (const jobId of ["crash", "garbage"])
+for (const jobId of ["crash", "garbage", "nameless failure"])
   test(`after a ${jobId} the waiting requests fail and the next one starts a new engine`, async (t) => {
     t.mock.method(console, "error", () => {});
     const { engine, spawns } = await fixture(t);
@@ -126,6 +126,8 @@ test("stopping kills an engine that ignores the end of its input, and later requ
   const { pid } = await engine.request("models", {});
   await engine.stop();
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  await assert.rejects(engine.request("models", {}), STOPPED);
+  await engine.restart();
   await assert.rejects(engine.request("models", {}), STOPPED);
   assert.equal(spawns(), 1);
 });

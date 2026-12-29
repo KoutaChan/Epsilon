@@ -45,6 +45,15 @@ export function bridgeHandlers(
     }
   }
 
+  /** @throws ApiError 解析しているとき */
+  async function refuseWhileAnalysing(): Promise<void> {
+    if (await analysing())
+      throw new ApiError(
+        "analysis_active",
+        "An analysis is already queued or running.",
+      );
+  }
+
   return {
     async invoke(command, request, body) {
       if (!isRendererCommand(command))
@@ -68,19 +77,17 @@ export function bridgeHandlers(
     },
 
     async chooseResultsDirectory() {
-      if (await analysing())
-        throw new ApiError(
-          "analysis_active",
-          "An analysis is already queued or running.",
-        );
+      await refuseWhileAnalysing();
       const { resultsDirectory } = settings.value;
       const chosen = await dialogs.chooseDirectory(resultsDirectory);
       // 起動し直すと取り込んだ牌譜が消えるので、同じフォルダーなら、起動に失敗しているときだけ起動し直す。
-      if (chosen !== null && (chosen !== resultsDirectory || engine.failed)) {
-        settings.update({ resultsDirectory: chosen });
-        await engine.restart();
-      }
-      return settings.value;
+      if (chosen === null || (chosen === resultsDirectory && !engine.failed))
+        return null;
+      // フォルダーを選ぶ間に始まった解析も、起動し直すと消える。
+      await refuseWhileAnalysing();
+      settings.update({ resultsDirectory: chosen });
+      await engine.restart();
+      return chosen;
     },
 
     async exportResult(resultId) {

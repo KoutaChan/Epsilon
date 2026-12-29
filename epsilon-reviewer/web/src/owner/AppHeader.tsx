@@ -10,11 +10,11 @@ import { StorageDialog } from "./settings/StorageDialog";
 /** 画面の上の見出し。保存先の設定は、デスクトップ版だけにある。 */
 export function AppHeader({
   busy,
-  onFolderChanged,
+  onRestarted,
 }: {
   busy: boolean;
-  /** 解析結果の保存先が変わった。 */
-  onFolderChanged: () => void;
+  /** 保存先を選んで、解析のエンジンが起動し直した。 */
+  onRestarted: () => void;
 }) {
   const { t } = useLanguage();
   const [dialog, setDialog] = useState<"storage" | "settings" | null>(null);
@@ -57,7 +57,7 @@ export function AppHeader({
         <SettingsDialog
           desktop={desktop}
           onClose={close}
-          onFolderChanged={onFolderChanged}
+          onRestarted={onRestarted}
         />
       )}
     </>

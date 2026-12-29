@@ -36,8 +36,10 @@ async function fixture(t, answers = {}) {
   const dialogs = {
     chosen: null,
     opened: [],
+    whileOpen() {},
     async chooseDirectory(current) {
       this.opened.push(current);
+      this.whileOpen();
       return this.chosen;
     },
     async chooseExportFile(name) {
@@ -88,27 +90,34 @@ test("the results folder changes only when no analysis is running", async (t) =>
   assert.deepEqual(dialogs.opened, []);
   for (status of ["completed", "gone"]) {
     dialogs.chosen = path.join(directory, status);
-    assert.deepEqual(await bridge.chooseResultsDirectory(), {
-      resultsDirectory: dialogs.chosen,
-      language: "ja",
-    });
+    assert.equal(await bridge.chooseResultsDirectory(), dialogs.chosen);
+    assert.equal(settings.value.resultsDirectory, dialogs.chosen);
   }
   assert.equal(engine.restarts, 2);
-  assert.equal(settings.value.resultsDirectory, dialogs.chosen);
+
+  // フォルダーを選んでいる間に始まった解析も、止めない。
+  dialogs.whileOpen = () => (status = "running");
+  dialogs.chosen = directory;
+  await assert.rejects(bridge.chooseResultsDirectory(), {
+    code: "analysis_active",
+  });
+  assert.equal(engine.restarts, 2);
+  assert.notEqual(settings.value.resultsDirectory, directory);
 });
 
 test("keeping the results folder restarts the engine only after a failed start", async (t) => {
   const { settings, engine, dialogs, bridge } = await fixture(t);
   const { resultsDirectory } = settings.value;
-  for (const [chosen, failed, restarts] of [
-    [null, true, 0],
-    [resultsDirectory, false, 0],
-    [resultsDirectory, true, 1],
+  for (const [chosen, failed, restarted] of [
+    [null, true, null],
+    [resultsDirectory, false, null],
+    [resultsDirectory, true, resultsDirectory],
   ]) {
     dialogs.chosen = chosen;
     engine.failed = failed;
-    await bridge.chooseResultsDirectory();
-    assert.equal(engine.restarts, restarts);
+    engine.restarts = 0;
+    assert.equal(await bridge.chooseResultsDirectory(), restarted);
+    assert.equal(engine.restarts, restarted === null ? 0 : 1);
   }
   assert.equal(settings.value.resultsDirectory, resultsDirectory);
 });

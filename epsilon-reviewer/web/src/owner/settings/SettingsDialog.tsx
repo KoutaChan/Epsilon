@@ -10,11 +10,11 @@ import { useTask } from "../../ui/useTask.ts";
 export function SettingsDialog({
   desktop,
   onClose,
-  onFolderChanged,
+  onRestarted,
 }: {
   desktop: Desktop;
   onClose: () => void;
-  onFolderChanged: () => void;
+  onRestarted: () => void;
 }) {
   const { t } = useLanguage();
   const [directory, setDirectory] = useState<string | null>(null);
@@ -28,10 +28,10 @@ export function SettingsDialog({
   const choose = () =>
     run(
       () => desktop.chooseResultsDirectory(),
-      ({ resultsDirectory }) => {
-        if (resultsDirectory === directory) return;
-        setDirectory(resultsDirectory);
-        onFolderChanged();
+      (chosen) => {
+        if (chosen === null) return;
+        setDirectory(chosen);
+        onRestarted();
       },
     );
   return (

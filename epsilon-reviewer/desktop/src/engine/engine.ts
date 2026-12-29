@@ -23,8 +23,12 @@ export class Engine {
     return this.#session !== null && this.#session.failure !== null;
   }
 
-  /** 子プロセスを起動する。起動できなくても（ログのフォルダーを作れないときなど）、次の要求でもう一度試す。 */
+  /**
+   * 子プロセスを起動する。起動できなくても（ログのフォルダーを作れないときなど）、次の要求でもう一度試す。stop の後は
+   * 起動しない。
+   */
   start(): void {
+    if (this.#stopped) return;
     try {
       this.#session = new EngineSession(this.#launch());
     } catch (error) {
@@ -45,7 +49,7 @@ export class Engine {
   ): Promise<unknown> {
     await this.#transition;
     const ended = this.#session === null || this.#session.ended;
-    if (ended && !this.failed && !this.#stopped) this.start();
+    if (ended && !this.failed) this.start();
     if (this.#session === null) throw engineStopped();
     return this.#session.request(command, request, body);
   }

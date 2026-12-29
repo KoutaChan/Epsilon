@@ -19,7 +19,8 @@ export interface Desktop {
   pathForFile(file: File): string;
   settings(): Promise<DesktopSettings>;
   setLanguage(language: string): Promise<void>;
-  chooseResultsDirectory(): Promise<DesktopSettings>;
+  /** 保存先を選んで Java を起動し直したら、そのフォルダー。起動し直さなかったら null。 */
+  chooseResultsDirectory(): Promise<string | null>;
   /** 保存のダイアログを出して書き出す。保存したら true、取り消したら false。 */
   exportResult(resultId: string): Promise<boolean>;
 }

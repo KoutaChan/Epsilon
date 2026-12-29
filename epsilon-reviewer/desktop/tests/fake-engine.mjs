@@ -29,6 +29,7 @@ const answers = {
   job: ({ id, request }) => {
     if (request.jobId === "crash") process.exit(3);
     if (request.jobId === "garbage") process.stdout.write("not a frame");
+    if (request.jobId === "nameless failure") send({ id, ok: false });
     if (request.jobId === "slow")
       setTimeout(() => send({ id, ok: true, response: "slow" }), 100);
     if (request.jobId === "unknown")

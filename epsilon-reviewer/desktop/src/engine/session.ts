@@ -107,9 +107,10 @@ export class EngineSession {
     const pending = this.#pending.get(message.id);
     if (pending === undefined)
       throw new Error(`No request waits for the reply ${message.id}.`);
-    this.#pending.delete(message.id);
     if (!message.ok) pending.reject(failureOf(message));
     else pending.resolve(body.byteLength > 0 ? body : message.response);
+    // 応答の形が正しくなければ、ここまで来ない。待っている要求は、子プロセスを止めたときに断る。
+    this.#pending.delete(message.id);
   }
 
   #settle(): void {

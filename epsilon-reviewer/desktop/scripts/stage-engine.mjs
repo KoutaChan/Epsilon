@@ -1,19 +1,20 @@
-// desktop/engine に、アプリに入れるエンジンを並べる。electron-builder が、このフォルダーをそのまま resources/engine へ写す。
+// desktop/engine に、アプリに入れるエンジンを並べ、起動して確かめる。electron-builder が、このフォルダーをそのまま
+// resources/engine へ写す。
 //
 //   node desktop/scripts/stage-engine.mjs --runtime <dir> --jar <file> --models <models.json>
-//     [--libtorch <dir>] [--jni <jar>] [--out <dir>]
+//     [--libtorch <dir>] [--jni <jar>]
 //
 // --runtime   Windows x64 の Java のランタイム（jlink で作った、bin/java.exe の入ったフォルダー）
 // --jar       backend のデスクトップ版の jar（epsilon-reviewer-1.0-SNAPSHOT-desktop.jar）
 // --models    入れるモデルを並べた models.json（backend/models.example.json と同じ形）
 // --libtorch  libtorch の CPU 版の DLL のフォルダー。省くと DJL のキャッシュの物
 // --jni       djl_torch.dll の入った jar。省くと ~/.m2 の物
-// --out       並べる先。省くと desktop/engine
 import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -24,7 +25,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import native from "../native.json" with { type: "json" };
+import { Engine } from "../src/engine/engine.ts";
+import { engineLaunch } from "../src/engine/launch.ts";
 
+const ENGINE = fileURLToPath(new URL("../engine", import.meta.url));
 const JNI_ENTRY = "jnilib/win-x86_64/cpu/djl_torch.dll";
 
 /** 系列ごとの、推論に要るチェックポイントのファイル。学習だけで使うファイルは入れない。 */
@@ -55,24 +59,24 @@ const { values: options } = parseArgs({
         `pytorch-jni-cpu-win-x86_64-${jniVersion}.jar`,
       ),
     },
-    out: {
-      type: "string",
-      default: fileURLToPath(new URL("../engine", import.meta.url)),
-    },
   },
 });
-for (const name of ["runtime", "jar", "models"])
+for (const name of ["runtime", "jar", "models"]) {
   if (options[name] === undefined) throw new Error(`--${name} is required.`);
+  // 並べる先のフォルダーは、始めに消す。
+  if (path.resolve(options[name]).startsWith(ENGINE + path.sep))
+    throw new Error(`--${name} is inside ${ENGINE}, which is replaced.`);
+}
 if (!existsSync(path.join(options.runtime, "bin", "java.exe")))
   throw new Error("--runtime has no bin/java.exe.");
 
-const engine = path.resolve(options.out);
-rmSync(engine, { recursive: true, force: true });
-cpSync(options.runtime, path.join(engine, "runtime"), { recursive: true });
-cpSync(options.jar, path.join(engine, "lib", "epsilon-reviewer.jar"));
-stageNative(path.join(engine, "native"));
-stageModels(path.join(engine, "models"));
-console.log(`Staged the engine in ${engine}.`);
+rmSync(ENGINE, { recursive: true, force: true });
+cpSync(options.runtime, path.join(ENGINE, "runtime"), { recursive: true });
+cpSync(options.jar, path.join(ENGINE, "lib", "epsilon-reviewer.jar"));
+stageNative(path.join(ENGINE, "native"));
+stageModels(path.join(ENGINE, "models"));
+await checkEngine();
+console.log(`Staged the engine in ${ENGINE}.`);
 
 /** ネイティブの DLL を、native.json の SHA-256 と同じか確かめて並べる。 */
 function stageNative(target) {
@@ -113,6 +117,26 @@ function stageModels(target) {
     path.join(target, "models.json"),
     JSON.stringify({ ...catalog, models }, null, 2) + "\n",
   );
+}
+
+/** 並べたエンジンを起動し、models.json を読めて、どのモデルも使えることを確かめる。 */
+async function checkEngine() {
+  const profile = mkdtempSync(path.join(os.tmpdir(), "epsilon-reviewer-"));
+  const engine = new Engine(() =>
+    engineLaunch(ENGINE, profile, path.join(profile, "results")),
+  );
+  try {
+    const { models } = await engine.request("models", {});
+    for (const { modelId, revision, available } of models)
+      if (!available) throw new Error(`${modelId} ${revision} is unavailable.`);
+  } catch (error) {
+    throw new Error(`The staged engine does not work; see ${profile}.`, {
+      cause: error,
+    });
+  } finally {
+    await engine.stop();
+  }
+  rmSync(profile, { recursive: true, force: true });
 }
 
 /** チェックポイントのフォルダーの SHA-256。求め方は Java の CheckpointFiles.sha256 と同じで、files は名前の順。 */

@@ -31,10 +31,10 @@ export interface ReviewerBridge {
   settings(): Promise<BridgeReply<DesktopSettings>>;
   setLanguage(language: string): Promise<BridgeReply<void>>;
   /**
-   * フォルダーを選ぶダイアログを出す。選ばれたら保存先を変えて Java を起動し直す。解析が待ちか実行中なら
-   * analysis_active で断る。
+   * フォルダーを選ぶダイアログを出し、選ばれたフォルダーを保存先にして Java を起動し直す。応答はそのフォルダーで、起動し
+   * 直さなかったら（取り消されたか、保存先が今と同じなら）null。解析が待ちか実行中なら analysis_active で断る。
    */
-  chooseResultsDirectory(): Promise<BridgeReply<DesktopSettings>>;
+  chooseResultsDirectory(): Promise<BridgeReply<string | null>>;
   /** 保存のダイアログを出し、解析結果をファイルに書き出す。応答は、保存したら true、取り消されたら false。 */
   exportResult(resultId: string): Promise<BridgeReply<boolean>>;
 }

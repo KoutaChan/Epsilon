@@ -1,11 +1,13 @@
-import type { KeyboardEvent } from "react";
-import { ChevronRight } from "lucide-react";
+import { useRef, type KeyboardEvent } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, X } from "lucide-react";
+import type { ScenarioWarning } from "@epsilon-reviewer/protocol/model";
 import { Tile } from "../../components/Tile";
 import { actionMessage } from "../../language/actionMessages";
+import { playerName, seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import { listedCandidates } from "./model/candidates.ts";
 import { gradeLoss, hasValueLoss } from "./model/decisionGrade.ts";
-import type { Candidate } from "./model/types.ts";
+import type { Candidate, ReplayRound, Snapshot } from "./model/types.ts";
 import { compareCandidates, isCall } from "./scenario/scenario.ts";
 
 /**
@@ -15,6 +17,9 @@ import { compareCandidates, isCall } from "./scenario/scenario.ts";
 export function CandidateList({
   candidates,
   comparison = null,
+  warnings = [],
+  round = null,
+  snapshot = null,
   portrait = false,
   onCall = null,
   afterCall = null,
@@ -22,6 +27,9 @@ export function CandidateList({
 }: {
   candidates: readonly Candidate[];
   comparison?: readonly Candidate[] | null;
+  warnings?: readonly ScenarioWarning[];
+  round?: ReplayRound | null;
+  snapshot?: Snapshot | null;
   portrait?: boolean;
   onCall?: ((candidate: Candidate) => void) | null;
   afterCall?: Candidate | null;
@@ -59,6 +67,9 @@ export function CandidateList({
           <small>{t("candidate.top", { count: top.length })}</small>
         )}
       </div>
+      {warnings.length > 0 && (
+        <WarningSummary warnings={warnings} round={round} snapshot={snapshot} />
+      )}
       <ol className={portrait ? "em-review-list" : "em-action-list"}>
         {rows.map((candidate) => {
           const rank = candidates.indexOf(candidate) + 1;
@@ -198,5 +209,91 @@ export function CandidateList({
         })}
       </ol>
     </>
+  );
+}
+
+const furitenMessages = {
+  DISCARD: "furiten_discard",
+  TEMPORARY: "furiten_temporary",
+  RIICHI: "furiten_riichi",
+  UNKNOWN: "furiten_gained",
+} as const;
+
+function WarningSummary({
+  warnings,
+  round,
+  snapshot,
+}: {
+  warnings: readonly ScenarioWarning[];
+  round: ReplayRound | null;
+  snapshot: Snapshot | null;
+}) {
+  const { t } = useLanguage();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = t("scenario.warningsTitle");
+  const items = warnings.map(({ code, seat, furiten }, index) => {
+    const message = furiten ? furitenMessages[furiten] : code;
+    const values =
+      seat !== undefined && round && snapshot
+        ? {
+            name: playerName(snapshot.players[seat]!.name, seat, t),
+            seat: seatName(seat, round, t),
+          }
+        : undefined;
+    return {
+      key: `${code}:${seat ?? "table"}:${index}`,
+      summary: t(`scenario.warningShort.${message}`),
+      detail: t(`scenario.warning.${message}`, values),
+      seat: values?.seat,
+    };
+  });
+  return (
+    <div className="em-scenario-warnings">
+      <ul role="status" aria-label={title}>
+        {items.map(({ key, summary, seat }) => (
+          <li key={key}>
+            <AlertTriangle aria-hidden="true" />
+            <span>{seat && `${seat} · `}{summary}</span>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+      >
+        {t("scenario.warningDetails")}
+        <ChevronDown aria-hidden="true" />
+      </button>
+      <dialog
+        className="em-warning-details"
+        ref={dialog}
+        aria-label={title}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) dialog.current?.close();
+        }}
+      >
+        <div>
+          <header>
+            {title}
+            <button
+              type="button"
+              aria-label={t("common.close")}
+              onClick={() => dialog.current?.close()}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </header>
+          <ul>
+            {items.map(({ key, summary, detail }) => (
+              <li key={key}>
+                <strong>{summary}</strong>
+                <div>{detail}</div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </dialog>
+    </div>
   );
 }

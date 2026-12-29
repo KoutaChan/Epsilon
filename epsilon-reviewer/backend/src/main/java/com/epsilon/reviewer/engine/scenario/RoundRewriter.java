@@ -1,10 +1,14 @@
 package com.epsilon.reviewer.engine.scenario;
 
+import com.epsilon.mahjong.engine.RuleWorkspace;
+import com.epsilon.mahjong.engine.SeatTable;
 import com.epsilon.mahjong.record.RecordEditor;
 import com.epsilon.mahjong.record.RecordEvent;
 import com.epsilon.mahjong.record.RecordedRound;
 import com.epsilon.mahjong.record.TileCopies;
+import com.epsilon.mahjong.rules.RuleFlag;
 import com.epsilon.mahjong.rules.Variant;
+import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.reviewer.engine.scenario.VisibleTileCount.Placement;
 import com.epsilon.reviewer.engine.view.PlayerState;
 import com.epsilon.reviewer.engine.view.RiverTile;
@@ -57,8 +61,8 @@ public final class RoundRewriter {
   /** 判断する席に見える物理牌。 */
   private final TileCopies copies;
 
-  /** 判断する席の手に入った物理牌ごとに、どこから入ったか。 */
-  private final Map<Integer, Entry> entries = new HashMap<>();
+  /** 編集前の時点で割り当て済みの物理牌（削除と追加のバックトラック用に複製する）。 */
+  private final boolean[] initialUsed = new boolean[Tiles.PHYSICAL_IDS];
 
   /** 席ごとに、判断より前の打牌のイベントの位置（河の順）。 */
   private final List<List<Integer>> discards = new ArrayList<>();
@@ -66,8 +70,8 @@ public final class RoundRewriter {
   /** めくったドラ表示牌の物理牌（めくった順。0 は局の始め）。 */
   private final List<Integer> indicators = new ArrayList<>();
 
-  /** ツモ切りの印を替えた他家の打牌の位置と、新しい印。 */
-  private final Map<Integer, Boolean> tsumogiri = new TreeMap<>();
+  /** ツモ切りの印を替えた他家の打牌（席、河の位置）と、新しい印。 */
+  private final Map<RiverKey, Boolean> tsumogiri = new TreeMap<>();
 
   /** 牌を替えた変更（適用した順）。 */
   private final List<Placement> placements = new ArrayList<>();
@@ -89,18 +93,19 @@ public final class RoundRewriter {
     concealed = new ArrayList<>(decision.concealed());
     for (int player = 0; player < seats; player++) discards.add(new ArrayList<>());
     for (int index = 0; index < Variant.HAND; index++)
-      enter(recorded.deal(seat, index), new Entry.Dealt(index));
+      markUsed(recorded.deal(seat, index));
     reveal(recorded.indicator());
     List<RecordEvent> events = recorded.events();
     for (int position = 0; position < decision.position(); position++) {
       switch (events.get(position)) {
         case RecordEvent.Draw drawn when drawn.seat() == seat ->
-            enter(drawn.tile(), new Entry.Drawn(position));
+            markUsed(drawn.tile());
         case RecordEvent.Discard discard -> {
           discards.get(discard.seat()).add(position);
-          copies.use(discard.tile());
+          markUsed(discard.tile());
         }
-        case RecordEvent.Call call -> call.consumed().forEach(copies::use);
+        case RecordEvent.Call call -> call.consumed().forEach(this::markUsed);
+        case RecordEvent.Nuki nuki -> markUsed(nuki.tile());
         case RecordEvent.DoraReveal revealed -> reveal(revealed.tile());
         default -> {}
       }
@@ -140,13 +145,21 @@ public final class RoundRewriter {
     }
   }
 
-  private void enter(int physicalId, Entry entry) {
+  private void markUsed(int physicalId) {
     copies.use(physicalId);
-    entries.put(physicalId, entry);
+    initialUsed[physicalId] = true;
+  }
+
+  private TileCopies freshCopies() {
+    var fresh = new TileCopies(variant);
+    for (int id = 0; id < initialUsed.length; id++) {
+      if (initialUsed[id]) fresh.use(id);
+    }
+    return fresh;
   }
 
   private void reveal(int physicalId) {
-    copies.use(physicalId);
+    markUsed(physicalId);
     indicators.add(physicalId);
   }
 
@@ -167,9 +180,11 @@ public final class RoundRewriter {
       throw invalidEdit(name + ": a discard of the deciding seat keeps its recorded tsumogiri.");
     int position = discards.get(edit.seat()).get(edit.index());
     var discard = (RecordEvent.Discard) recorded.events().get(position);
-    if (edit.tsumogiri() != old.tsumogiri()) tsumogiri.put(position, edit.tsumogiri());
+    if (edit.tsumogiri() != old.tsumogiri())
+      tsumogiri.put(new RiverKey(edit.seat(), edit.index()), edit.tsumogiri());
     if (!edit.tile().equals(old.tile()))
-      replace(name, discard.tile(), edit.tile(), new Slot.Discarded(position));
+      replace(
+          name, discard.tile(), edit.tile(), new Slot.Discarded(edit.seat(), edit.index()));
     players.set(
         edit.seat(),
         player.withRiverTile(edit.index(), old.withTile(edit.tile(), edit.tsumogiri())));
@@ -219,11 +234,41 @@ public final class RoundRewriter {
     throw new IllegalStateException("The hand of seat " + seat + " does not hold " + code);
   }
 
-  /** 判断する席の手牌を並べ直し、点・本場・供託を反映する。見える牌の数を確かめてから物理牌を割り当て、局の始まりを作り直す。 */
+  /**
+   * 判断する席の手牌を並べ直し、点・本場・供託・抜いた北の数を反映する。見える牌の数を確かめてから物理牌を割り当て、局の始まりを
+   * 作り直す。
+   */
   private RewrittenRound finish(ScenarioEdits edits) {
     hand.sort(Comparator.comparingInt(TileCode::order));
     players.set(seat, players.get(seat).withHand(List.copyOf(hand), draw));
     TableView shown = decision.table();
+    int[] nukiDeltas = nukiDeltas(edits.nuki());
+    int netNukiDelta = 0;
+    for (int player = 0; player < seats; player++) {
+      int delta = nukiDeltas[player];
+      if (delta != 0) {
+        players.set(player, players.get(player).withNuki(players.get(player).nuki() + delta));
+        netNukiDelta += delta;
+        if (delta > 0) {
+          placements.add(new Placement("edits.nuki[" + player + "]", TileCode.of(Tiles.PEI, false)));
+        }
+      }
+    }
+    List<RecordEvent> baseEvents = editor.events();
+    boolean pendingReplacement =
+        !baseEvents.isEmpty()
+            && (baseEvents.getLast() instanceof RecordEvent.Nuki
+                || baseEvents.getLast() instanceof RecordEvent.AddedKan);
+    int remaining = shown.remaining() - netNukiDelta;
+    if (remaining < 0 || (netNukiDelta > 0 && pendingReplacement && remaining < 1)) {
+      int minNeeded = netNukiDelta + (pendingReplacement ? 1 : 0);
+      throw invalidEdit(
+          "edits.nuki: not enough tiles remain in the live wall ("
+              + shown.remaining()
+              + " left, need "
+              + minNeeded
+              + ").");
+    }
     int[] scores = scores(edits.scores());
     int honba = edits.honba() == null ? recorded.start().honba() : requireHonba(edits.honba());
     int deposited = shown.kyotaku() - recorded.start().kyotaku();
@@ -235,59 +280,253 @@ public final class RoundRewriter {
             List.copyOf(dora),
             honba,
             kyotaku,
-            shown.remaining(),
+            remaining,
             shown.activeSeat());
     VisibleTileCount.require(variant, table, seat, placements);
-    assign();
+
+    int[] workHand = editor.hand();
+    int workIndicator = editor.indicator();
+    List<RecordEvent> workEvents = new ArrayList<>(editor.events());
+    boolean kanDoraShifted = false;
+
+    boolean hasRemoval = false;
+    boolean hasAddition = false;
+    for (int delta : nukiDeltas) {
+      if (delta < 0) hasRemoval = true;
+      if (delta > 0) hasAddition = true;
+    }
+
+    if (hasRemoval || hasAddition) {
+      var original = new SeatTable(variant, seat);
+      var ws = new RuleWorkspace(variant);
+      NukiRewriter.replayStrict(
+          original, editor.round(), editor.honba(), editor.kyotaku(), editor.scores(),
+          workHand, workIndicator, workEvents, ws);
+
+      // 削除なしも一つの候補として扱う。抜いた北を解放してから手牌・河・ドラに割り当てる。
+      var removals = hasRemoval
+          ? NukiRewriter.removeCandidates(
+              variant, seat, decision.kind(), editor.round(), editor.honba(), editor.kyotaku(),
+              editor.scores(), workHand, workIndicator, workEvents, nukiDeltas)
+          : List.of(new NukiRewriter.RemovalResult(
+              workHand, workEvents, List.of(), false, 0, ScenarioWarning.isFuriten(original.view())));
+      List<FeasibleCandidate> feasible = new ArrayList<>();
+      ReviewerException firstPrepareFailure = null;
+      ReviewerException firstInsertFailure = null;
+      for (var rem : removals) {
+        var trialCopies = freshCopies();
+        for (int id : rem.removedTiles()) trialCopies.release(id);
+        int[] trialHand = rem.hand().clone();
+        var trialEvents = new ArrayList<>(rem.events());
+        int trialIndicator;
+        boolean furitenAfterEdits;
+        try {
+          trialIndicator = assign(trialCopies, trialHand, workIndicator, trialEvents);
+          applyTsumogiri(trialEvents);
+          var probe = new SeatTable(variant, seat);
+          if (!NukiRewriter.tryReplay(
+              probe, editor.round(), editor.honba(), editor.kyotaku(), editor.scores(),
+              trialHand, trialIndicator, trialEvents, ws)) {
+            throw invalidEdit("edits.nuki: cannot replay the round after applying edits.");
+          }
+          furitenAfterEdits = ScenarioWarning.isFuriten(probe.view());
+        } catch (ReviewerException failure) {
+          if (failure.code() != ErrorCode.INVALID_EDIT) throw failure;
+          if (firstPrepareFailure == null) firstPrepareFailure = failure;
+          continue;
+        }
+        try {
+          var outcomes = NukiRewriter.insertOutcomes(
+              variant, seat, editor.round(), editor.honba(), editor.kyotaku(), editor.scores(),
+              trialHand, trialIndicator, trialEvents, nukiDeltas,
+              trialCopies, original.view(), rem.kanDoraShifted(), rem.auxPenalty());
+          feasible.add(new FeasibleCandidate(
+              rem.furitenBeforeEdits(), furitenAfterEdits, rem.kanDoraShifted(),
+              trialHand, trialIndicator, outcomes));
+        } catch (ReviewerException failure) {
+          if (failure.code() != ErrorCode.INVALID_EDIT) throw failure;
+          if (firstInsertFailure == null) firstInsertFailure = failure;
+        }
+      }
+      if (feasible.isEmpty()) {
+        throw firstInsertFailure != null ? firstInsertFailure : firstPrepareFailure;
+      }
+
+      // 削除・牌編集・追加がすべて成立する候補だけで振聴の共通目標を決める。
+      // 無関係な編集では元の振聴を維持し、振聴が変わったときは全候補で不可避な場合だけ振聴を目標にする。
+      boolean changed =
+          feasible.stream().anyMatch(c -> c.furitenBeforeEdits() != c.furitenAfterEdits());
+      boolean target =
+          changed
+              ? feasible.stream().allMatch(FeasibleCandidate::furitenAfterEdits)
+              : ScenarioWarning.isFuriten(original.view());
+      int bestScore = Integer.MAX_VALUE;
+      for (FeasibleCandidate candidate : feasible) {
+        for (var outcome : candidate.outcomes()) {
+          int totalScore =
+              outcome.score()
+                  + (outcome.furiten() != target ? NukiRewriter.PENALTY_FURITEN : 0);
+          if (totalScore < bestScore) {
+            bestScore = totalScore;
+            workHand = candidate.hand();
+            workIndicator = candidate.indicator();
+            workEvents = outcome.events();
+            kanDoraShifted = candidate.kanDoraShifted();
+          }
+        }
+      }
+    } else {
+      workIndicator = assign(copies, workHand, workIndicator, workEvents);
+      applyTsumogiri(workEvents);
+    }
+
     editor.replaceStart(honba, kyotaku - deposited, scores);
-    List<RecordEvent> events = new ArrayList<>(editor.events());
-    tsumogiri.forEach(
-        (position, value) -> {
-          var discard = (RecordEvent.Discard) events.get(position);
-          events.set(
-              position,
-              new RecordEvent.Discard(discard.seat(), discard.tile(), value, discard.riichi()));
-        });
     return new RewrittenRound(
         editor.round(),
         editor.honba(),
         editor.kyotaku(),
         editor.scores(),
-        editor.hand(),
-        editor.indicator(),
-        List.copyOf(events),
-        table);
+        workHand,
+        workIndicator,
+        List.copyOf(workEvents),
+        table,
+        kanDoraShifted);
   }
 
-  /**
-   * 替えた牌の物理牌を全て空けてから、新しい牌ごとに空いている写しを割り当てて書く。結果が変更の順に左右されないよう、空ける物理牌の
-   * 番号の順に割り当てる。
-   */
-  private void assign() {
-    replacements.sort(Comparator.comparingInt(Replacement::removed));
-    for (Replacement replacement : replacements) copies.release(replacement.removed());
-    for (Replacement replacement : replacements) {
-      int id = copies.reveal(TileCode.face(replacement.tile()));
-      switch (replacement.slot()) {
-        case Slot.Discarded(int position) -> editor.replaceDiscarded(position, id);
-        case Slot.Indicator(int index) -> editor.replaceIndicator(index, id);
-        case Slot.Held(int removed) -> {
-          switch (entry(removed)) {
-            case Entry.Dealt(int index) -> editor.replaceDealt(index, id);
-            case Entry.Drawn(int position) -> editor.replaceDrawn(position, id);
-          }
-        }
-      }
+  private void applyTsumogiri(List<RecordEvent> workEvents) {
+    for (Map.Entry<RiverKey, Boolean> entry : tsumogiri.entrySet()) {
+      int position = discardPosition(workEvents, entry.getKey().seat(), entry.getKey().index());
+      var discard = (RecordEvent.Discard) workEvents.get(position);
+      workEvents.set(
+          position,
+          new RecordEvent.Discard(
+              discard.seat(), discard.tile(), entry.getValue(), discard.riichi()));
     }
   }
 
-  /** 判断する席の手にその物理牌が入った所（配牌の位置か、判断より前のその席のツモ）を返す。 */
-  private Entry entry(int physicalId) {
-    Entry entry = entries.get(physicalId);
-    if (entry == null)
-      throw new IllegalStateException(
-          "Tile " + physicalId + " never entered the hand of seat " + seat);
-    return entry;
+  /** 北抜きの削除・牌の編集・追加がすべて成立した候補と、非振聴/振聴別の最善結果。 */
+  private record FeasibleCandidate(
+      boolean furitenBeforeEdits,
+      boolean furitenAfterEdits,
+      boolean kanDoraShifted,
+      int[] hand,
+      int indicator,
+      List<NukiRewriter.InsertResult> outcomes) {}
+
+  /**
+   * 替えた牌の物理牌を全て空けてから、新しい牌ごとに空いている写しを割り当てて書く。結果が変更の順に左右されないよう、空ける物理牌の
+   * 番号の順に割り当てる。書き込み前に全ての位置を解決し、同じ物理牌を別の変更へ再割り当てしても衝突しないようにする。
+   */
+  private int assign(
+      TileCopies targetCopies, int[] workHand, int workIndicator, List<RecordEvent> workEvents) {
+    replacements.sort(Comparator.comparingInt(Replacement::removed));
+    int[] discardPos = new int[replacements.size()];
+    int[] entryPos = new int[replacements.size()];
+    for (int i = 0; i < replacements.size(); i++) {
+      Replacement replacement = replacements.get(i);
+      discardPos[i] = -1;
+      entryPos[i] = -1;
+      switch (replacement.slot()) {
+        case Slot.Discarded(int owner, int riverIndex) -> {
+          int position = discardPosition(workEvents, owner, riverIndex);
+          discardPos[i] = position;
+          if (owner == seat) {
+            var discard = (RecordEvent.Discard) workEvents.get(position);
+            entryPos[i] = findHeldEntry(workHand, workEvents, position, discard.tile());
+          }
+        }
+        case Slot.Indicator ignored -> {}
+        case Slot.Held(int removed) ->
+            entryPos[i] = findHeldEntry(workHand, workEvents, workEvents.size(), removed);
+      }
+    }
+    for (Replacement replacement : replacements) targetCopies.release(replacement.removed());
+    int indicator = workIndicator;
+    for (int i = 0; i < replacements.size(); i++) {
+      Replacement replacement = replacements.get(i);
+      int id = targetCopies.reveal(TileCode.face(replacement.tile()));
+      switch (replacement.slot()) {
+        case Slot.Discarded(int owner, int ignored) -> {
+          int position = discardPos[i];
+          var discard = (RecordEvent.Discard) workEvents.get(position);
+          workEvents.set(
+              position,
+              new RecordEvent.Discard(discard.seat(), id, discard.tsumogiri(), discard.riichi()));
+          if (owner == seat) {
+            int entry = entryPos[i];
+            if (entry < Variant.HAND) workHand[entry] = id;
+            else workEvents.set(entry - Variant.HAND, new RecordEvent.Draw(seat, id));
+          }
+        }
+        case Slot.Indicator(int index) -> {
+          if (index == 0) indicator = id;
+          else {
+            int position = indicatorPosition(workEvents, index);
+            workEvents.set(position, new RecordEvent.DoraReveal(id));
+          }
+        }
+        case Slot.Held ignored -> {
+          int entry = entryPos[i];
+          if (entry < Variant.HAND) workHand[entry] = id;
+          else workEvents.set(entry - Variant.HAND, new RecordEvent.Draw(seat, id));
+        }
+      }
+    }
+    return indicator;
+  }
+
+  private static int discardPosition(List<RecordEvent> events, int owner, int riverIndex) {
+    int seen = 0;
+    for (int pos = 0; pos < events.size(); pos++) {
+      if (events.get(pos) instanceof RecordEvent.Discard d && d.seat() == owner) {
+        if (seen++ == riverIndex) return pos;
+      }
+    }
+    throw new IllegalStateException("Seat " + owner + " has no discard at index " + riverIndex);
+  }
+
+  private static int indicatorPosition(List<RecordEvent> events, int index) {
+    int revealed = 0;
+    for (int pos = 0; pos < events.size(); pos++) {
+      if (events.get(pos) instanceof RecordEvent.DoraReveal && ++revealed == index) return pos;
+    }
+    throw new IllegalStateException("Indicator " + index + " is not revealed before the decision");
+  }
+
+  private int findHeldEntry(int[] workHand, List<RecordEvent> events, int limit, int physicalId) {
+    for (int i = 0; i < Variant.HAND; i++) {
+      if (workHand[i] == physicalId) return i;
+    }
+    for (int pos = 0; pos < limit; pos++) {
+      if (events.get(pos) instanceof RecordEvent.Draw draw
+          && draw.seat() == seat
+          && draw.tile() == physicalId) {
+        return Variant.HAND + pos;
+      }
+    }
+    throw new IllegalStateException(
+        "Tile " + physicalId + " never entered the hand of seat " + seat);
+  }
+
+  private int[] nukiDeltas(List<Integer> edits) {
+    int[] deltas = new int[seats];
+    if (edits.isEmpty()) return deltas;
+    if (edits.size() != seats) {
+      throw new ReviewerException(
+          ErrorCode.INVALID_REQUEST, "edits.nuki must contain " + seats + " counts.");
+    }
+    if (!variant.has(RuleFlag.NUKI)) {
+      throw invalidEdit("edits.nuki: this variant does not support kita (nuki).");
+    }
+    for (int player = 0; player < seats; player++) {
+      Integer raw = edits.get(player);
+      if (raw == null || raw < 0 || raw > Tiles.COPIES) {
+        throw invalidEdit(
+            "edits.nuki[" + player + "]: kita count must be between 0 and " + Tiles.COPIES + ".");
+      }
+      deltas[player] = raw - players.get(player).nuki();
+    }
+    return deltas;
   }
 
   /** 判断の時点の持ち点を受け取り、局の始まりの持ち点を同じ差だけ動かす。 */
@@ -336,8 +575,8 @@ public final class RoundRewriter {
 
   /** 新しい物理牌を書く所。 */
   private sealed interface Slot {
-    /** 打牌のイベントの位置。 */
-    record Discarded(int position) implements Slot {}
+    /** 打牌（席と河の中の位置）。 */
+    record Discarded(int seat, int riverIndex) implements Slot {}
 
     /** ドラ表示牌の番号（0 は局の始め）。 */
     record Indicator(int index) implements Slot {}
@@ -346,13 +585,12 @@ public final class RoundRewriter {
     record Held(int physicalId) implements Slot {}
   }
 
-  /** 判断する席の手に物理牌が入った所。 */
-  private sealed interface Entry {
-    /** 配牌の位置。 */
-    record Dealt(int index) implements Entry {}
-
-    /** ツモのイベントの位置。 */
-    record Drawn(int position) implements Entry {}
+  private record RiverKey(int seat, int index) implements Comparable<RiverKey> {
+    @Override
+    public int compareTo(RiverKey other) {
+      int bySeat = Integer.compare(seat, other.seat);
+      return bySeat != 0 ? bySeat : Integer.compare(index, other.index);
+    }
   }
 
   /**

@@ -1,8 +1,10 @@
 import { nukiTilePosition } from "../../src/features/replay/renderer/tileLayout.ts";
+import { nukiTargets } from "../../src/features/replay/renderer/targets.ts";
 import {
   local,
   tableDimensions,
 } from "../../src/features/replay/renderer/projection.ts";
+import * as THREE from "three";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -27,4 +29,35 @@ test("set-aside norths lie in the corner between the river and the next seat's r
       assert.ok(x + half < d.opponentRadius - depth, layout);
     }
   }
+});
+
+test("nuki targets cover all 3 seats in sanma (empty placeholder and multi-tile) and are empty in 4p", () => {
+  const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 160);
+  camera.position.set(0, -18, 22);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  camera.updateProjectionMatrix();
+  const dimensions = tableDimensions("desktop");
+
+  const sanma = {
+    players: [{ nuki: 0 }, { nuki: 2 }, { nuki: 1 }],
+  };
+  const targets = nukiTargets(sanma, dimensions, camera, 1280, 720, 0);
+  assert.equal(targets.length, 3);
+  assert.deepEqual(
+    targets.map((target) => [target.seat, target.empty]),
+    [
+      [0, true],
+      [1, false],
+      [2, false],
+    ],
+  );
+  for (const target of targets) {
+    assert.equal(target.points.length, 4);
+  }
+
+  const yonma = {
+    players: [{ nuki: 0 }, { nuki: 0 }, { nuki: 0 }, { nuki: 0 }],
+  };
+  assert.deepEqual(nukiTargets(yonma, dimensions, camera, 1280, 720, 0), []);
 });

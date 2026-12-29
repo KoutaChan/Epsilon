@@ -1,9 +1,11 @@
-import { CENTER_CANVAS_SIZE, SCORE_BOX } from "./tableMetrics.ts";
+import { CENTER_CANVAS_SIZE, SCORE_BOX, TILE_BASE_Z } from "./tableMetrics.ts";
 import * as THREE from "three";
-import { projectPoint, screenHull } from "./projection.ts";
+import { local, projectPoint, screenHull, type TableDimensions } from "./projection.ts";
+import { nukiTilePosition } from "./tileLayout.ts";
 import type { HandPiece, RiverPiece } from "./tiles.ts";
 import type { ScreenPoint, TableTargets } from "./types.ts";
-import { displaySeats, seatAt } from "../model/seats.ts";
+import { displaySeats, SEAT_SLOTS, seatAt } from "../model/seats.ts";
+import type { TableState } from "@epsilon-reviewer/protocol/result";
 
 // もしもで押せる所を卓と同じカメラで写し、画面上の多角形にする。DOM の当たり判定はこの形に合わせて重ねる。
 
@@ -98,6 +100,51 @@ export function scoreTargets(
   });
 }
 
+/**
+ * 三人打ちでの各席の北抜き領域（4 隅）。抜いた北があればその並び全体を、無ければ 1 枚目の位置の空き枠を写す。
+ * 四人打ちでは空配列を返す。
+ */
+export function nukiTargets(
+  snapshot: TableState,
+  dimensions: TableDimensions,
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  viewSeat: number,
+): TableTargets["nukis"] {
+  const seats = snapshot.players.length;
+  if (seats !== 3) return [];
+  const halfW = dimensions.riverWidth / 2;
+  const halfH = (dimensions.riverWidth * 4) / 6;
+  return displaySeats(seats).flatMap((offset, position) => {
+    if (offset === null) return [];
+    const slot = SEAT_SLOTS[position]!;
+    const seat = seatAt(viewSeat, offset, seats);
+    const count = snapshot.players[seat]!.nuki;
+    const first = nukiTilePosition(0, dimensions);
+    const last = nukiTilePosition(Math.max(0, count - 1), dimensions);
+    const minX = first.x - halfW;
+    const maxX = last.x + halfW;
+    const minY = first.y - halfH;
+    const maxY = first.y + halfH;
+    const z = TILE_BASE_Z + (count > 0 ? 0.1 : 0);
+    const points = (
+      [
+        [minX, minY],
+        [maxX, minY],
+        [maxX, maxY],
+        [minX, maxY],
+      ] as const
+    ).map(([lx, ly]) => {
+      const world = local(slot, lx, ly);
+      corner.set(world.x, world.y, z);
+      const p = projectPoint(corner, camera, width, height);
+      return rounded([p.x, p.y]);
+    });
+    return [{ seat, empty: count === 0, points }];
+  });
+}
+
 function samePoints(
   a: readonly ScreenPoint[],
   b: readonly ScreenPoint[],
@@ -139,6 +186,11 @@ export function sameTargets(
       (left, right) => left.seat === right.seat && left.index === right.index,
     ) &&
     sameShapes(a.hands, b.hands, (left, right) => left.index === right.index) &&
-    sameShapes(a.scores, b.scores, (left, right) => left.seat === right.seat)
+    sameShapes(a.scores, b.scores, (left, right) => left.seat === right.seat) &&
+    sameShapes(
+      a.nukis,
+      b.nukis,
+      (left, right) => left.seat === right.seat && left.empty === right.empty,
+    )
   );
 }

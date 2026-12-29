@@ -137,6 +137,9 @@ export function Replay({
                 <CandidateList
                   candidates={candidates}
                   comparison={comparison}
+                  warnings={scenario.warnings}
+                  round={round}
+                  snapshot={scenario.display}
                   portrait
                   onCall={scenario.branchTo}
                   afterCall={

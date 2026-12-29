@@ -16,6 +16,7 @@ import java.util.List;
  * @param indicator 最初のドラ表示牌の物理牌の id
  * @param events 判断する席から見た、判断の時点までのイベント（他家のツモ牌は伏せる）。判断する席に見える牌どうしで物理牌は重ならない
  * @param table 変更を反映した、判断の時点の表示用の局面（判断する席の手牌は並べ直す）
+ * @param kanDoraShifted 北抜きの削除で、保留されていた槓ドラ表示牌のめくり位置を後ろへ移したか
  */
 public record RewrittenRound(
     int round,
@@ -25,4 +26,17 @@ public record RewrittenRound(
     int[] hand,
     int indicator,
     List<RecordEvent> events,
-    TableView table) {}
+    TableView table,
+    boolean kanDoraShifted) {
+  public RewrittenRound(
+      int round,
+      int honba,
+      int kyotaku,
+      int[] scores,
+      int[] hand,
+      int indicator,
+      List<RecordEvent> events,
+      TableView table) {
+    this(round, honba, kyotaku, scores, hand, indicator, events, table, false);
+  }
+}

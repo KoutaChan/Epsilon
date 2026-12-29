@@ -19,6 +19,8 @@ import com.epsilon.reviewer.engine.scenario.LocatedDecision.Kind;
 import com.epsilon.reviewer.engine.view.RecordTable;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 保存した解析の 1 つの判断を、局面を変えて評価し直す（もしも）。局面は、変更した局を判断する席から見える卓でもう一度再生して作る。
@@ -60,20 +62,26 @@ public final class ScenarioEngine {
     RewrittenRound round =
         RoundRewriter.apply(record.rounds().get(decision.round()), decision, edits);
     int seat = decision.seat();
+    var ws = new RuleWorkspace(variant);
     var table = new SeatTable(variant, seat);
-    replay(table, round, edits, new RuleWorkspace(variant));
+    replay(table, round, edits, ws);
     Decisions decisions = table.decisions();
     if (decisions.size() > 0 && Kind.of(decisions.kind(0)) != decision.kind())
       throw new IllegalStateException(
           "Seat " + seat + " reaches a " + decisions.kind(0) + " decision, not " + decision.kind());
+    // 鳴きの選択でロンを見逃した分は編集の効果に含めない。
+    var editedFuriten = ScenarioWarning.currentFuriten(table.view());
     if (call == null) {
+      List<ScenarioWarning> warnings =
+          computeWarnings(record, decision, edits, round, table, false, editedFuriten, ws);
       if (decisions.size() == 0) {
         if (decision.kind() != Kind.RESPONSE)
           throw new IllegalStateException("Seat " + seat + " has no turn at the decision");
-        return new ScenarioAnswer(DecisionEvaluator.passOnly(model, decision.recorded()), null);
+        return new ScenarioAnswer(
+            DecisionEvaluator.passOnly(model, decision.recorded()), null, warnings);
       }
       return new ScenarioAnswer(
-          evaluate(table, model, indexOf(decisions, decision.recorded())), null);
+          evaluate(table, model, indexOf(decisions, decision.recorded())), null, warnings);
     }
     if (decision.kind() != Kind.RESPONSE)
       throw invalidEdit("call: the decision is not a response to a discard.");
@@ -84,8 +92,39 @@ public final class ScenarioEngine {
       throw invalidEdit("call: only a chi or a pon is followed by a discard.");
     table.call(seat, Legal.callMeld(table.view(), call));
     requireWritable(table.view());
+    List<ScenarioWarning> warnings =
+        computeWarnings(record, decision, edits, round, table, true, editedFuriten, ws);
     return new ScenarioAnswer(
-        evaluate(table, model, -1), RecordTable.afterCall(table.view(), round.table()));
+        evaluate(table, model, -1), RecordTable.afterCall(table.view(), round.table()), warnings);
+  }
+
+  private static List<ScenarioWarning> computeWarnings(
+      LoadedRecord record,
+      LocatedDecision decision,
+      ScenarioEdits edits,
+      RewrittenRound round,
+      SeatTable rewritten,
+      boolean afterCall,
+      ScenarioWarning.Furiten editedFuriten,
+      RuleWorkspace ws) {
+    if (edits.empty()) return List.of();
+    Variant variant = record.game().variant();
+    var unchanged = new ScenarioEdits(null, null, null, null, null, null);
+    RewrittenRound originalRound =
+        RoundRewriter.apply(record.rounds().get(decision.round()), decision, unchanged);
+    var original = new SeatTable(variant, decision.seat());
+    replay(original, originalRound, unchanged, ws);
+    var warnings = new ArrayList<ScenarioWarning>();
+    if (!edits.nuki().isEmpty()) {
+      warnings.addAll(NukiRewriter.nonFuritenWarnings(
+          original.view(), rewritten.view(), round.kanDoraShifted(), afterCall));
+    }
+    if (ScenarioWarning.currentFuriten(original.view()) != editedFuriten) {
+      warnings.add(editedFuriten == null
+          ? ScenarioWarning.table(ScenarioWarning.Code.FURITEN_LOST)
+          : new ScenarioWarning(ScenarioWarning.Code.FURITEN_GAINED, null, editedFuriten));
+    }
+    return List.copyOf(warnings);
   }
 
   /**
@@ -95,14 +134,27 @@ public final class ScenarioEngine {
   private static void replay(
       SeatTable table, RewrittenRound round, ScenarioEdits edits, RuleWorkspace ws) {
     try {
-      table.startScenario(
-          round.round(),
-          round.honba(),
-          round.kyotaku(),
-          round.scores(),
-          round.hand(),
-          round.indicator());
-      for (RecordEvent event : round.events()) event.applyTo(table, ws);
+      if (!edits.empty()) {
+        NukiRewriter.replayStrict(
+            table,
+            round.round(),
+            round.honba(),
+            round.kyotaku(),
+            round.scores(),
+            round.hand(),
+            round.indicator(),
+            round.events(),
+            ws);
+      } else {
+        table.startScenario(
+            round.round(),
+            round.honba(),
+            round.kyotaku(),
+            round.scores(),
+            round.hand(),
+            round.indicator());
+        for (RecordEvent event : round.events()) event.applyTo(table, ws);
+      }
     } catch (IllegalArgumentException | IllegalStateException failure) {
       if (edits.empty()) throw failure;
       throw invalidEdit(

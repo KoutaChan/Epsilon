@@ -492,6 +492,7 @@ test("the viewer's hand pieces carry display positions with the draw last, and t
       rivers: riverTargets(built.river, fixture.table.camera, 1366, 768),
       hands: handTargets(built.hand, fixture.table.handCamera, 1366, 768),
       scores: [],
+      nukis: [],
     });
     const first = targets();
     assert.equal(first.hands.length, 14);

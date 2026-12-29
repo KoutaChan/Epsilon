@@ -6,8 +6,10 @@ import { useLanguage } from "../../language/LanguageProvider";
 import {
   SCORE_STEP,
   STICK_LIMIT,
+  nukiBounds,
   targetKey,
   tileChoices,
+  type NukiLimitReason,
   type ScenarioTarget,
   type TileChoice,
   type TileTarget,
@@ -298,6 +300,75 @@ export function ScoreEditor({
             })}
           </button>
         ))}
+      </div>
+    </EditorFrame>
+  );
+}
+
+const NUKI_REASON_KEYS: Record<NukiLimitReason, Parameters<ReturnType<typeof useLanguage>["t"]>[0]> = {
+  full: "scenario.nukiReasonFull",
+  reserved: "scenario.nukiReasonReserved",
+  wall: "scenario.nukiReasonWall",
+  no_draw: "scenario.nukiReasonNoDraw",
+  response: "scenario.nukiReasonResponse",
+};
+
+export function NukiEditor({
+  target,
+  scenario,
+  playback,
+}: EditorProps<Extract<ScenarioTarget, { kind: "nuki" }>>) {
+  const { t } = useLanguage();
+  const value = scenario.edited.snapshot.players[target.seat]!.nuki;
+  const original = scenario.original.players[target.seat]!.nuki;
+  const bounds = nukiBounds(
+    scenario.edited,
+    scenario.original,
+    playback.seat,
+    playback.round,
+    playback.decision,
+    target.seat,
+  );
+  const name = playerName(
+    scenario.original.players[target.seat]!.name,
+    target.seat,
+    t,
+  );
+  const reason = bounds.increaseReason ?? bounds.decreaseReason;
+  return (
+    <EditorFrame
+      title={t("scenario.nuki", {
+        name,
+        seat: seatName(target.seat, playback.round, t),
+      })}
+      was={t("scenario.nukiCount", { count: original })}
+      target={target}
+      scenario={scenario}
+    >
+      <div className="em-scenario-steps">
+        <button
+          aria-label={t("scenario.decrease", { amount: 1 })}
+          disabled={value <= bounds.min}
+          onClick={() => scenario.setNuki(target.seat, value - 1)}
+        >
+          {t("scenario.minus", { amount: 1 })}
+        </button>
+        <span className="em-scenario-number">{value}</span>
+        <button
+          aria-label={t("scenario.increase", { amount: 1 })}
+          disabled={value >= bounds.max}
+          onClick={() => scenario.setNuki(target.seat, value + 1)}
+        >
+          {t("scenario.plus", { amount: 1 })}
+        </button>
+      </div>
+      <div className="em-scenario-hint">
+        {t("scenario.nukiRemaining", { count: bounds.freeNorths })}
+        {reason && (
+          <span className="em-scenario-hint-reason">
+            {t(NUKI_REASON_KEYS[reason])}
+          </span>
+        )}
       </div>
     </EditorFrame>
   );

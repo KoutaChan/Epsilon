@@ -11,9 +11,11 @@ import {
   handOrigin,
   isCall,
   listChanges,
+  nukiBounds,
   revert,
   setDora,
   setHand,
+  setNuki,
   setRiver,
   setScore,
   setSticks,
@@ -603,4 +605,185 @@ test("candidates are compared by action and rank", () => {
   assert.deepEqual(rows.get(edited[1]), { previous: original[0], rank: 1 });
   // ツモ切りは別の行動として扱う。
   assert.equal(rows.get(edited[2]), null);
+});
+
+test("nuki edits update player counts, remaining wall, and enforce hard bounds", () => {
+  const sanma = {
+    eventIndex: 12,
+    decision: true,
+    players: [
+      { seat: 0, name: "A", score: 35000, riichi: false, hand: ["N", "1p"], draw: "2p", river: [], melds: [], nuki: 1 },
+      { seat: 1, name: "B", score: 35000, riichi: false, hand: [], draw: null, river: [], melds: [], nuki: 0 },
+      { seat: 2, name: "C", score: 35000, riichi: false, hand: [], draw: null, river: [], melds: [], nuki: 1 },
+    ],
+    dora: ["1s"],
+    honba: 0,
+    kyotaku: 0,
+    remaining: 40,
+    activeSeat: 0,
+  };
+  const round = {
+    steps: [
+      { decision: false, eventIndex: 1, eventType: "tsumo", actor: 0 },
+      { decision: false, eventIndex: 3, eventType: "tsumo", actor: 1 },
+      { decision: false, eventIndex: 6, eventType: "kita", actor: 2 },
+    ],
+  };
+  const decision = { decision: true, actor: 0, eventIndex: 12, causeEventIndex: 6 };
+
+  // 見えている北：手牌 1 + 席 0 の北抜き 1 + 席 2 の北抜き 1 = 3、残り使える北は 1。
+  const board = applyEdits(sanma, NO_EDITS, 0);
+  const b0 = nukiBounds(board, sanma, 0, round, decision, 0);
+  assert.equal(b0.min, 0);
+  assert.equal(b0.max, 2);
+  assert.equal(b0.freeNorths, 1);
+
+  // 席 2 は現在の槍北の対象なので、0 には減らせない。
+  const b2 = nukiBounds(board, sanma, 0, round, decision, 2);
+  assert.equal(b2.min, 1);
+  assert.equal(b2.decreaseReason, "response");
+  const edits2 = setNuki(NO_EDITS, sanma, 2, 1);
+  assert.equal(edits2, NO_EDITS);
+
+  // 席 1 の北抜きを 1 増やす -> 残り山は 40 -> 39 になり、空き北は 0 になる。
+  const edits = setNuki(NO_EDITS, sanma, 1, 1);
+  assert.deepEqual(edits, { nuki: [1, 1, 1] });
+  const edited = applyEdits(sanma, edits, 0);
+  assert.equal(edited.snapshot.players[1].nuki, 1);
+  assert.equal(edited.snapshot.remaining, 39);
+  assert.deepEqual(listChanges(edits, sanma, 0), [
+    { kind: "nuki", seat: 1, from: 0, to: 1 },
+  ]);
+  const b1Full = nukiBounds(edited, sanma, 0, round, decision, 1);
+  assert.equal(b1Full.freeNorths, 0);
+  assert.equal(b1Full.increaseReason, "full");
+
+  // まだツモっていない席は増やせない。
+  const earlyRound = { steps: [{ decision: false, eventIndex: 1, eventType: "tsumo", actor: 0 }] };
+  const bNoDraw = nukiBounds(board, sanma, 0, earlyRound, { decision: true, actor: 0, eventIndex: 2, causeEventIndex: 1 }, 1);
+  assert.equal(bNoDraw.increaseReason, "no_draw");
+  assert.equal(bNoDraw.max, 0);
+
+  // 元に戻す処理と canRevert の確認。
+  assert.equal(canRevert(edited, sanma, 0, { kind: "nuki", seat: 1 }), true);
+  assert.equal(revert(edits, sanma, { kind: "nuki", seat: 1 }), NO_EDITS);
+});
+
+test("nuki bounds dynamically re-enable increase after releasing wall or north capacity", () => {
+  const zeroWall = {
+    eventIndex: 12,
+    decision: true,
+    players: [
+      { seat: 0, name: "A", score: 35000, riichi: false, hand: ["1p"], draw: "2p", river: [], melds: [], nuki: 1 },
+      { seat: 1, name: "B", score: 35000, riichi: false, hand: [], draw: null, river: [], melds: [], nuki: 0 },
+      { seat: 2, name: "C", score: 35000, riichi: false, hand: [], draw: null, river: [], melds: [], nuki: 0 },
+    ],
+    dora: ["1s"],
+    honba: 0,
+    kyotaku: 0,
+    remaining: 0,
+    activeSeat: 0,
+  };
+  const round = {
+    steps: [
+      { decision: false, eventIndex: 1, eventType: "tsumo", actor: 0 },
+      { decision: false, eventIndex: 3, eventType: "tsumo", actor: 1 },
+    ],
+  };
+  const decision = { decision: true, actor: 0, eventIndex: 12, causeEventIndex: 11 };
+
+  const initialBoard = applyEdits(zeroWall, NO_EDITS, 0);
+  const blocked = nukiBounds(initialBoard, zeroWall, 0, round, decision, 1);
+  assert.equal(blocked.increaseReason, "wall");
+  assert.equal(blocked.max, 0);
+  assert.equal(blocked.min, 0);
+  assert.equal(blocked.decreaseReason, null);
+
+  // 席 0 から 1 枚減らすと、残り山が 1 に戻り席 1 の +1 が即座に解放される。
+  const freed = setNuki(NO_EDITS, zeroWall, 0, 0);
+  const freedBoard = applyEdits(zeroWall, freed, 0);
+  assert.equal(freedBoard.snapshot.remaining, 1);
+  const unblocked = nukiBounds(freedBoard, zeroWall, 0, round, decision, 1);
+  assert.equal(unblocked.increaseReason, null);
+  assert.equal(unblocked.max, 1);
+});
+
+test("nuki bounds reserve one live tile during kita and kakan responses", () => {
+  const base = (remaining) => ({
+    eventIndex: 12,
+    decision: true,
+    players: [
+      { seat: 0, name: "A", score: 35000, riichi: false, hand: ["1p"], draw: null, river: [], melds: [], nuki: 0 },
+      { seat: 1, name: "B", score: 35000, riichi: false, hand: [], draw: null, river: [], melds: [], nuki: 1 },
+      { seat: 2, name: "C", score: 35000, riichi: false, hand: [], draw: null, river: [], melds: [], nuki: 0 },
+    ],
+    dora: ["1s"],
+    honba: 0,
+    kyotaku: 0,
+    remaining,
+    activeSeat: 1,
+  });
+  for (const eventType of ["kita", "kakan"]) {
+    const round = {
+      steps: [
+        { decision: false, eventIndex: 1, eventType: "tsumo", actor: 0 },
+        { decision: false, eventIndex: 6, eventType, actor: 1 },
+      ],
+    };
+    const decision = {
+      decision: true,
+      actor: 0,
+      eventIndex: 12,
+      causeEventIndex: 6,
+    };
+
+    // 槍北・槍槓の応答中は補充牌を 1 枚残す必要がある。
+    const oneLeft = base(1);
+    const blocked = nukiBounds(
+      applyEdits(oneLeft, NO_EDITS, 0),
+      oneLeft,
+      0,
+      round,
+      decision,
+      0,
+    );
+    assert.equal(blocked.max, 0, `${eventType} with 1 tile left`);
+    assert.equal(blocked.increaseReason, "reserved", `${eventType} reason`);
+
+    const target = { kind: "nuki", seat: 2 };
+    const original = base(1);
+    original.players[2].nuki = 1;
+    const removed = setNuki(NO_EDITS, original, 2, 0);
+    const transferred = setNuki(removed, original, 0, 1);
+    const canRestore = (edits) =>
+      canRevert(applyEdits(original, edits, 0), original, 0, target, round, decision);
+    assert.equal(canRestore(transferred), false, eventType);
+    assert.equal(canRestore(removed), true, eventType);
+
+    const multiple = base(1);
+    multiple.players[2].nuki = 2;
+    const reduced = setNuki(NO_EDITS, multiple, 2, 0);
+    const partial = setNuki(reduced, multiple, 0, 1);
+    assert.equal(canRevert(applyEdits(multiple, partial, 0), multiple, 0, target, round, decision), false);
+    assert.equal(canRevert(applyEdits(multiple, reduced, 0), multiple, 0, target, round, decision), true);
+
+    const full = base(20);
+    full.players[2].nuki = 2;
+    full.players[0].hand = ["N"];
+    const freed = setNuki(NO_EDITS, full, 2, 1);
+    const filled = setNuki(freed, full, 0, 1);
+    assert.equal(canRevert(applyEdits(full, filled, 0), full, 0, target, round, decision), false);
+
+    const twoLeft = base(2);
+    const allowed = nukiBounds(
+      applyEdits(twoLeft, NO_EDITS, 0),
+      twoLeft,
+      0,
+      round,
+      decision,
+      0,
+    );
+    assert.equal(allowed.max, 1, `${eventType} with 2 tiles left`);
+    assert.equal(allowed.increaseReason, null, `${eventType} allowed reason`);
+  }
 });

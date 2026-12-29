@@ -1292,8 +1292,17 @@
   stroke: var(--em-scenario);
   filter: drop-shadow(0 0 5px #b8a3ffb0);
 }
+#epsilon-review-material .em-scenario-targets polygon[data-empty="true"] {
+  stroke: #a3dff188;
+  stroke-dasharray: 4 3;
+}
+#epsilon-review-material .em-scenario-targets polygon[data-empty="true"]:hover {
+  stroke: #a3dff1;
+  stroke-dasharray: none;
+}
 #epsilon-review-material .em-scenario-targets polygon[aria-pressed="true"] {
   stroke: #f2f6fa;
+  stroke-dasharray: none;
   filter: drop-shadow(0 0 6px #a3dff1cc);
 }
 #epsilon-review-material .em-dora > .em-scenario-pick {
@@ -1334,6 +1343,7 @@
   right: var(--em-hud-inset, 16px);
   display: grid;
   gap: calc(6 * var(--w));
+  grid-template-columns: minmax(0, 1fr);
   width: var(--em-dora-width, 166px);
   min-width: 200px;
   padding: calc(7 * var(--w)) calc(7 * var(--w)) calc(8 * var(--w));
@@ -1375,8 +1385,27 @@
   color: #b6c9d5;
   font-size: calc(13 * var(--w));
 }
-#epsilon-review-material .em-scenario-state[data-error="true"] {
-  color: #f1b2b2;
+#epsilon-review-material .em-scenario-error {
+  display: flex;
+  gap: 0.45em;
+  padding: 0.55em;
+  border: 1px solid #ff716b40;
+  border-radius: 6px;
+  background: #ff716b14;
+  color: #ffb4ac;
+  font-size: calc(13 * var(--w));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#epsilon-review-material .em-scenario-error svg,
+#epsilon-review-material .em-scenario-warnings svg {
+  flex: none;
+  width: 1.12em;
+  height: 1.12em;
+}
+#epsilon-review-material .em-scenario-error svg {
+  margin-top: 0.15em;
 }
 #epsilon-review-material .em-scenario-actions {
   display: grid;
@@ -1611,6 +1640,116 @@
 }
 #epsilon-review-material .em-scenario-restore:hover:not(:disabled) {
   background: #ffffff12;
+}
+#epsilon-review-material .em-scenario-hint {
+  display: grid;
+  gap: calc(2 * var(--w));
+  color: #b6c9d5;
+  font-size: calc(12 * var(--w));
+  line-height: 1.4;
+}
+#epsilon-review-material .em-scenario-hint-reason {
+  color: #f3c48f;
+}
+#epsilon-review-material .em-scenario-warnings {
+  margin-bottom: 0.6em;
+  border: 1px solid #f3b85b40;
+  border-radius: 6px;
+  background: #f3b85b14;
+  color: #fde3be;
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#epsilon-review-material .em-scenario-warnings ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#epsilon-review-material .em-scenario-warnings > ul {
+  padding: 0.35em 0.55em;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-scenario-warnings {
+  font-size: calc(13px * var(--em-pc-ui-scale));
+}
+#epsilon-review-material .em-device[data-layout="desktop"] .em-scenario-warnings > ul {
+  max-height: 4.9em;
+}
+#epsilon-review-material .em-device[data-layout="landscape"] .em-scenario-warnings {
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+#epsilon-review-material .em-device[data-layout="landscape"] .em-scenario-warnings > ul {
+  max-height: 3.5em;
+}
+#epsilon-review-material .em-scenario-warnings > ul li {
+  display: flex;
+  gap: 0.4em;
+}
+#epsilon-review-material .em-scenario-warnings > ul svg {
+  margin-top: 0.14em;
+  color: #f3c48f;
+}
+#epsilon-review-material .em-scenario-warnings button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  background: transparent;
+  color: #f3c48f;
+  cursor: pointer;
+  font: inherit;
+}
+#epsilon-review-material .em-scenario-warnings > button {
+  width: 100%;
+  border-top: 1px solid #f3b85b30;
+  padding: 0.25em 0.55em;
+  min-height: 24px;
+}
+#epsilon-review-material .em-scenario-warnings button:hover {
+  background: #f3b85b14;
+}
+#epsilon-review-material .em-warning-details {
+  margin: auto;
+  padding: 0;
+  width: min(360px, 92vw);
+  max-height: 80dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 10px;
+  border: 1px solid #f3b85b40;
+  background: #101f2d;
+  color: #dfeaf0;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+#epsilon-review-material .em-warning-details::backdrop {
+  background: #020a1380;
+}
+#epsilon-review-material .em-warning-details header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #101f2d;
+  padding: 8px 8px 8px 16px;
+  font-size: 16px;
+}
+#epsilon-review-material .em-warning-details button {
+  padding: 8px;
+}
+#epsilon-review-material .em-warning-details li {
+  padding: 10px 16px;
+  border-top: 1px solid #ffffff18;
+}
+#epsilon-review-material .em-warning-details strong {
+  color: #fde3be;
 }
 
 /* もしも: 候補欄。見出しにバッジを付け、その下に元の局面との比較を 1 行足す。 */

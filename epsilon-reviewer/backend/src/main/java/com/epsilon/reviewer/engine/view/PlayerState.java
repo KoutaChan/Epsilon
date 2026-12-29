@@ -33,4 +33,8 @@ public record PlayerState(
     changed.set(index, tile);
     return new PlayerState(score, riichi, hand, draw, List.copyOf(changed), melds, nuki);
   }
+
+  public PlayerState withNuki(int nuki) {
+    return new PlayerState(score, riichi, hand, draw, river, melds, nuki);
+  }
 }

@@ -1,12 +1,13 @@
 import { useDismiss } from "../../components/useDismiss";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Eye, LoaderCircle, RotateCcw } from "lucide-react";
+import { CircleAlert, Eye, LoaderCircle, RotateCcw } from "lucide-react";
 import { errorKey, type MessageKey } from "../../language/catalog";
 import { seatName } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
 import {
   DoraEditor,
   HandEditor,
+  NukiEditor,
   RiverEditor,
   ScoreEditor,
   SticksEditor,
@@ -29,7 +30,7 @@ const EDITOR_GAP = 12;
 /** 吹き出しと卓の縁との最小の間隔（px）。 */
 const EDITOR_MARGIN = 8;
 
-/** 右上に置くもしもの操作。ドラ表示と同じ幅・同じ作りにし、中身が変わっても大きさは変えない。 */
+/** 右上に置くもしもの操作。エラーは見出しの下に表示する。 */
 export function ScenarioControls({
   elements,
   scenario,
@@ -43,11 +44,17 @@ export function ScenarioControls({
   const { decision, changes, status } = scenario;
   const viewer = seatName(playback.seat, playback.round, t);
   const error = decision !== null && scenario.error !== null;
+  const failure = errorKey(scenario.error);
+  const addingKita = changes.some(
+    (change) => change.kind === "nuki" && change.to > change.from,
+  );
   const state =
     decision === null
       ? t("scenario.noTurn", { seat: viewer })
       : error
-        ? t(errorKey(scenario.error))
+        ? t(failure === "errors.invalid_edit" && addingKita && !scenario.errorFromCall
+            ? "scenario.kitaEditFailed"
+            : failure)
         : changes.length === 0
           ? t("scenario.noChanges")
           : t("scenario.changeCount", { count: changes.length });
@@ -60,15 +67,18 @@ export function ScenarioControls({
     >
       <div className="em-scenario-head">
         <strong>{t("scenario.title")}</strong>
-        <span
-          className="em-scenario-state"
-          data-error={error}
-          title={state}
-          role="status"
-        >
-          {state}
-        </span>
+        {!error && (
+          <span className="em-scenario-state" title={state} role="status">
+            {state}
+          </span>
+        )}
       </div>
+      {error && (
+        <div className="em-scenario-error" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>{state}</span>
+        </div>
+      )}
       <div className="em-scenario-actions">
         <button
           className="em-scenario-analyse"
@@ -193,6 +203,8 @@ export function ScenarioEditor({
         <HandEditor target={target} {...props} />
       ) : target.kind === "score" ? (
         <ScoreEditor target={target} {...props} />
+      ) : target.kind === "nuki" ? (
+        <NukiEditor target={target} {...props} />
       ) : (
         <SticksEditor target={target} {...props} />
       )}

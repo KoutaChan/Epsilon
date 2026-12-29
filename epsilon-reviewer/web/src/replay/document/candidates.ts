@@ -15,7 +15,7 @@ export interface Candidate {
   readonly chosen: boolean;
 }
 
-/** @param temperature 価値を推定するモデルの、表示する確率を作る温度。無ければ、候補の値は確率 */
+/** @param temperature 評価したモデルの表示の温度。価値を推定しないモデルでは無く、候補の値は確率 */
 export function readCandidates(
   { candidates, chosen }: CandidateSet,
   temperature: number | undefined,
@@ -29,7 +29,7 @@ export function readCandidates(
       actionId: row[0],
       type,
       tsumogiri,
-      tiles: row.length === 3 ? row[2] : tile === null ? [] : [tile],
+      tiles: row[2] ?? (tile === null ? [] : [tile]),
       probability: probabilities[index]!,
       loss: temperature === undefined ? null : row[1],
       chosen: index === chosen,

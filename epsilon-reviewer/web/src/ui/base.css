@@ -2,19 +2,48 @@
 :root {
   font-family: "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
   color-scheme: light dark;
-  --bg: light-dark(#f5f6fa, #101218);
-  --panel: light-dark(#fff, #1b1e27);
-  --text: light-dark(#1d2331, #e6eaf4);
-  --muted: light-dark(#5d677a, #b5bfd2);
-  --line: light-dark(#c9cfdd, #444e64);
-  --accent: light-dark(#245cc1, #adc7ff);
-  --on-accent: light-dark(#fff, #092d65);
-  --soft: light-dark(#e0eaff, #293e63);
-  --field: light-dark(#eff2f8, #282e3c);
-  --danger: light-dark(#b3261e, #ffb4ab);
   font-synthesis: none;
   background: var(--bg);
   color: var(--text);
+  /* 画面の高さの 1%。アドレスバーの出入りに合わせて変わる単位があれば、それを使う。 */
+  --vh: 1vh;
+
+  @supports (height: 1dvh) {
+    --vh: 1dvh;
+  }
+}
+/* 端末の設定によらずに、暗い色で出す部分。 */
+.always-dark {
+  color-scheme: dark;
+}
+:root,
+.always-dark {
+  --bg: #101218;
+  --panel: #1b1e27;
+  --text: #e6eaf4;
+  --muted: #b5bfd2;
+  --line: #444e64;
+  --accent: #adc7ff;
+  --on-accent: #092d65;
+  --soft: #293e63;
+  --field: #282e3c;
+  --danger: #ffb4ab;
+  --danger-soft: #482220;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f6fa;
+    --panel: #fff;
+    --text: #1d2331;
+    --muted: #5d677a;
+    --line: #c9cfdd;
+    --accent: #245cc1;
+    --on-accent: #fff;
+    --soft: #e0eaff;
+    --field: #eff2f8;
+    --danger: #b3261e;
+    --danger-soft: #ffdad6;
+  }
 }
 * {
   box-sizing: border-box;

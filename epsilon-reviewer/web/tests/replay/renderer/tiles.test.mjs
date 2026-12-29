@@ -102,6 +102,14 @@ test("a tile that was just drawn arrives from its lifted place, and only for the
   assert.equal(draw(2).arrival, null);
   assert.equal(draw(0, { animateDraw: false }).arrival, null);
 
+  // 同じツモの局面をもしもで変えても、もう一度は届かせない。
+  const { update } = open(),
+    event = { kind: "tsumo", seat: 0 },
+    edited = tableState({ 0: { draw: "5p", score: 1000 } });
+  update(drawn, { event });
+  const again = update(edited, { event });
+  assert.deepEqual([again.rebuilt, again.arrival], [true, null]);
+
   const { arrival, hand } = draw(0),
     { tile, index } = hand.at(-1),
     placed = tile.position.y;

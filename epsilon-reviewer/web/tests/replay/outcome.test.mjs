@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeEvent } from "../../src/replay/document/events.ts";
+import { shownTiles } from "../../src/replay/document/events.ts";
 import {
   limitName,
   ranking,
@@ -59,6 +59,14 @@ test("a win marks its winners and the seat that dealt in, and changes include th
     doubleRon.seats.map(({ change }) => change),
     [-2000, 1000, 1000, 0],
   );
+});
+
+test("a win whose score the record does not explain is still settled", () => {
+  const win = hora(1, 0, "1m", [24000, 26000, 25000, 25000]);
+  delete win.outcome.details;
+  const summary = settle([win]);
+  assert.equal(summary.wins[0].details, undefined);
+  assert.deepEqual(marks(summary), ["dealIn", "ron", null, null]);
 });
 
 for (const [name, remaining, players, expected] of [
@@ -202,14 +210,12 @@ for (const [name, step, expected, start = {}] of [
   ["a win by draw", hora(1, 1, "5sr"), ["action.TSUMO_AGARI", ["5sr"]]],
 ])
   test(`events: ${name}`, () => {
-    const { rounds, positions } = game([
+    const { event } = game([
       round([decided, step], { start: table({ 1: start }) }),
-    ]);
-    const { seat, action, tiles } = describeEvent(
-      rounds[0],
-      positions[1],
-      (seat) => seat === 0,
+    ]).positions[1];
+    assert.deepEqual(
+      [event.action, shownTiles(event, (seat) => seat === 0)],
+      expected,
     );
-    assert.deepEqual([action, tiles], expected);
-    assert.equal(seat, step.actor ?? -1);
+    assert.equal(event.seat, step.actor ?? -1);
   });

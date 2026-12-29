@@ -42,7 +42,7 @@ test("steps walk every position between the first and the last and stop the play
 });
 
 test("the playback stops at a result, and goes on into the next round only where the controls stay on results", () => {
-  const settled = play(0, toggle(false), TICK, TICK);
+  const settled = play(0, toggle(false), TICK, TICK, TICK);
   assert.deepEqual([settled.index, settled.playing], [2, false]);
   assert.equal(play(2, toggle(false)).playing, false);
   const resumed = play(2, toggle(true));
@@ -91,7 +91,8 @@ globalThis.Element = class {};
 const resultBox = (height, content) => {
   const box = { scrollTop: 0, clientHeight: height, scrollHeight: content };
   const target = Object.assign(new Element(), {
-    closest: (selector) => (selector === ".em-outcome-scroll" ? box : null),
+    closest: (selector) =>
+      selector.split(",").includes(".em-outcome-scroll") ? box : null,
   });
   return { box, target };
 };

@@ -23,7 +23,7 @@ import type { TileFaces } from "./textures.ts";
 export interface PlacedTiles {
   /** この更新で作り直した席があるか。 */
   readonly rebuilt: boolean;
-  /** 作り直した席に今届いたツモ牌の動き。無ければ null。 */
+  /** 前の更新の後に届いたツモ牌の動き。無ければ null。 */
   readonly arrival: Arrival | null;
   readonly river: readonly RiverPiece[];
   readonly hand: readonly HandPiece[];
@@ -46,6 +46,8 @@ export function createTileLayer(
     SeatSlot,
     { readonly basis: readonly unknown[]; readonly tiles: SeatTiles }
   >();
+  /** 前の更新のイベント。 */
+  let shown: TableFrame["event"] | null = null;
   return {
     update(
       { state, event, viewSeat, reveal, animateDraw, screen },
@@ -69,6 +71,8 @@ export function createTileLayer(
             : slots[slot];
         return placeOpponentRow(state.players[seat]!.melds, range, opponents);
       };
+      const drew = animateDraw && event.kind === "tsumo" && event !== shown;
+      shown = event;
       let rebuilt = false,
         arrival: Arrival | null = null;
       for (const { slot, seat } of seated) {
@@ -96,7 +100,7 @@ export function createTileLayer(
             handLine,
             concealed: !reveal,
             discarded,
-            drew: animateDraw && event.kind === "tsumo" && event.seat === seat,
+            drew: drew && event.seat === seat,
           },
           dimensions,
           elevation,

@@ -5,6 +5,7 @@ import type {
   StateDelta,
   TableState,
 } from "@epsilon-reviewer/protocol/result";
+import { describeEvent } from "./events.ts";
 import { fail, inside } from "./shape.ts";
 import type { Decision, GameEvent, Position, Stage } from "./types.ts";
 
@@ -54,16 +55,22 @@ export function readTimeline(
       continue;
     }
     eventIndex++;
-    const { delta, outcome } = step;
+    const { event: kind, actor: seat = -1, delta, outcome } = step;
+    const before = tables.at(-1)!;
     if (delta)
       tables.push(
-        inside(`.steps[${index}].delta`, () =>
-          applyDelta(tables.at(-1)!, delta),
-        ),
+        inside(`.steps[${index}].delta`, () => applyDelta(before, delta)),
       );
     const frame = tables.length - 1;
-    const event = { kind: step.event, seat: step.actor ?? -1, frame };
-    switch (step.event) {
+    const event: GameEvent = {
+      kind,
+      seat,
+      frame,
+      ...inside(`.steps[${index}]`, () =>
+        describeEvent(step, before, tables[frame]!),
+      ),
+    };
+    switch (kind) {
       // 同じ牌へのダブロン・トリロンは、1 つの精算の位置にまとめる。
       case "hora":
       case "ryukyoku": {
@@ -96,7 +103,13 @@ export function readTimeline(
   if (last && (gameEnd || positions.at(-1)!.stage === "round-result"))
     open(
       "match-result",
-      gameEnd ?? { kind: "end_game", seat: -1, frame: tables.length - 1 },
+      gameEnd ?? {
+        kind: "end_game",
+        seat: -1,
+        frame: tables.length - 1,
+        action: "event.end_game",
+        tiles: [],
+      },
     );
   return { tables, positions };
 }

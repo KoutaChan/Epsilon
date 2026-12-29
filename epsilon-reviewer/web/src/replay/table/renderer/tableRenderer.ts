@@ -13,7 +13,11 @@ import { createPresentation } from "./presentation.ts";
 import { createTableScene } from "./scene/tableScene.ts";
 import { tableTargets } from "./targets.ts";
 import type { Arrival } from "./tiles/seatTiles.ts";
-import { loadTileFaces, type TileFaces } from "./tiles/textures.ts";
+import {
+  createTileFaces,
+  loadTileImages,
+  type TileFaces,
+} from "./tiles/textures.ts";
 import {
   createTileLayer,
   type PlacedTiles,
@@ -250,16 +254,20 @@ export function createTableRenderer(
     "webglcontextrestored",
     () => {
       lost = false;
+      // 牌の画像が読めていなければ、戻っても描けない。
+      if (layer) events.onRestored();
       refresh();
     },
     { signal },
   );
-  loadTileFaces(anisotropy).then((loaded) => {
-    if (signal.aborted) return loaded.dispose();
-    faces = loaded;
-    layer = createTileLayer(scene, loaded, span);
-    refresh();
-  }, fail);
+  loadTileImages()
+    .then((images) => {
+      if (signal.aborted) return;
+      faces = createTileFaces(images, anisotropy);
+      layer = createTileLayer(scene, faces, span);
+      refresh();
+    })
+    .catch(fail);
 
   return {
     update(next) {

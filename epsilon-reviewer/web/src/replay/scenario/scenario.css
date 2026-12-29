@@ -499,11 +499,11 @@
   }
   /* 卓に重ねる候補欄はドラ表示の下に収めるので、4 行（横に持った電話では 2 行）を超える分は中で送る。 */
   .em-action-candidates & > ul {
-    max-height: 4lh;
+    max-height: calc(4 * 1.45em);
     overflow-y: auto;
   }
   .is-small .em-action-candidates & > ul {
-    max-height: 2lh;
+    max-height: calc(2 * 1.45em);
   }
   button {
     display: flex;
@@ -513,7 +513,7 @@
 }
 .em-warning-details {
   width: min(360px, 92vw);
-  max-height: 80dvh;
+  max-height: calc(80 * var(--vh));
   margin: auto;
   padding: 0;
   border: 0;

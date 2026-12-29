@@ -5,6 +5,7 @@ import type {
   RoundOutcome,
   TableState,
 } from "@epsilon-reviewer/protocol/result";
+import type { MessageKey } from "../../language/catalog.ts";
 
 /** 読み込んだ対局と、その解析。 */
 export interface Game {
@@ -13,7 +14,7 @@ export interface Game {
   /** 席ごとの最終の持ち点。 */
   readonly finalScores: readonly number[];
   /** 解析したモデル。学んだ報酬（reward）があれば、損失をその単位で出せる。 */
-  readonly model: Pick<ResultModel, "displayName" | "version" | "reward">;
+  readonly model: ResultModel;
   /** 価値を推定するモデルで、表示する確率を作る温度。無ければ、候補の値は確率。 */
   readonly temperature: number | undefined;
   readonly rounds: readonly Round[];
@@ -59,6 +60,10 @@ export interface GameEvent {
   readonly seat: number;
   /** イベントの直後の局面（Round.tables の番号）。 */
   readonly frame: number;
+  /** 行動の名前。 */
+  readonly action: MessageKey;
+  /** 行動に添えて伝える牌。 */
+  readonly tiles: readonly string[];
 }
 
 export interface Decision {

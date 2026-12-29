@@ -58,15 +58,26 @@ function faceMaterial(image: HTMLImageElement, anisotropy: number) {
   });
 }
 
-/** 全ての牌の画像を読み込む。1 枚でも読めなければ失敗にする。途中の局面へ移っても読み直さない。 */
-export async function loadTileFaces(anisotropy: number): Promise<TileFaces> {
-  const images = await Promise.all(TILE_CODES.map(loadImage)),
-    materials = new Map(
-      TILE_CODES.map((tile, i) => [
-        tile as string,
-        faceMaterial(images[i]!, anisotropy),
-      ]),
-    );
+/** 牌の記号ごとの画像。 */
+type TileImages = ReadonlyMap<string, HTMLImageElement>;
+
+/** 全ての牌の画像を読み込む。1 枚でも読めなければ失敗にする。 */
+export async function loadTileImages(): Promise<TileImages> {
+  return new Map(
+    await Promise.all(
+      TILE_CODES.map(async (tile) => [tile, await loadImage(tile)] as const),
+    ),
+  );
+}
+
+/** 牌の画像を、描画が使う大きさの素材に描き直す。 */
+export function createTileFaces(
+  images: TileImages,
+  anisotropy: number,
+): TileFaces {
+  const materials = new Map(
+    [...images].map(([tile, image]) => [tile, faceMaterial(image, anisotropy)]),
+  );
   return {
     get: (tile) => materials.get(tile)!,
     dispose() {

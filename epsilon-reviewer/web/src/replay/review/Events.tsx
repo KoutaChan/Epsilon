@@ -1,7 +1,7 @@
 import { roundName } from "../../language/format";
 import { useLanguage } from "../../language/useLanguage";
 import { Tile, tileName } from "../../ui/Tile";
-import { describeEvent } from "../document/events.ts";
+import { shownTiles } from "../document/events.ts";
 import { useReplay } from "../ReplayContext.ts";
 import { usePlayerName } from "../usePlayerName.ts";
 
@@ -13,7 +13,7 @@ export function CurrentEvent() {
   const { t } = useLanguage();
   const nameOf = usePlayerName();
   const { round, position, sees } = useReplay().playback;
-  const { seat, action, tiles } = describeEvent(round, position, sees);
+  const { seat, action } = position.event;
   const label =
     seat < 0
       ? t(action)
@@ -22,9 +22,10 @@ export function CurrentEvent() {
     <span className="em-sr-only" aria-live="polite">
       {t("replay.current", {
         round: roundName(round, t),
-        event: [label, ...tiles.map((tile) => tileName(tile, t))].join(
-          t("replay.separator"),
-        ),
+        event: [
+          label,
+          ...shownTiles(position.event, sees).map((tile) => tileName(tile, t)),
+        ].join(t("replay.separator")),
       })}
     </span>
   );
@@ -43,8 +44,9 @@ export function RecentEvents() {
         <span>{t("replay.perspective", { name: nameOf(viewer) })}</span>
       </div>
       <ol className="em-review-list">
-        {game.positions.slice(first, index + 1).map((position, offset) => {
-          const { seat, action, tiles } = describeEvent(round, position, sees);
+        {game.positions.slice(first, index + 1).map(({ event }, offset) => {
+          const { seat, action } = event;
+          const tiles = shownTiles(event, sees);
           return (
             <li key={first + offset} className="em-review-row em-event-row">
               <div className="em-review-copy">

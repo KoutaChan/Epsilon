@@ -3,7 +3,6 @@ import { ArrowLeft, CircleAlert, LoaderCircle } from "lucide-react";
 import { client } from "../client/platform";
 import { errorText } from "../language/format.ts";
 import { useLanguage } from "../language/useLanguage";
-import { canEvaluateScenario } from "../model/catalog.ts";
 import { ReviewView } from "../replay/ReviewView";
 import { LanguageSelect } from "../ui/SettingSelects";
 import { useResource } from "../ui/useResource.ts";
@@ -20,9 +19,7 @@ export function SharedReview({ resultId }: { resultId: string }) {
         // モデルの一覧を読めなくても、もしもが使えないだけで解析結果は開く。
         client.send("models", {}, { signal }).catch(() => null),
       ]);
-      const evaluable =
-        catalog !== null && canEvaluateScenario(catalog, document.model);
-      return { document, evaluable };
+      return { document, catalog };
     },
     [resultId],
   );
@@ -30,16 +27,10 @@ export function SharedReview({ resultId }: { resultId: string }) {
     return (
       <ReviewView
         document={review.value.document}
+        catalog={review.value.catalog}
         initialSeat={0}
-        evaluate={
-          review.value.evaluable
-            ? (query, signal) =>
-                client.send(
-                  "sharedScenario",
-                  { resultId, ...query },
-                  { signal },
-                )
-            : null
+        evaluate={(query, signal) =>
+          client.send("sharedScenario", { resultId, ...query }, { signal })
         }
         onShare={null}
         back={{

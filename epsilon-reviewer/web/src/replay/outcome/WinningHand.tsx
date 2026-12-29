@@ -41,6 +41,7 @@ function rowStyle(hand: readonly string[], melds: readonly Meld[]) {
 
 /** 和了 1 つの欄。和了した席と和了の種類、和了の大きさ、手、役、ドラの表示牌と抜いた北を出す。 */
 export function WinningHand({ win }: { win: WinOutcome }) {
+  const { details } = win;
   const { t } = useLanguage();
   const nameOf = usePlayerName();
   const { table } = useReplay().playback;
@@ -56,7 +57,7 @@ export function WinningHand({ win }: { win: WinOutcome }) {
             : t("outcome.tsumo")}
         </p>
       </header>
-      <WinningValue details={win.details} />
+      {details && <WinningValue details={details} />}
       <div
         className="em-result-hand"
         role="group"
@@ -87,12 +88,12 @@ export function WinningHand({ win }: { win: WinOutcome }) {
           </div>
         )}
       </div>
-      <WinningYaku yaku={win.details.yaku} />
+      {details && <WinningYaku yaku={details.yaku} />}
       <div className="em-win-indicators">
         <WinningTiles label={t("outcome.doraIndicators")} tiles={table.dora} />
         <WinningTiles
           label={t("outcome.uraIndicators")}
-          tiles={win.details.uraIndicators ?? []}
+          tiles={details?.uraIndicators ?? []}
         />
         <WinningTiles
           label={t("outcome.nuki")}

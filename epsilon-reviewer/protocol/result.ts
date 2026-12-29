@@ -199,7 +199,8 @@ export type RoundOutcome =
       /** ロンされた席。ツモ和了なら actor と同じ。 */
       target: number;
       winningTile: string;
-      details: WinDetails;
+      /** 牌譜から求められなければ書かない。 */
+      details?: WinDetails;
     }
   | { type: "ryukyoku" };
 

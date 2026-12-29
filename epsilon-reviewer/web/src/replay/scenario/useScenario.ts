@@ -121,7 +121,7 @@ export interface Scenario {
   revertAll(): void;
   /** 編集できる間だけある。元の局面や、鳴いた後の打牌を見ている間は null。 */
   readonly editing: Editing | null;
-  /** チー・ポンの候補から、鳴いた後の打牌へ進む。進めないときは null。 */
+  /** チー・ポンの候補から、鳴いた後の打牌へ進む。変えた局面を解析していない間は、その局面の候補が無いので null。 */
   readonly branchTo: ((call: Candidate) => void) | null;
   /** 鳴いた後の打牌を見ている間の、その鳴きと、解析が済んだか。 */
   readonly branch: {
@@ -149,7 +149,7 @@ export function useScenario(
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(
     () => new Map(),
   );
-  const requests = useRequests(evaluate, game.temperature);
+  const requests = useRequests(evaluate);
 
   const key = `${index}:${seat}`;
   const [view, setView] = useState<View>({ key, ...EDITED });
@@ -278,7 +278,7 @@ export function useScenario(
           }
         : null,
     branchTo:
-      showsEdited && !branch
+      showsEdited && !branch && (status === "idle" || status === "done")
         ? (call) => {
             show();
             write({ branch: { call, result: LOADING } });
@@ -311,10 +311,7 @@ function analysisStatus(
 }
 
 /** もしもの要求。同じ slot の前の要求と、画面を閉じた後の要求は取り消し、取り消した要求の結果は渡さない。 */
-function useRequests(
-  evaluate: EvaluateScenario | null,
-  temperature: number | undefined,
-) {
+function useRequests(evaluate: EvaluateScenario | null) {
   const [pending] = useState(() => new Map<string, AbortController>());
   useEffect(
     () => () => {
@@ -335,7 +332,7 @@ function useRequests(
       .then(
         (answer): Evaluation => ({
           status: "done",
-          candidates: readCandidates(answer, temperature),
+          candidates: readCandidates(answer, answer.temperature),
           warnings: answer.warnings,
           table: answer.table,
         }),

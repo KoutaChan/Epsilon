@@ -22,11 +22,10 @@
   --em-scenario: #b8a3ff;
   position: relative;
   width: 100%;
-  height: 100dvh;
+  height: calc(100 * var(--vh));
   overflow: clip;
   background: #0b203e;
   color: #edf4f9;
-  color-scheme: dark;
   font:
     14px/20px "Noto Sans JP",
     "Yu Gothic UI",

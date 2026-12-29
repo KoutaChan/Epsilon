@@ -2,7 +2,6 @@ import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
 import { useState } from "react";
 import { client } from "../client/platform";
 import { useLanguage } from "../language/useLanguage";
-import { canEvaluateScenario } from "../model/catalog.ts";
 import type { Models } from "../model/useModels.ts";
 import { ReviewView } from "../replay/ReviewView";
 import { ShareDialog } from "../sharing/ShareDialog";
@@ -21,19 +20,15 @@ export function OwnerReview({
 }) {
   const { t } = useLanguage();
   const [sharing, setSharing] = useState(false);
-  const { resultId, model } = document;
-  const evaluable =
-    catalog.status === "ready" && canEvaluateScenario(catalog.value, model);
+  const { resultId } = document;
   return (
     <>
       <ReviewView
         document={document}
         initialSeat={seat}
-        evaluate={
-          evaluable
-            ? (query, signal) =>
-                client.send("scenario", { resultId, ...query }, { signal })
-            : null
+        catalog={catalog.status === "ready" ? catalog.value : null}
+        evaluate={(query, signal) =>
+          client.send("scenario", { resultId, ...query }, { signal })
         }
         onShare={client.desktop ? null : () => setSharing(true)}
         back={{ label: t("replay.home"), leave: onBack }}

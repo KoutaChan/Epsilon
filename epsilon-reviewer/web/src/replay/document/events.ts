@@ -1,16 +1,13 @@
-import type { EventKind } from "@epsilon-reviewer/protocol/result";
+import type {
+  EventKind,
+  EventStep,
+  TableState,
+} from "@epsilon-reviewer/protocol/result";
 import type { MessageKey } from "../../language/catalog.ts";
 import { actionKey } from "../../language/format.ts";
 import { BACK } from "../../ui/tileAssets.ts";
-import type { Position, Round, WinOutcome } from "./types.ts";
-
-/** イベントを 1 行で伝える内容。 */
-export interface EventLine {
-  /** 動いた席。席の無いイベントでは -1。 */
-  readonly seat: number;
-  readonly action: MessageKey;
-  readonly tiles: readonly string[];
-}
+import { fail } from "./shape.ts";
+import type { GameEvent, WinOutcome } from "./types.ts";
 
 /** 牌を添えないイベントの文言。 */
 const PLAIN_EVENTS = {
@@ -22,56 +19,81 @@ const PLAIN_EVENTS = {
   ryukyoku: "event.ryukyoku",
 } as const satisfies Partial<Record<EventKind, MessageKey>>;
 
-/** @param sees その席の手牌が見えているか。見えない席のツモ牌は裏向きにする */
+/**
+ * イベントを 1 行で伝える、行動の名前と牌を読み取る。
+ *
+ * @param before 直前の局面
+ * @param after 直後の局面
+ * @throws ReviewFormatError イベントで動いた牌が、局面に無い
+ */
 export function describeEvent(
-  round: Round,
-  { event, outcomes }: Position,
-  sees: (seat: number) => boolean,
-): EventLine {
-  const { kind, seat, frame } = event;
-  const table = round.tables[frame]!;
-  const player = table.players[seat]!;
-  const line = (
-    action: MessageKey,
-    tiles: readonly string[] = [],
-  ): EventLine => ({ seat, action, tiles });
+  { event: kind, actor = -1, outcome }: EventStep,
+  before: TableState,
+  after: TableState,
+): Pick<GameEvent, "action" | "tiles"> {
+  const actorIn = (table: TableState) =>
+    table.players[actor] ?? fail("must name the seat that acts");
   switch (kind) {
     case "hora": {
-      const { actor, target, winningTile } = outcomes[0] as WinOutcome;
-      return line(
-        actor === target ? "action.TSUMO_AGARI" : "action.RON_AGARI",
-        [winningTile],
-      );
+      const { actor, target, winningTile } = outcome as WinOutcome;
+      return {
+        action: actor === target ? "action.TSUMO_AGARI" : "action.RON_AGARI",
+        tiles: [winningTile],
+      };
     }
     case "tsumo":
-      return line("replay.draw", [sees(seat) ? player.draw! : BACK]);
+      return {
+        action: "replay.draw",
+        tiles: [actorIn(after).draw ?? fail("must draw a tile")],
+      };
     case "dahai": {
-      const { tile, riichi, tsumogiri } = player.river.at(-1)!;
-      return line(
-        actionKey(riichi ? "RIICHI_DAHAI" : "DAHAI", tsumogiri ?? false),
-        [tile],
-      );
+      const { tile, riichi, tsumogiri } =
+        actorIn(after).river.at(-1) ?? fail("must discard a tile");
+      return {
+        action: actionKey(
+          riichi ? "RIICHI_DAHAI" : "DAHAI",
+          tsumogiri ?? false,
+        ),
+        tiles: [tile],
+      };
     }
     case "chi":
     case "pon":
     case "daiminkan":
     case "ankan": {
-      const { type, tiles } = player.melds.at(-1)!;
-      return line(`action.${type}`, tiles);
+      const { type, tiles } =
+        actorIn(after).melds.at(-1) ?? fail("must make a meld");
+      return { action: `action.${type}`, tiles };
     }
     case "kakan": {
-      const before = round.tables[frame - 1]!.players[seat]!.melds;
-      const added = player.melds.find(
-        ({ type }, index) =>
-          type === "KAKAN" && before[index]?.type !== "KAKAN",
-      )!;
-      return line("action.KAKAN", added.tiles);
+      const { melds } = actorIn(before);
+      const { tiles } =
+        actorIn(after).melds.find(
+          ({ type }, index) =>
+            type === "KAKAN" && melds[index]?.type !== "KAKAN",
+        ) ?? fail("must add a tile to a meld");
+      return { action: "action.KAKAN", tiles };
     }
     case "kita":
-      return line("action.NUKI", ["N"]);
+      return { action: "action.NUKI", tiles: ["N"] };
     case "dora":
-      return line("event.dora", [table.dora.at(-1)!]);
+      return {
+        action: "event.dora",
+        tiles: [after.dora.at(-1) ?? fail("must turn a dora indicator")],
+      };
     default:
-      return line(PLAIN_EVENTS[kind]);
+      return { action: PLAIN_EVENTS[kind], tiles: [] };
   }
+}
+
+/**
+ * イベントに添えて出す牌。手牌の見えない席がツモった牌は、裏向きにする。
+ *
+ * @param sees その席の手牌が見えているか
+ */
+export function shownTiles(
+  { kind, seat, tiles }: GameEvent,
+  sees: (seat: number) => boolean,
+): readonly string[] {
+  return kind === "tsumo" && !sees(seat) ? [BACK] : tiles;
 }

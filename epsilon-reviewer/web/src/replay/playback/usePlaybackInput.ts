@@ -5,7 +5,7 @@ import { useReplay } from "../ReplayContext.ts";
 const INTERACTIVE_TARGETS =
   "input,textarea,select,button,summary,a,dialog,[contenteditable]:not([contenteditable=false]),[role=dialog],[role=menu],.em-review-detail,.em-scenario-panel,.em-scenario-editor,.em-scenario-targets";
 /** 縦に送れる欄。この中のホイールは、欄がその向きにまだ送れるときは欄を送り、送れないときは再生を動かす。 */
-const SCROLL_BOXES = ".em-outcome-scroll";
+const SCROLL_BOXES = ".em-outcome-scroll,.em-scenario-warnings > ul";
 
 /** 小さな wheel のイベントが続くとき（タッチパッドや慣性スクロール）は、縦の量がこれだけたまるごとに 1 つ動かす（px）。 */
 const WHEEL_STEP_PX = 50;

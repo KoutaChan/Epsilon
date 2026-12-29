@@ -70,7 +70,9 @@ for (const [name, steps, expected] of [
   [
     "a dora turned after the responses to a kan keeps the table those responses saw",
     [
-      change("kakan", 0, { melds: [0, 0, meld("PON", ["P", "P", "P"])] }),
+      change("kakan", 0, {
+        melds: [0, 0, meld("KAKAN", ["P", "P", "P", "P"], { addedIndex: 3 })],
+      }),
       response(1),
       event("dora", undefined, { delta: { dora: [1, 0, "2p"] } }),
     ],
@@ -160,6 +162,7 @@ test("a decision is named by the event that followed it", () => {
 const north = (nuki) => change("kita", 1, { nuki });
 for (const [name, position, edit] of [
   ["an older format", "format", (d) => (d.format = 6)],
+  ["no model", "model", (d) => delete d.model],
   ["no final scores", "record.finalScores", (d) => delete d.record.finalScores],
   [
     "a round that starts elsewhere",
@@ -200,6 +203,21 @@ for (const [name, position, edit] of [
     "a call without its tiles",
     "rounds[0].steps[2].candidates[0]",
     (d) => (d.rounds[0].steps[2].candidates[0] = [ACTIONS.chi(), 0.5]),
+  ],
+  [
+    "a discard with the tiles of a call",
+    "rounds[0].steps[2].candidates[0]",
+    (d) => d.rounds[0].steps[2].candidates[0].push(["1m"]),
+  ],
+  [
+    "a draw without a tile",
+    "rounds[0].steps[1]",
+    (d) => delete d.rounds[0].steps[1].delta,
+  ],
+  [
+    "a discard that nobody made",
+    "rounds[0].steps[3]",
+    (d) => delete d.rounds[0].steps[3].actor,
   ],
   [
     "an outcome on a discard",

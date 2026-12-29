@@ -8,7 +8,7 @@ import { CandidateRow, useActionName } from "./CandidateRow";
 
 /**
  * 今の判断の候補の一覧。見出しの左に、もしもを始める・終えるボタンを置く。もしもの候補を出しているときは、元の局面の
- * 候補と比べて順位の動きを出し、鳴いた後の打牌を見ている間は、その鳴きを見出しに出して、鳴く前へ戻れるようにする。
+ * 候補と比べて順位の動きを出し、鳴いた後の打牌では、その鳴きを見出しに出して、解析を待つ間も鳴く前へ戻れるようにする。
  * Sidebar では全部の候補を、ほかでは上位と実際の選択を並べる。縦の画面では、もしもの編集の欄を候補の代わりに出す。
  */
 export function CandidateList() {
@@ -16,7 +16,6 @@ export function CandidateList() {
   const { playback, scenario, screen } = useReplay();
   const actionName = useActionName();
   const { candidates, comparison, branch, editing } = scenario;
-  const afterCall = branch?.done ? branch.call : null;
   const all = screen.style === "sidebar";
   const { top, outside, yielding } = all
     ? { top: candidates, outside: null, yielding: null }
@@ -40,17 +39,17 @@ export function CandidateList() {
               ? "candidate.heading"
               : "candidate.valueHeading",
           )}
-          {(comparison || afterCall) && (
+          {(comparison || branch) && (
             <span className="em-scenario-chip">
-              {afterCall
-                ? t("scenario.afterCall", { action: actionName(afterCall) })
+              {branch
+                ? t("scenario.afterCall", { action: actionName(branch.call) })
                 : t("scenario.chip")}
             </span>
           )}
         </span>
-        {afterCall ? (
-          <button className="em-scenario-back" onClick={branch!.leave}>
-            {t("common.back")}
+        {branch ? (
+          <button className="em-scenario-back" onClick={branch.leave}>
+            {t(branch.done ? "common.back" : "common.cancel")}
           </button>
         ) : (
           !all &&

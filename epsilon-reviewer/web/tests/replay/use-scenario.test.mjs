@@ -133,7 +133,7 @@ test("a refused edit can be analysed again and says whether it added norths", as
 });
 
 test("a call leads to the discard after it, and back to the edits", async (t) => {
-  const { hook, queries } = await open(t, at(2));
+  const { hook, queries, setDora } = await open(t, at(2));
   const call = { actionId: ACTIONS.pon(), type: "PON" };
   await hook.act(() => hook.current.branchTo(call));
   assert.equal(queries[0].query.call, call.actionId);
@@ -148,6 +148,15 @@ test("a call leads to the discard after it, and back to the edits", async (t) =>
   await hook.act(() => hook.current.branch.leave());
   assert.equal(hook.current.branch, null);
   assert.notEqual(hook.current.editing, null);
+
+  await hook.act(() => hook.current.branchTo(call));
+  await hook.act(() => hook.current.branch.leave());
+  assert.equal(queries[1].signal.aborted, true);
+  assert.equal(hook.current.branch, null);
+
+  // 変えた局面の候補は、解析するまで分からない。
+  await setDora("2p");
+  assert.equal(hook.current.branchTo, null);
 });
 
 // 選んでいる所は、その判断の局面の中の位置を指す。別の判断の描画に残ると、編集の吹き出しがその局面に無い牌を読む。

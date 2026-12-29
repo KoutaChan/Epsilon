@@ -69,7 +69,7 @@ export function Replay({
       <div
         id="epsilon-review-material"
         ref={elements.root}
-        className="review-root"
+        className="review-root always-dark"
         data-stage={stage}
         aria-label={t("replay.title")}
       >

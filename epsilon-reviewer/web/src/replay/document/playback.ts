@@ -15,7 +15,7 @@ export interface PlaybackState {
 
 export type PlaybackAction =
   | { type: "step"; delta: 1 | -1 }
-  /** 自動で 1 つ進める。 */
+  /** 自動で 1 つ進める。止まっていれば進めない。 */
   | { type: "tick" }
   | { type: "go"; index: number }
   | { type: "seat"; seat: number }
@@ -62,7 +62,7 @@ export function playbackReducer(positions: readonly Position[]) {
       case "step":
         return move(state, action.delta, false);
       case "tick":
-        return move(state, 1, true);
+        return state.playing ? move(state, 1, true) : state;
       case "go":
         return {
           ...state,

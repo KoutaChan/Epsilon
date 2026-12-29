@@ -12,9 +12,10 @@ import {
 import { lossFormat } from "../../src/replay/document/loss.ts";
 import {
   ACTIONS,
+  change,
   decision,
+  discard,
   discardAction,
-  event,
   game,
   round,
 } from "./fixtures.mjs";
@@ -239,11 +240,11 @@ test("a summary counts the judged decisions and averages their losses", () => {
       ],
       chosen,
     );
+  const cut = change("dahai", 0, { river: [0, 0, discard("1m")] });
   const judgements = judgeDecisions(
-    game(
-      [round([choose(0, 0), event("dahai", 0), choose(0, 2), choose(1, 1)])],
-      { temperature: 0.01 },
-    ),
+    game([round([choose(0, 0), cut, choose(0, 2), choose(1, 1)])], {
+      temperature: 0.01,
+    }),
   );
   assert.deepEqual(
     judgements.map(({ position, seat }) => [position, seat]),

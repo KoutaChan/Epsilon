@@ -18,6 +18,7 @@ import {
   type PlayerDelta,
   type PlayerState,
   type ResultDocument,
+  type ResultModel,
   type RiverTile,
   type RoundDocument,
   type RoundOutcome,
@@ -46,12 +47,11 @@ import {
   where,
   type Shape,
 } from "./shape.ts";
-import type { Game, WinOutcome } from "./types.ts";
+import type { WinOutcome } from "./types.ts";
 
 // 解析結果の文書（protocol/result.ts）のうち、再生が使うフィールドの形。
 
-type Header = Pick<ResultDocument, "format" | "temperature"> & {
-  model: Game["model"];
+type Header = Pick<ResultDocument, "format" | "temperature" | "model"> & {
   record: Pick<RecordSummary, "names" | "finalScores">;
 };
 
@@ -59,7 +59,9 @@ type Header = Pick<ResultDocument, "format" | "temperature"> & {
 export const resultHeader: Shape<Header> = fields<Header>({
   format: oneOf([RESULT_FORMAT]),
   temperature: optional(positive),
-  model: fields<Header["model"]>({
+  model: fields<ResultModel>({
+    modelId: text,
+    revision: text,
     displayName: text,
     version: text,
     reward: optional(
@@ -163,10 +165,12 @@ function candidateRow(valued: boolean): Shape<CandidateRow> {
   );
   return (value) => {
     if (!Array.isArray(value)) fail("must be a candidate");
-    const [actionId, amount, called] = value as unknown[];
+    const [actionId, amount, ...called] = value as unknown[];
     if (!isActionId(actionId)) fail("must start with an action number");
     score(amount);
-    if (CALL_TYPES.has(actionOf(actionId).type)) calledTiles(called);
+    if (called.length !== (CALL_TYPES.has(actionOf(actionId).type) ? 1 : 0))
+      fail("must hold tiles if it is a call, and only then");
+    called.forEach(calledTiles);
     return value as unknown as CandidateRow;
   };
 }
@@ -236,7 +240,7 @@ export function roundShape(
     actor: seat,
     target: seat,
     winningTile: tile,
-    details: winDetails,
+    details: optional(winDetails),
   });
   const draw = fields<Exclude<RoundOutcome, WinOutcome>>({
     type: oneOf(["ryukyoku"]),

@@ -50,6 +50,7 @@ export function useTableRenderer(
     try {
       renderer.current = createTableRenderer(elements, span, {
         onError,
+        onRestored: () => setFailed(false),
         onTargets: setTargets,
       });
     } catch (error) {

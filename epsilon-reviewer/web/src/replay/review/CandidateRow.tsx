@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { actionKey } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
 import { pressable } from "../../ui/pressable.ts";
-import { Tile } from "../../ui/Tile";
+import { Tile, tileName } from "../../ui/Tile";
 import type { Candidate } from "../document/candidates.ts";
 import { gradeLoss } from "../document/judgement.ts";
 import { useReplay } from "../ReplayContext.ts";
@@ -61,16 +61,19 @@ export function CandidateRow({
   const lossText = useLossText();
   const { type, tiles, loss, chosen } = candidate;
   const action = useActionName()(candidate);
+  const named = [action, ...tiles.map((tile) => tileName(tile, t))].join(
+    t("replay.separator"),
+  );
   const rate = percent(candidate);
   const grade = loss === null ? null : gradeLoss(loss);
   const description = grade
     ? t("candidate.valueDescription", {
-        action,
+        action: named,
         grade: t(`grade.${grade}`),
         loss: formatLoss(loss!),
         rate,
       })
-    : t("candidate.description", { action, rate });
+    : t("candidate.description", { action: named, rate });
   const label = chosen
     ? t("candidate.withChosen", {
         description,

@@ -100,7 +100,7 @@
     z-index: 12;
     bottom: calc(100% + 8px);
     left: 0;
-    max-height: min(55dvh, 420px);
+    max-height: min(55 * var(--vh), 420px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: calc(6 * var(--u));
@@ -387,7 +387,7 @@
     left: calc(-100% - 8 * var(--u));
   }
   .em-info-content {
-    max-height: calc(100dvh - 340 * var(--u));
+    max-height: calc(100 * var(--vh) - 340 * var(--u));
   }
 }
 /* 横長の画面の欄では、移動のボタン、局・視点・設定、戻る・再生・進むの 4 段に並べる。 */
@@ -499,7 +499,7 @@
   .em-info-content {
     width: 244px;
     max-width: calc(100vw - 48px);
-    max-height: calc(100dvh - 132px);
+    max-height: calc(100 * var(--vh) - 132px);
     padding: 12px;
   }
   .tile-credit {

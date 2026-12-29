@@ -80,6 +80,8 @@ export interface TableHost {
 export interface TableEvents {
   /** 牌の画像の読み込み、描画、WebGL のコンテキストの失敗を受け取る。 */
   onError(error: Error): void;
+  /** 失われた WebGL のコンテキストが戻って、また描けるようになったときに呼ばれる。 */
+  onRestored(): void;
   /** もしもの当たり判定を、形が変わったときだけ受け取る。求めていない間は null。 */
   onTargets(targets: TableTargets | null): void;
 }

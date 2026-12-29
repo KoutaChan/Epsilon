@@ -1,144 +1,111 @@
-import * as THREE from "three";
-import { displaySeats, seatAt } from "../../document/seats.ts";
-import { projectPoint, screenHull } from "./projection.ts";
-import { CENTER_CANVAS_SIZE, SCORE_BOX } from "./tableMetrics.ts";
-import type { HandPiece, RiverPiece } from "./tiles.ts";
+import { Box3, Mesh, Vector3, type BufferGeometry, type Object3D } from "three";
+import { slottedSeats } from "../../document/seats.ts";
+import { toScreen, type View } from "./camera/view.ts";
+import { displayPoint, SCORE_BOX } from "./geometry/centerDisplay.ts";
+import type { PlacedTiles } from "./tiles/tileLayer.ts";
 import type { ScreenPoint, TableTargets } from "./types.ts";
 
-// もしもで押せる所を卓と同じカメラで写し、画面上の多角形にする。DOM の当たり判定はこの形に合わせて重ねる。
+// もしもで押せる所を卓と同じカメラで写し、画面上の多角形にする。DOM の当たり判定は、この形に合わせて重ねる。
 
-const corner = new THREE.Vector3();
-const rounded = ([x, y]: readonly [number, number]): ScreenPoint => [
+const rounded = ({ x, y }: { x: number; y: number }): ScreenPoint => [
   Math.round(x * 10) / 10,
   Math.round(y * 10) / 10,
 ];
 
-/** 牌の輪郭をカメラから遠い順に並べる。近い牌の当たり判定が上に重なる。 */
-function outlines<P extends { readonly group: THREE.Object3D }>(
-  pieces: readonly P[],
-  camera: THREE.Camera,
-  width: number,
-  height: number,
-) {
-  return pieces
-    .map((piece) => ({
-      piece,
-      ...screenHull(piece.group, camera, width, height),
-    }))
-    .sort((a, b) => b.distance - a.distance)
-    .map(({ piece, points }) => ({ piece, points: points.map(rounded) }));
+/** 単調鎖法で凸包を求める。返す点は時計回り（画面の y は下向き）に並ぶ。 */
+function convexHull(points: readonly ScreenPoint[]): ScreenPoint[] {
+  const sorted = points.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: ScreenPoint, a: ScreenPoint, b: ScreenPoint) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const chain = (list: readonly ScreenPoint[]) => {
+    const hull: ScreenPoint[] = [];
+    for (const point of list) {
+      while (hull.length >= 2 && cross(hull.at(-2)!, hull.at(-1)!, point) <= 0)
+        hull.pop();
+      hull.push(point);
+    }
+    return hull.slice(0, -1);
+  };
+  return [...chain(sorted), ...chain(sorted.toReversed())];
 }
 
-export function riverTargets(
-  pieces: readonly RiverPiece[],
-  camera: THREE.Camera,
-  width: number,
-  height: number,
-): TableTargets["rivers"] {
-  return outlines(pieces, camera, width, height).map(({ piece, points }) => ({
-    seat: piece.seat,
-    index: piece.index,
-    points,
-  }));
-}
-
-/** 見ている席の手牌の輪郭。手牌用のカメラで写す。 */
-export function handTargets(
-  pieces: readonly HandPiece[],
-  handCamera: THREE.Camera,
-  width: number,
-  height: number,
-): TableTargets["hands"] {
-  return outlines(pieces, handCamera, width, height).map(
-    ({ piece, points }) => ({ index: piece.index, points }),
-  );
-}
-
-// 中央の表示で点数を描く枠の 4 隅（表示を描くときと同じ位置）。座標は 768 px 四方の canvas の中心が原点で、席の向きに回す前のもの（y は下向き）。
-const SCORE_CORNERS = [
-  [SCORE_BOX.x, SCORE_BOX.y],
-  [SCORE_BOX.x + SCORE_BOX.width, SCORE_BOX.y],
-  [SCORE_BOX.x + SCORE_BOX.width, SCORE_BOX.y + SCORE_BOX.height],
-  [SCORE_BOX.x, SCORE_BOX.y + SCORE_BOX.height],
-] as const;
 /**
- * 卓の中央の表示にある、席ごとの点数の枠（4 隅）。並びは見ている席から反時計回り（自家・下家・対面・上家）。三人打ちでは対面の枠が無い。
+ * 牌が画面に映る輪郭と、カメラから牌の真ん中までの距離。輪郭は、牌の部品の箱を、箱の向きのまま写して求める。傾けて
+ * 立てた手牌でも、牌の外の角を含まない。
  */
-export function scoreTargets(
-  display: THREE.Mesh<THREE.PlaneGeometry>,
-  camera: THREE.Camera,
-  width: number,
-  height: number,
+function outline(view: View, tile: Object3D) {
+  const extent = new Box3(),
+    corner = new Vector3(),
+    points: ScreenPoint[] = [];
+  tile.updateWorldMatrix(true, true);
+  tile.traverse((part) => {
+    if (!(part instanceof Mesh)) return;
+    const geometry = part.geometry as BufferGeometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox!;
+    for (const x of [min.x, max.x])
+      for (const y of [min.y, max.y])
+        for (const z of [min.z, max.z]) {
+          corner.set(x, y, z).applyMatrix4(part.matrixWorld);
+          extent.expandByPoint(corner);
+          const at = toScreen(view, corner.x, corner.y, corner.z);
+          points.push([at.x, at.y]);
+        }
+  });
+  return {
+    points: convexHull(points).map(([x, y]) => rounded({ x, y })),
+    distance: extent.getCenter(corner).distanceTo(view.camera.position),
+  };
+}
+
+/** 牌の輪郭をカメラから遠い順に並べる。輪郭が重なる所では、見えている近い牌の当たり判定が上に来る。 */
+function outlines<P extends { readonly tile: Object3D }>(
+  view: View,
+  pieces: readonly P[],
+): (Omit<P, "tile"> & { readonly points: readonly ScreenPoint[] })[] {
+  return pieces
+    .map(({ tile, ...piece }) => ({ piece, ...outline(view, tile) }))
+    .sort((a, b) => b.distance - a.distance)
+    .map(({ piece, points }) => ({ ...piece, points }));
+}
+
+/** 中央の表示の、席ごとの点数の欄。 */
+function scoreTargets(
+  view: View,
+  screen: Object3D,
   viewSeat: number,
   seats: number,
 ): TableTargets["scores"] {
-  display.updateWorldMatrix(true, false);
-  const size = display.geometry.parameters.width;
-  return displaySeats(seats).flatMap((offset, position) => {
-    if (offset === null) return [];
-    // 点数は表示の位置ごとに -90° ずつ回して描いてある。
-    const angle = (-position * Math.PI) / 2;
-    const points = SCORE_CORNERS.map(([x, y]) => {
-      const cx = x * Math.cos(angle) - y * Math.sin(angle);
-      const cy = x * Math.sin(angle) + y * Math.cos(angle);
-      corner.set(
-        (cx / CENTER_CANVAS_SIZE) * size,
-        (-cy / CENTER_CANVAS_SIZE) * size,
-        0,
-      );
-      const p = projectPoint(
-        display.localToWorld(corner),
-        camera,
-        width,
-        height,
-      );
-      return rounded([p.x, p.y]);
-    });
-    return [{ seat: seatAt(viewSeat, offset, seats), points }];
-  });
+  const { x, y, width, height } = SCORE_BOX,
+    corners: readonly ScreenPoint[] = [
+      [x, y],
+      [x + width, y],
+      [x + width, y + height],
+      [x, y + height],
+    ];
+  screen.updateWorldMatrix(true, false);
+  return slottedSeats(viewSeat, seats).map(({ slot, seat }) => ({
+    seat,
+    points: corners.map(([cornerX, cornerY]) => {
+      const at = displayPoint(slot, cornerX, cornerY),
+        spot = screen.localToWorld(new Vector3(at.x, at.y, 0));
+      return rounded(toScreen(view, spot.x, spot.y, spot.z));
+    }),
+  }));
 }
 
-function samePoints(
-  a: readonly ScreenPoint[],
-  b: readonly ScreenPoint[],
-): boolean {
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index++) {
-    const p = a[index]!,
-      q = b[index]!;
-    if (p[0] !== q[0] || p[1] !== q[1]) return false;
-  }
-  return true;
-}
-
-function sameShapes<S extends { readonly points: readonly ScreenPoint[] }>(
-  a: readonly S[],
-  b: readonly S[],
-  sameKey: (left: S, right: S) => boolean,
-): boolean {
-  if (a.length !== b.length) return false;
-  for (let index = 0; index < a.length; index++) {
-    const left = a[index]!,
-      right = b[index]!;
-    if (!sameKey(left, right) || !samePoints(left.points, right.points))
-      return false;
-  }
-  return true;
-}
-
-/** 2 つの当たり判定が同じか。指す牌や席と、座標の数値で比べる。 */
-export function sameTargets(
-  a: TableTargets | null,
-  b: TableTargets | null,
-): boolean {
-  if (a === null || b === null) return a === b;
-  return (
-    sameShapes(
-      a.rivers,
-      b.rivers,
-      (left, right) => left.seat === right.seat && left.index === right.index,
-    ) &&
-    sameShapes(a.hands, b.hands, (left, right) => left.index === right.index) &&
-    sameShapes(a.scores, b.scores, (left, right) => left.seat === right.seat)
-  );
+/** もしもで押せる所を求める。 */
+export function tableTargets(
+  table: View,
+  hand: View,
+  tiles: Pick<PlacedTiles, "river" | "hand">,
+  screen: Object3D,
+  viewSeat: number,
+  seats: number,
+): TableTargets {
+  return {
+    rivers: outlines(table, tiles.river),
+    hands: outlines(hand, tiles.hand),
+    scores: scoreTargets(table, screen, viewSeat, seats),
+  };
 }

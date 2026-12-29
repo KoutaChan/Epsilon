@@ -32,7 +32,7 @@ import type {
   ReplayStep,
   Snapshot,
 } from "../document/types.ts";
-import { playerRowSpan } from "../table/renderer/tileLayout.ts";
+import { playerRowSpan } from "../table/renderer/geometry/rows.ts";
 
 const AUTOPLAY_INTERVAL_MS = 850;
 

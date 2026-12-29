@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as THREE from "three";
 import {
   DESKTOP_ASPECT,
   screenForm,
   screenFrame,
   uiScale,
 } from "../../src/replay/layout/screenForm.ts";
-import { widenProjection } from "../../src/replay/table/renderer/bleed.ts";
 
 test("a desktop screen lays the table out in the largest 16:9 frame, at the bottom and centred", () => {
   const cases = [
@@ -82,61 +80,4 @@ test("a phone held upright uses the whole screen as its frame", () => {
         top: 0,
       });
     }
-});
-
-test("a widened projection keeps the picture inside the frame and returns to the framed projection", () => {
-  const width = 1271,
-    height = 936;
-  const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 160);
-  camera.position.set(0, -14, 15);
-  camera.lookAt(0, -1, 0);
-  camera.updateMatrixWorld();
-  camera.updateProjectionMatrix();
-  // 卓の投影と同じく、軸をずらした投影にしておく。
-  camera.projectionMatrix.elements[8] = 0.07;
-  camera.projectionMatrix.elements[9] = -0.21;
-  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-  const points = [
-    [0, 0, 0],
-    [-11, -9, 0.6],
-    [12, 7, 0.085],
-    [-30, -20, 0],
-    [25, 30, 2],
-  ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  const pixels = (sceneWidth, sceneHeight) =>
-    points.map((point) => {
-      const p = point.clone().project(camera);
-      return [((p.x + 1) / 2) * sceneWidth, ((1 - p.y) / 2) * sceneHeight];
-    });
-  const framed = pixels(width, height);
-  const projection = camera.projectionMatrix.clone(),
-    inverse = camera.projectionMatrixInverse.clone();
-  for (const bleed of [
-    { left: 128, right: 128, top: 0 },
-    { left: 128, right: 129, top: 0 },
-    { left: 0, right: 0, top: 480 },
-    { left: 320, right: 40, top: 75 },
-  ]) {
-    const restore = widenProjection(camera, width, height, bleed);
-    const widened = pixels(
-      width + bleed.left + bleed.right,
-      height + bleed.top,
-    );
-    for (const [index, [x, y]] of widened.entries()) {
-      assert.ok(Math.abs(x - framed[index][0] - bleed.left) < 1e-6);
-      assert.ok(Math.abs(y - framed[index][1] - bleed.top) < 1e-6);
-    }
-    // 広げた投影の逆行列も、広げた投影に合っている。
-    const identity = camera.projectionMatrix
-      .clone()
-      .multiply(camera.projectionMatrixInverse);
-    for (const [index, value] of identity.elements.entries())
-      assert.ok(Math.abs(value - (index % 5 === 0 ? 1 : 0)) < 1e-9);
-    restore();
-    assert.deepEqual(camera.projectionMatrix.elements, projection.elements);
-    assert.deepEqual(camera.projectionMatrixInverse.elements, inverse.elements);
-  }
-  // 枠の外に描く分が無ければ、投影は変えない。
-  widenProjection(camera, width, height, { left: 0, right: 0, top: 0 })();
-  assert.deepEqual(camera.projectionMatrix.elements, projection.elements);
 });

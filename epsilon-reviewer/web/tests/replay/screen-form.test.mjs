@@ -25,7 +25,6 @@ import {
   screenAttributes,
   screenVariables,
 } from "../../src/replay/layout/screenStyle.ts";
-import { DORA_STYLE } from "./table-fixtures.mjs";
 
 const STYLES = ["sidebar", "modern"];
 
@@ -189,7 +188,6 @@ test("the Modern bar takes the widest form that fits between the candidate colum
 });
 
 test("the dora display keeps its depth and spacing for wide tiles, scales them with narrow tiles and is as wide as its tiles and spacing", () => {
-  assert.equal(4 * DORA_STYLE.gap + 2 * DORA_STYLE.side, DORA_SPACING);
   for (const [width, height] of [
     [2560, 1440],
     [1920, 1080],

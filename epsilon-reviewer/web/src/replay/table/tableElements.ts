@@ -1,5 +1,6 @@
 import { createRef, type RefCallback, type RefObject } from "react";
-import type { SeatSlot, TableHost } from "./renderer/types.ts";
+import type { SeatSlot } from "../document/seats.ts";
+import type { TableHost } from "./renderer/types.ts";
 
 /** 卓の描画が使う要素の ref。画面の部品が要素に付け、useTableRenderer が描画に渡す。 */
 export interface TableElements {

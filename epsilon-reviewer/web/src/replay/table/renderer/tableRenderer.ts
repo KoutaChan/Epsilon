@@ -1,331 +1,290 @@
-import * as THREE from "three";
-import { widenProjection } from "./bleed.ts";
-import { createComposition, type Anchors } from "./composition.ts";
-import { createLabels } from "./labels.ts";
-import { createTableScene } from "./scene.ts";
 import {
-  handTargets,
-  riverTargets,
-  sameTargets,
-  scoreTargets,
-} from "./targets.ts";
-import { loadTileTextures } from "./textures.ts";
+  ACESFilmicToneMapping,
+  PCFSoftShadowMap,
+  SRGBColorSpace,
+  WebGLRenderer,
+} from "three";
+import { LAYOUT_OF } from "../../layout/screenForm.ts";
+import { createCompositionFitter } from "./camera/composition.ts";
+import { FRAMINGS } from "./camera/framing.ts";
+import { drawWidened, type View } from "./camera/view.ts";
+import { DIMENSIONS } from "./geometry/dimensions.ts";
+import { createLabels } from "./labels/labels.ts";
+import { createPresentation } from "./presentation.ts";
+import { createTableScene } from "./scene/tableScene.ts";
+import { tableTargets } from "./targets.ts";
+import type { Arrival } from "./tiles/seatTiles.ts";
+import { loadTileFaces, type TileFaces } from "./tiles/textures.ts";
 import {
   createTileLayer,
-  positionDrawArrival,
-  type TileFrame,
-} from "./tiles.ts";
+  type PlacedTiles,
+  type TileLayer,
+} from "./tiles/tileLayer.ts";
 import type {
   TableEvents,
   TableFrame,
   TableHost,
   TableRenderer,
-  TableTargets,
 } from "./types.ts";
 
-/** ツモ牌が届くアニメーションの長さ（ms）。 */
+/** ツモ牌が届く動きの長さ（ms）。 */
 const ARRIVAL_MS = 300;
-/** 描画するピクセル数の上限（縦 × 横）。 */
+/** 描くピクセル数の上限（縦 × 横）。 */
 const PIXEL_BUDGET = 12000000;
 
-// 局面は呼び出し元から受け取ったものを書き換えずに使う。ここで持つのは GPU のリソースと表示用の canvas だけ。
-export function createTableRenderer(
-  host: TableHost,
-  rowWidth: number,
-  events: TableEvents,
-): TableRenderer {
-  const { root, board, device } = host;
-  const renderer = new THREE.WebGLRenderer({
+function createWebGL(): WebGLRenderer {
+  const webgl = new WebGLRenderer({
     alpha: true,
     antialias: true,
     powerPreference: "low-power",
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.setClearColor(0x07121e, 1);
+  webgl.outputColorSpace = SRGBColorSpace;
+  webgl.toneMapping = ACESFilmicToneMapping;
+  webgl.toneMappingExposure = 1.05;
+  webgl.shadowMap.enabled = true;
+  webgl.shadowMap.type = PCFSoftShadowMap;
+  webgl.setClearColor(0x07121e, 1);
+  return webgl;
+}
 
-  const presentation = document.createElement("canvas");
-  const context = presentation.getContext("2d", { alpha: false })!;
-  presentation.className = "em-physical-canvas";
-  presentation.setAttribute("aria-hidden", "true");
-  root.prepend(presentation);
-
-  const table = createTableScene(renderer);
-  const composition = createComposition(table, rowWidth);
-  const labels = createLabels(host, table, composition);
-  const textures = loadTileTextures(renderer, schedule, reportError);
-  const tiles = createTileLayer(table, textures, rowWidth);
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  let current: TableFrame | null = null;
-  let tileFrame: TileFrame | null = null;
-  let anchors: Anchors | null = null;
-  let disposed = false,
+/**
+ * 卓を描く。局面は受け取ったまま使い、書き換えない。描き直すのは、局面か画面の大きさか、重ねる欄の大きさが変わった
+ * ときと、ツモ牌が届く間だけ。
+ *
+ * @param span 自家の列を置く幅（対局でいちばん長い列を置く幅）
+ */
+export function createTableRenderer(
+  host: TableHost,
+  span: number,
+  events: TableEvents,
+): TableRenderer {
+  const { root, board, device } = host,
+    webgl = createWebGL(),
+    anisotropy = webgl.capabilities.getMaxAnisotropy(),
+    presentation = createPresentation(root, board),
+    scene = createTableScene(anisotropy),
+    fitter = createCompositionFitter(
+      scene.table.camera,
+      scene.hand.camera,
+      span,
+    ),
+    labels = createLabels(host),
+    reducedMotion = matchMedia("(prefers-reduced-motion: reduce)"),
+    aborter = new AbortController();
+  let frame: TableFrame | null = null,
+    /** 前にカメラを合わせた画面。 */
+    views: { readonly table: View; readonly hand: View } | null = null,
+    faces: TileFaces | null = null,
+    layer: TileLayer | null = null,
+    placed: PlacedTiles | null = null,
+    arrival: { readonly move: Arrival; readonly start: number } | null = null,
     lost = false,
-    raf = 0;
-  // 卓の枠の大きさと、その外に描く分を合わせた canvas の大きさ（px）。
-  let width = 0,
-    height = 0,
-    sceneWidth = 0,
-    sceneHeight = 0,
-    arrival: THREE.Group | null = null,
-    arrivalStart = 0;
-  let densityQuery: MediaQueryList;
-  // もしもの欄と、卓の左に重ねる候補欄の大きさが変わったら、名札と候補欄を置き直す。
-  const overlayObserver = new ResizeObserver(schedule);
-  let observedOverlays: readonly (HTMLElement | null)[] = [],
-    emittedTargets: TableTargets | null = null;
+    scheduled = 0,
+    sentTargets = "null";
 
-  function reportError(error: unknown) {
+  /** 次の描画の機会に run を 1 回だけ動かす。前の予約は取り消す。 */
+  function request(run: () => void) {
+    cancelAnimationFrame(scheduled);
+    scheduled = requestAnimationFrame(() => {
+      try {
+        run();
+      } catch (error) {
+        fail(error);
+      }
+    });
+  }
+  const refresh = () => request(sync);
+
+  function fail(error: unknown) {
+    if (aborter.signal.aborted) return;
     events.onError(error instanceof Error ? error : new Error(String(error)));
   }
 
-  /** 表示用の canvas を、卓の枠とその外に描く分を合わせた所に重ねる。 */
-  function placePresentation() {
-    const { left, top } = current!.bleed;
-    const frame = board.getBoundingClientRect(),
-      origin = root.getBoundingClientRect();
-    presentation.style.left = frame.left - origin.left - left + "px";
-    presentation.style.top = frame.top - origin.top - top + "px";
-    presentation.style.width = sceneWidth + "px";
-    presentation.style.height = sceneHeight + "px";
+  /** 画面と重なる要素の大きさを測ってカメラを合わせ、変わった席の牌を置き直して描く。 */
+  function sync() {
+    const { clientWidth: width, clientHeight: height } = board;
+    if (!frame || lost || !width || !height) return;
+    const { form, uiScale, bleed } = frame,
+      table = { camera: scene.table.camera, width, height };
+    views = { table, hand: { camera: scene.hand.camera, width, height } };
+    resize(width + bleed.left + bleed.right, height + bleed.top);
+    presentation.place(width, height, bleed);
+    const hud = host.dora.getBoundingClientRect(),
+      composition = fitter.fit({
+        width,
+        height,
+        form,
+        uiScale,
+        playbackHeight: host.playback()?.offsetHeight ?? 0,
+        hud:
+          hud.width && hud.height
+            ? {
+                left: hud.x - board.getBoundingClientRect().x,
+                width: hud.width,
+                height: hud.height,
+              }
+            : null,
+        sides: {
+          left: bleed.left,
+          right: bleed.right,
+          tag: labels.sideRoom(form, uiScale),
+        },
+      }),
+      { style } = device;
+    style.setProperty("--em-playback-top", composition.playbackTop + "px");
+    style.setProperty("--em-review-top", composition.reviewTop + "px");
+    style.setProperty("--em-hud-top", composition.hudTop + "px");
+    board.setAttribute("aria-busy", String(layer === null));
+    if (!layer) {
+      presentation.message(frame.labels.loadingTiles);
+      return;
+    }
+    scene.shape(
+      DIMENSIONS[LAYOUT_OF[form]],
+      FRAMINGS[form].surface,
+      composition.expansion,
+    );
+    scene.display.paint(frame);
+    placed = layer.update(frame, composition);
+    if (placed.rebuilt) {
+      // 前のツモ牌がまだ届く途中なら、届いた所に置く。
+      arrival?.move(0);
+      arrival = placed.arrival && {
+        move: placed.arrival,
+        start: performance.now(),
+      };
+    }
+    watchOverlays();
+    labels.update(table, composition, frame);
+    draw();
+    sendTargets();
   }
 
-  function resizePresentation() {
-    const scale = devicePixelRatio;
-    const w = Math.max(1, Math.round(sceneWidth * scale));
-    const h = Math.max(1, Math.round(sceneHeight * scale));
-    if (presentation.width !== w || presentation.height !== h) {
-      presentation.width = w;
-      presentation.height = h;
-    }
-    return scale;
-  }
-
-  function render() {
-    if (arrival && reducedMotion.matches) {
-      positionDrawArrival(arrival, 0);
-      arrival = null;
-    }
-    if (arrival) {
-      const progress = Math.min(
-        1,
-        (performance.now() - arrivalStart) / ARRIVAL_MS,
+  function resize(width: number, height: number) {
+    const { maxTextureSize } = webgl.capabilities,
+      ratio = Math.min(
+        Math.max(3, Math.min(4, devicePixelRatio * 1.5)),
+        Math.sqrt(PIXEL_BUDGET / (width * height)),
+        maxTextureSize / width,
+        maxTextureSize / height,
       );
-      positionDrawArrival(arrival, 1 - progress);
-      if (progress < 1) raf = requestAnimationFrame(render);
+    if (webgl.getPixelRatio() !== ratio) webgl.setPixelRatio(ratio);
+    webgl.setSize(width, height, false);
+  }
+
+  /** 今の牌を描く。ツモ牌が届く間は、届くまで描き続ける。 */
+  function draw() {
+    if (arrival) {
+      const elapsed = (performance.now() - arrival.start) / ARRIVAL_MS,
+        remaining = reducedMotion.matches ? 0 : Math.max(0, 1 - elapsed);
+      arrival.move(remaining);
+      if (remaining > 0) request(draw);
       else {
         arrival = null;
-        // ツモ牌が届いた位置で、手牌の当たり判定を作り直す。
-        emitTargets();
+        // 届いた位置で、手牌の当たり判定を作り直す。
+        sendTargets();
       }
     }
-    // 描く間だけ、卓の枠に合わせてある投影を、枠の外まで広げた canvas に合わせる。
-    const narrow = [table.camera, table.handCamera].map((camera) =>
-      widenProjection(camera, width, height, current!.bleed),
+    // 卓と手前の手牌は別々のシーンで、手牌を卓の絵の上に重ねる。
+    const { bleed } = frame!;
+    webgl.autoClear = true;
+    drawWidened(views!.table, bleed, () =>
+      webgl.render(scene.table.scene, scene.table.camera),
     );
-    renderer.autoClear = true;
-    renderer.render(table.scene, table.camera);
-    renderer.autoClear = false;
-    renderer.clearDepth();
-    renderer.render(table.handScene, table.handCamera);
-    renderer.autoClear = true;
-    for (const restore of narrow) restore();
-    resizePresentation();
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(
-      renderer.domElement,
-      0,
-      0,
-      presentation.width,
-      presentation.height,
+    webgl.autoClear = false;
+    webgl.clearDepth();
+    drawWidened(views!.hand, bleed, () =>
+      webgl.render(scene.hand.scene, scene.hand.camera),
     );
+    presentation.draw(webgl.domElement);
     root.dataset.ready = "true";
   }
 
-  function writeAnchors(next: Anchors) {
-    if (next === anchors) return;
-    anchors = next;
-    device.style.setProperty("--em-hand-top", next.handTop + "px");
-    device.style.setProperty("--em-playback-top", next.playbackTop + "px");
-    device.style.setProperty("--em-review-top", next.reviewTop + "px");
-    device.style.setProperty("--em-hud-top", next.hudTop + "px");
-  }
-
-  function sync() {
-    if (!current || lost) return;
-    width = board.clientWidth;
-    height = board.clientHeight;
-    if (!width || !height) return;
-    const { left, right, top } = current.bleed;
-    sceneWidth = width + left + right;
-    sceneHeight = height + top;
-    placePresentation();
-    const ratio = Math.min(
-      Math.max(3, Math.min(4, devicePixelRatio * 1.5)),
-      Math.sqrt(PIXEL_BUDGET / (sceneWidth * sceneHeight)),
-      renderer.capabilities.maxTextureSize / sceneWidth,
-      renderer.capabilities.maxTextureSize / sceneHeight,
-    );
-    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-    renderer.setSize(sceneWidth, sceneHeight, false);
-    // 牌はドラ表示（供託・本場を含む）の矩形に入れない。大きさは画面に置かれた要素から測る。上家と下家の名札は、
-    // 卓の枠の外に見えている所（絵を描き足す幅と同じ）まで使える。
-    const hudRect = host.dora.getBoundingClientRect(),
-      boardRect = board.getBoundingClientRect();
-    writeAnchors(
-      composition.fit(
-        width,
-        height,
-        current.form,
-        host.playback()?.offsetHeight ?? 0,
-        current.uiScale,
-        hudRect.width && hudRect.height
-          ? {
-              left: hudRect.x - boardRect.x,
-              width: hudRect.width,
-              height: hudRect.height,
-            }
-          : null,
-        {
-          left,
-          right,
-          tag: labels.sideTagRoom(current.form, current.uiScale),
-        },
-      ),
-    );
-    board.setAttribute("aria-busy", String(textures.pending > 0));
-    if (textures.pending) {
-      const scale = resizePresentation();
-      context.fillStyle = "#0b203e";
-      context.fillRect(0, 0, presentation.width, presentation.height);
-      context.fillStyle = "#c2d5e3";
-      context.font = Math.round(14 * scale) + "px sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillText(
-        current.labels.loadingTiles,
-        (left + width / 2) * scale,
-        (top + height / 2) * scale,
-      );
-      return;
-    }
-    const frame = tiles.update(current, anchors!.slots, anchors!.handLine);
-    tileFrame = frame;
-    if (frame.rebuilt) {
-      // 前のツモ牌がまだ届く途中なら、届いた位置に置く。その席を作り直したなら、その牌はもう消えている。
-      if (arrival) positionDrawArrival(arrival, 0);
-      arrival = frame.arrival;
-      arrivalStart = performance.now();
-    }
-    watchOverlays();
-    labels.update(
-      width,
-      height,
-      current.form,
-      current.uiScale,
-      anchors!.handTop,
-      anchors!.slots,
-      current.scenarioPlace,
-    );
-    table.paintDisplay(current);
-    render();
-    emitTargets();
-  }
-
-  function watchOverlays() {
-    const overlays = [host.panel(), host.candidates()];
-    overlays.forEach((overlay, index) => {
-      const previous = observedOverlays[index] ?? null;
-      if (overlay === previous) return;
-      if (previous) overlayObserver.unobserve(previous);
-      if (overlay) overlayObserver.observe(overlay);
-    });
-    observedOverlays = overlays;
-  }
-
-  // 当たり判定は、形が変わったときだけ送る。
-  function emitTargets() {
-    if (!current || !tileFrame) return;
-    const targets: TableTargets | null = current.targets
-      ? {
-          rivers: riverTargets(tileFrame.river, table.camera, width, height),
-          hands: handTargets(tileFrame.hand, table.handCamera, width, height),
-          scores: scoreTargets(
-            table.display,
-            table.camera,
-            width,
-            height,
-            current.viewSeat,
-            current.snapshot.players.length,
-          ),
-        }
-      : null;
-    if (sameTargets(targets, emittedTargets)) return;
-    emittedTargets = targets;
+  function sendTargets() {
+    if (!frame || !views || !placed) return;
+    const targets = frame.targets
+        ? tableTargets(
+            views.table,
+            views.hand,
+            placed,
+            scene.display.screen,
+            frame.viewSeat,
+            frame.snapshot.players.length,
+          )
+        : null,
+      next = JSON.stringify(targets);
+    if (next === sentTargets) return;
+    sentTargets = next;
     events.onTargets(targets);
   }
 
-  function schedule() {
-    if (disposed) return;
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(() => {
-      try {
-        sync();
-      } catch (error) {
-        reportError(error);
-      }
-    });
+  // もしもの欄と、卓に重ねる候補欄の大きさが変わったら、名札と候補欄を置き直す。
+  const overlays = new ResizeObserver(refresh);
+  let watched: readonly (HTMLElement | null)[] = [];
+  function watchOverlays() {
+    const next = [host.panel(), host.candidates()];
+    for (const old of watched)
+      if (old && !next.includes(old)) overlays.unobserve(old);
+    for (const overlay of next)
+      if (overlay && !watched.includes(overlay)) overlays.observe(overlay);
+    watched = next;
   }
 
+  /** 画面のピクセル密度が変わるたびに描き直す。 */
   function watchDensity() {
-    densityQuery = matchMedia("(resolution: " + devicePixelRatio + "dppx)");
-    densityQuery.addEventListener("change", densityChanged, { once: true });
-  }
-  function densityChanged() {
-    watchDensity();
-    schedule();
-  }
-  function contextLost(event: Event) {
-    event.preventDefault();
-    lost = true;
-    cancelAnimationFrame(raf);
-    reportError(new Error("The graphics context was lost. Reopen the table."));
-  }
-  function contextRestored() {
-    lost = false;
-    schedule();
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      "change",
+      () => {
+        watchDensity();
+        refresh();
+      },
+      { once: true, signal: aborter.signal },
+    );
   }
 
+  const boardSize = new ResizeObserver(refresh);
+  boardSize.observe(board);
   watchDensity();
-  const resizeObserver = new ResizeObserver(schedule);
-  resizeObserver.observe(board);
-  renderer.domElement.addEventListener("webglcontextlost", contextLost);
-  renderer.domElement.addEventListener("webglcontextrestored", contextRestored);
+  const { signal } = aborter;
+  webgl.domElement.addEventListener(
+    "webglcontextlost",
+    (event) => {
+      event.preventDefault();
+      lost = true;
+      cancelAnimationFrame(scheduled);
+      fail(new Error("The graphics context was lost. Reopen the table."));
+    },
+    { signal },
+  );
+  webgl.domElement.addEventListener(
+    "webglcontextrestored",
+    () => {
+      lost = false;
+      refresh();
+    },
+    { signal },
+  );
+  loadTileFaces(anisotropy).then((loaded) => {
+    if (signal.aborted) return loaded.dispose();
+    faces = loaded;
+    layer = createTileLayer(scene, loaded, span);
+    refresh();
+  }, fail);
 
   return {
-    update(frame) {
-      current = frame;
-      schedule();
+    update(next) {
+      frame = next;
+      refresh();
     },
     dispose() {
-      disposed = true;
-      cancelAnimationFrame(raf);
-      resizeObserver.disconnect();
-      overlayObserver.disconnect();
-      densityQuery.removeEventListener("change", densityChanged);
-      renderer.domElement.removeEventListener("webglcontextlost", contextLost);
-      renderer.domElement.removeEventListener(
-        "webglcontextrestored",
-        contextRestored,
-      );
-      textures.dispose();
-      table.resources.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
+      aborter.abort();
+      cancelAnimationFrame(scheduled);
+      boardSize.disconnect();
+      overlays.disconnect();
+      faces?.dispose();
+      scene.resources.dispose();
+      webgl.dispose();
+      webgl.forceContextLoss();
       presentation.remove();
       delete root.dataset.ready;
     },

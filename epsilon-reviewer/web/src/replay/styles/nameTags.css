@@ -47,7 +47,7 @@
   font-size: max(10px, calc(15px * var(--em-pc-ui-scale)));
 }
 /* 対面と自家の名札では、「リーチ」を名札の左に、上下の真ん中に揃えて書く（卓の上と手牌の下に文字の高さを空けない）。
-   席は nameTags.ts の RIICHI_BESIDE と同じ。 */
+   席は labels/rules.ts の riichi と同じ。 */
 #epsilon-review-material
   :is(
     .em-player-label[data-player-label="north"],

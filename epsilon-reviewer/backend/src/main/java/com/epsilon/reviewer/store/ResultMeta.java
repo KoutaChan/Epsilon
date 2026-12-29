@@ -1,7 +1,8 @@
 package com.epsilon.reviewer.store;
 
-import com.epsilon.reviewer.engine.format.ModelInfo;
-import com.epsilon.reviewer.engine.load.RecordSummary;
+import com.epsilon.reviewer.document.ModelInfo;
+import com.epsilon.reviewer.document.RecordSummary;
+import com.epsilon.reviewer.id.OwnerId;
 
 /**
  * meta.json の中身。結果のインデックスの 1 件になる。

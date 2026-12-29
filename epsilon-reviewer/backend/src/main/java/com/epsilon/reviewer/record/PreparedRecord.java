@@ -1,7 +1,7 @@
 package com.epsilon.reviewer.record;
 
-import com.epsilon.reviewer.engine.load.LoadedRecord;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.RecordId;
 
 /**
  * 読み込んで、解析を待っている牌譜。

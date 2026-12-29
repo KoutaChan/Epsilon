@@ -1,8 +1,8 @@
 package com.epsilon.reviewer.http;
 
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.engine.format.ResultWriter;
-import com.epsilon.reviewer.store.ResultId;
+import com.epsilon.reviewer.document.ResultWriter;
+import com.epsilon.reviewer.id.ResultId;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

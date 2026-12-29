@@ -8,8 +8,8 @@ import type {
   ModelKey,
   ShareLink,
 } from "@epsilon-reviewer/protocol/model";
-import { resultFileName } from "@epsilon-reviewer/protocol/result";
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
+import { resultFileName } from "@epsilon-reviewer/protocol/result";
 import type { ScenarioClient } from "../review-entry.ts";
 import { ApiError } from "./errors.ts";
 import type { DesktopTransport, Transport } from "./transport.ts";
@@ -39,6 +39,7 @@ export interface ReviewerApi {
   importUrl(url: string): Promise<ImportedRecord>;
   importFile(file: File): Promise<ImportedRecord>;
   reanalyse(resultId: string): Promise<ImportedRecord>;
+  discardRecord(recordId: string): Promise<void>;
   start(recordId: string, model: ModelKey): Promise<AnalysisStarted>;
   job(jobId: string, signal?: AbortSignal): Promise<JobSnapshot>;
   cancel(jobId: string): Promise<JobSnapshot>;
@@ -79,6 +80,7 @@ export function createApi(transport: Transport): ReviewerApi {
       return transport.call("importBytes", {}, { body: file });
     },
     reanalyse: (resultId) => transport.call("importStored", { resultId }),
+    discardRecord: (recordId) => transport.call("discardRecord", { recordId }),
     start: (recordId, { modelId, revision }) =>
       transport.call("startAnalysis", { recordId, modelId, revision }),
     job: (jobId, signal) => transport.call("job", { jobId }, { signal }),

@@ -1,5 +1,5 @@
-import { FolderOpen } from "lucide-react";
 import type { HistoryEntry } from "@epsilon-reviewer/protocol/model";
+import { FolderOpen } from "lucide-react";
 import {
   dateLabel,
   modelLabel,

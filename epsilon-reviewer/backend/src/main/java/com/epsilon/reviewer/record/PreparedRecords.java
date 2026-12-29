@@ -1,9 +1,9 @@
 package com.epsilon.reviewer.record;
 
-import com.epsilon.reviewer.engine.load.LoadedRecord;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.RecordId;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 読み込んだ牌譜を、解析が終わるまで預かる。解析を待つ牌譜（WAITING）は 30 分で消し、解析のキューに入ったか解析中の牌譜（QUEUED）は
+ * 読み込んだ牌譜を預かる。解析を待つ牌譜（WAITING）は取りやめた時点か 30 分後に外し、解析のキューに入ったか解析中の牌譜（QUEUED）は
  * 解析が終わるまで残す。件数と大きさの上限は、2 つの状態を合わせて数える。
  */
 public final class PreparedRecords {
@@ -60,7 +60,7 @@ public final class PreparedRecords {
   public synchronized PreparedRecord take(OwnerId owner, RecordId id) {
     expire();
     Entry entry = entries.get(id);
-    if (entry == null || entry.queued || !entry.record.owner().equals(owner))
+    if (entry == null || !entry.waitingFor(owner))
       throw new ReviewerException(ErrorCode.RECORD_EXPIRED);
     entry.queued = true;
     return entry.record;
@@ -72,7 +72,13 @@ public final class PreparedRecords {
     if (entry != null) entry.queued = false;
   }
 
-  /** 解析が終わった牌譜を外す。 */
+  /** 確認画面で取りやめた本人の牌譜だけを外す。解析への引き渡し後や、既に外した場合は何もしない。 */
+  public synchronized void discard(OwnerId owner, RecordId id) {
+    Entry entry = entries.get(id);
+    if (entry != null && entry.waitingFor(owner)) release(entry.record);
+  }
+
+  /** 牌譜を外し、保持しているバイト数を減らす。 */
   public synchronized void release(PreparedRecord record) {
     if (entries.remove(record.id()) != null) bytes -= record.source().length;
   }
@@ -102,6 +108,10 @@ public final class PreparedRecords {
     Entry(PreparedRecord record, Instant created) {
       this.record = record;
       this.created = created;
+    }
+
+    boolean waitingFor(OwnerId owner) {
+      return !queued && record.owner().equals(owner);
     }
   }
 }

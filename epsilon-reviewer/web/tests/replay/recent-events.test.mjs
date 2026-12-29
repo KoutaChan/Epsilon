@@ -1,7 +1,7 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { describeReplayEvent } from "../../src/features/replay/model/recentEvents.ts";
-import { discard, meld, hora, playerSnapshot, snapshot } from "./fixtures.mjs";
+import { discard, hora, meld, playerSnapshot, snapshot } from "./fixtures.mjs";
 
 function playerEvent(type, fields, eventFields = {}) {
   return snapshot(type, 1, {

@@ -58,6 +58,9 @@ export interface ResultRef {
 export interface JobRef {
   jobId: string;
 }
+export interface RecordRef {
+  recordId: string;
+}
 export interface FileImportRequest {
   /** 牌譜のファイルの絶対パス。Java が 16 MiB まで読む。 */
   path: string;
@@ -65,8 +68,7 @@ export interface FileImportRequest {
 export interface TenhouImportRequest {
   url: string;
 }
-export interface AnalysisRequest {
-  recordId: string;
+export interface AnalysisRequest extends RecordRef {
   modelId: string;
   revision: string;
 }
@@ -85,6 +87,7 @@ export interface CommandTypes {
   importFile: { request: FileImportRequest; response: ImportedRecord };
   importTenhou: { request: TenhouImportRequest; response: ImportedRecord };
   importStored: { request: ResultRef; response: ImportedRecord };
+  discardRecord: { request: RecordRef; response: void };
   startAnalysis: { request: AnalysisRequest; response: AnalysisStarted };
   job: { request: JobRef; response: JobSnapshot };
   cancelJob: { request: JobRef; response: JobSnapshot };
@@ -151,6 +154,14 @@ export const COMMANDS = {
     access: ["owner", "local"],
     request: "none",
     response: "json",
+  },
+  discardRecord: {
+    http: { method: "DELETE", path: "/api/records/{recordId}" },
+    stdio: true,
+    renderer: true,
+    access: ["owner", "local"],
+    request: "none",
+    response: "empty",
   },
   startAnalysis: {
     http: { method: "POST", path: "/api/analyses" },

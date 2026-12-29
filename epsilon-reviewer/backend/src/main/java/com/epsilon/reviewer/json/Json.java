@@ -1,6 +1,5 @@
 package com.epsilon.reviewer.json;
 
-import com.epsilon.reviewer.engine.scenario.ScenarioAnswer;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.google.gson.Gson;
@@ -23,11 +22,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Gson の設定（record も書き、null のフィールドは書かず、HTML をエスケープしない）と、厳密な読み込み。 */
 public final class Json {
-  public static final Gson GSON =
-      new GsonBuilder()
-          .disableHtmlEscaping()
-          .registerTypeAdapter(ScenarioAnswer.class, new ScenarioAnswerJson())
-          .create();
+  public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
   private Json() {}
 

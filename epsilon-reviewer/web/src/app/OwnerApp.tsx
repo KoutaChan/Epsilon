@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useReducer, type Dispatch } from "react";
 import type { ImportedRecord } from "@epsilon-reviewer/protocol/model";
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
+import { useCallback, useMemo, useReducer, type Dispatch } from "react";
 import type { ExportOutcome } from "../api/client";
 import { api } from "../api/platform";
 import { AnalysisProgress } from "../features/analysis/AnalysisProgress";
@@ -153,7 +153,11 @@ export function OwnerApp() {
             models={models}
             busy={task.busy}
             onSeat={(seat) => dispatch({ type: "seatChosen", seat })}
-            onBack={home}
+            onBack={() => {
+              // 先にホームへ戻し、解放が終わるまで次の取り込みを待たせる。
+              home();
+              void task.run(() => api.discardRecord(screen.record.recordId));
+            }}
             onStart={() => {
               const model = models.selected(screen.record.record.names.length);
               if (model === undefined) return;

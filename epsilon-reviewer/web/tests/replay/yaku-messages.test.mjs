@@ -1,6 +1,6 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import test from "node:test";
 import { yakuLabel } from "../../src/language/yakuMessages.ts";
 
 const languages = ["ja", "en"].map((language) =>

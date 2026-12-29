@@ -18,9 +18,35 @@ export type PlaybackAction =
   | { type: "round"; index: number }
   | { type: "seat"; seat: number }
   | { type: "seek"; index: number }
+  | { type: "jump"; roundIndex: number; stepIndex: number }
   | { type: "reveal"; reveal: boolean }
-  | { type: "play"; timelines: Timelines }
+  | { type: "play"; timelines: Timelines; fromResults?: boolean }
   | { type: "pause" };
+
+/**
+ * 再生を始めたときに再生する位置。卓の位置ではその位置から始める。fromResults なら、局の精算の位置からも、次の位置が
+ * 卓（次の局の初め）であればそこへ進んで始める。先に進める位置が無いなど、始められなければ null。
+ */
+export function playbackStart(
+  timelines: Timelines,
+  roundIndex: number,
+  stepIndex: number,
+  fromResults = false,
+): { roundIndex: number; stepIndex: number } | null {
+  const hasNext = (round: number, step: number) =>
+    round < timelines.length - 1 || step < timelines[round]!.length - 1;
+  if (timelines[roundIndex]![stepIndex]!.kind === "table")
+    return hasNext(roundIndex, stepIndex) ? { roundIndex, stepIndex } : null;
+  if (!fromResults || !hasNext(roundIndex, stepIndex)) return null;
+  const next =
+    stepIndex < timelines[roundIndex]!.length - 1
+      ? { roundIndex, stepIndex: stepIndex + 1 }
+      : { roundIndex: roundIndex + 1, stepIndex: 0 };
+  return timelines[next.roundIndex]![next.stepIndex]!.kind === "table" &&
+    hasNext(next.roundIndex, next.stepIndex)
+    ? next
+    : null;
+}
 
 export function playbackReducer(
   state: PlaybackState,
@@ -90,19 +116,34 @@ export function playbackReducer(
         playing: false,
         animateDraw: false,
       };
+    case "jump":
+      return {
+        ...state,
+        roundIndex: action.roundIndex,
+        stepIndex: action.stepIndex,
+        playing: false,
+        animateDraw: false,
+      };
     case "reveal":
       return { ...state, reveal: action.reveal, animateDraw: false };
     case "play": {
-      const positions = action.timelines[state.roundIndex]!;
-      const hasNext =
-        state.roundIndex < action.timelines.length - 1 ||
-        state.stepIndex < positions.length - 1;
+      const start = state.playing
+        ? null
+        : playbackStart(
+            action.timelines,
+            state.roundIndex,
+            state.stepIndex,
+            action.fromResults,
+          );
+      if (start === null) return { ...state, playing: false };
+      const moved =
+        start.roundIndex !== state.roundIndex ||
+        start.stepIndex !== state.stepIndex;
       return {
         ...state,
-        playing:
-          positions[state.stepIndex]!.kind === "table" &&
-          hasNext &&
-          !state.playing,
+        ...start,
+        playing: true,
+        animateDraw: moved ? false : state.animateDraw,
       };
     }
     case "pause":

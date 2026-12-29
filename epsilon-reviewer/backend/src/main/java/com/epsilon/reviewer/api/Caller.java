@@ -1,8 +1,8 @@
 package com.epsilon.reviewer.api;
 
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
 
-/** 要求した人。デスクトップでは常に {@code Owner(OwnerId.LOCAL)} になる。 */
+/** リクエストを送った人。デスクトップでは常に {@code Owner(OwnerId.LOCAL)} になる。 */
 public sealed interface Caller {
   record Owner(OwnerId owner) implements Caller {}
 

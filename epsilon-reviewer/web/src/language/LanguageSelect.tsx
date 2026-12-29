@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { Languages } from "lucide-react";
+import { useState } from "react";
 import { errorKey, languages } from "./catalog";
 import { useLanguage } from "./LanguageProvider";
 

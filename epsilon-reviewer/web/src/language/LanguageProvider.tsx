@@ -8,9 +8,10 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "../api/platform";
+import { storedSetting } from "../device/storedSetting";
 import { isLanguage, translator, type Translate } from "./catalog";
 
-const STORAGE_KEY = "epsilon-reviewer.language";
+const setting = storedSetting("epsilon-reviewer.language");
 const DEFAULT_LANGUAGE = "ja";
 
 export interface LanguageState {
@@ -24,14 +25,10 @@ export interface LanguageState {
 
 const Context = createContext<LanguageState | null>(null);
 
+/** この端末に残した言語。残していないとき、今は無い言語のときは既定の言語。 */
 function storedLanguage(): string {
-  try {
-    const value = localStorage.getItem(STORAGE_KEY);
-    if (value !== null && isLanguage(value)) return value;
-  } catch {
-    // ストレージを使えないウィンドウ（プライベートウィンドウなど）では既定の言語で動く。
-  }
-  return DEFAULT_LANGUAGE;
+  const value = setting.read();
+  return value !== null && isLanguage(value) ? value : DEFAULT_LANGUAGE;
 }
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
@@ -53,11 +50,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, language);
-    } catch {
-      // 保存できなくても、今の画面の言語は切り替わる。
-    }
+    setting.write(language);
     document.documentElement.lang = language;
     document.title = translator(language)("app.title");
   }, [language]);

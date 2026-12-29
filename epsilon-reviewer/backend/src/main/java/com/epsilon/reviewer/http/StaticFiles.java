@@ -18,9 +18,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 画面のファイル（web/dist）を配る。起動時に 1 回だけインデックスを作り、中身と、事前に圧縮した .br・.gz をメモリに持つ。シンボリック
- * リンクはたどらない。強い ETag が合えば 304 を返す。キャッシュは、/assets/* を中身の
- * 変わらないもの（immutable）、/tiles/* を 1 週間とし、ほかは no-cache にする。ファイルが見つからないとき、パスに点が無ければ
- * index.html を返し（SPA）、点があれば 404 にする。
+ * リンクはたどらない。強い ETag が合えば 304 を返す。キャッシュは、/assets/* を中身の変わらないもの（immutable）、/tiles/* を 1 週間とし、
+ * ほかは no-cache にする。ファイルが見つからないとき、パスに点が無ければ index.html を返し（SPA）、点があれば 404 にする。
  */
 final class StaticFiles {
   private static final Logger LOG = LoggerFactory.getLogger(StaticFiles.class);
@@ -97,15 +96,15 @@ final class StaticFiles {
     }
     Headers request = exchange.getRequestHeaders();
     Representation chosen = asset.plain();
-    if (asset.brotli() != null && HttpReplies.accepts(request, "br")) chosen = asset.brotli();
-    else if (asset.gzip() != null && HttpReplies.accepts(request, "gzip")) chosen = asset.gzip();
+    if (asset.brotli() != null && HttpRequests.accepts(request, "br")) chosen = asset.brotli();
+    else if (asset.gzip() != null && HttpRequests.accepts(request, "gzip")) chosen = asset.gzip();
     Headers headers = exchange.getResponseHeaders();
     headers.set("Content-Type", asset.type());
     headers.set("Cache-Control", cacheControl(name));
     headers.set("ETag", chosen.etag());
     if (asset.brotli() != null || asset.gzip() != null) headers.set("Vary", "Accept-Encoding");
     if (chosen.encoding() != null) headers.set("Content-Encoding", chosen.encoding());
-    if (HttpReplies.notModified(request, chosen.etag())) replies.notModified();
+    if (HttpRequests.matchesETag(request, chosen.etag())) replies.notModified();
     else replies.send(200, chosen.body(), head);
   }
 

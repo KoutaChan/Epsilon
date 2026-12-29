@@ -1,0 +1,98 @@
+/* 色の変数と、要素の基本の形。 */
+:root {
+  font-family: "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  color-scheme: light dark;
+  --bg: light-dark(#f5f6fa, #101218);
+  --panel: light-dark(#fff, #1b1e27);
+  --text: light-dark(#1d2331, #e6eaf4);
+  --muted: light-dark(#5d677a, #b5bfd2);
+  --line: light-dark(#c9cfdd, #444e64);
+  --accent: light-dark(#245cc1, #adc7ff);
+  --on-accent: light-dark(#fff, #092d65);
+  --soft: light-dark(#e0eaff, #293e63);
+  --field: light-dark(#eff2f8, #282e3c);
+  --danger: light-dark(#b3261e, #ffb4ab);
+  font-synthesis: none;
+  background: var(--bg);
+  color: var(--text);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+button,
+a,
+input,
+select,
+summary {
+  touch-action: manipulation;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+button svg,
+summary svg {
+  flex: none;
+}
+svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+}
+button {
+  color: inherit;
+}
+input,
+select {
+  min-width: 0;
+  color: inherit;
+}
+input::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: 23px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+h3 {
+  font-size: 16px;
+  line-height: 1.6;
+}
+button {
+  border: 0;
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

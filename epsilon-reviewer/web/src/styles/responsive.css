@@ -1,0 +1,239 @@
+/* 狭い画面、低い画面、動きを減らす設定での上書き。ほかの規則より後に読む。 */
+@media (max-width: 1050px) {
+  .app-header {
+    padding: 20px 24px;
+  }
+  .app-main {
+    padding: 16px 24px 28px;
+  }
+  .home-layout {
+    grid-template-columns: minmax(300px, 0.75fr) minmax(0, 1.25fr);
+    gap: 20px;
+  }
+  .import-card {
+    padding: 22px;
+  }
+  .history-card {
+    padding: 18px;
+  }
+  .history-scores dl {
+    gap: 10px;
+  }
+  .history-scores dd {
+    font-size: 21px;
+  }
+  .history-card-bottom {
+    gap: 10px;
+  }
+  .open-button {
+    min-width: 48px;
+    padding: 12px;
+  }
+  .open-button > span {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .app-header {
+    padding: 16px 20px;
+    gap: 8px;
+  }
+  .brand {
+    gap: 11px;
+  }
+  .brand h1 {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 17px;
+  }
+  .brand > img {
+    width: 29px;
+    height: 39px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-actions .language-select > svg {
+    display: none;
+  }
+  .header-actions .language-select select {
+    max-width: 80px;
+    padding-inline: 4px;
+  }
+  .storage-button {
+    width: 36px;
+    padding: 6px;
+    justify-content: center;
+  }
+  .storage-button > span {
+    display: none;
+  }
+  .storage-button svg {
+    width: 19px;
+  }
+  .header-actions > .icon-button {
+    width: 36px;
+  }
+  .app-main {
+    padding: 8px 16px 28px;
+    scrollbar-gutter: auto;
+  }
+  .home-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+  }
+  .import-card {
+    padding: 23px 20px;
+    border-radius: 24px;
+  }
+  h2 {
+    font-size: 21px;
+  }
+  .section-copy {
+    font-size: 12px;
+  }
+  .import-card form {
+    margin-top: 21px;
+  }
+  .filled-field {
+    min-height: 64px;
+  }
+  .filled-field input,
+  .filled-field select {
+    font-size: 14px;
+  }
+  .file-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .file-row small {
+    padding-left: 0;
+  }
+  .file-row .button {
+    font-size: 13px;
+    padding: 10px 17px;
+  }
+  .model-control {
+    margin-top: 20px;
+  }
+  .history-heading {
+    margin-top: 0;
+  }
+  .history-card {
+    padding: 18px;
+    border-radius: 22px;
+  }
+  .history-date {
+    display: block;
+    margin: 7px 0 0;
+    font-size: 11px;
+  }
+  .history-model {
+    font-size: 11px;
+    margin-top: 5px;
+  }
+  .history-card-bottom {
+    margin-top: 17px;
+    gap: 16px;
+  }
+  .history-scores dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 20px;
+  }
+  .history-scores dd {
+    font-size: 24px;
+  }
+  .history-scores dt {
+    font-size: 12px;
+  }
+  .open-button {
+    align-self: end;
+  }
+  .content-card {
+    padding: 24px 20px;
+    margin: 8px 0;
+  }
+  .content-card h2 {
+    font-size: 25px;
+  }
+  .player-options > div {
+    grid-template-columns: 1fr;
+  }
+  .confirm-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .confirm-footer .button {
+    margin-top: 5px;
+  }
+  .progress-card {
+    padding: 30px 22px;
+  }
+  .dialog-body {
+    padding: 23px;
+  }
+  .dialog-heading h2 {
+    font-size: 19px;
+  }
+  .dialog-actions {
+    flex-wrap: wrap;
+  }
+  .error-banner {
+    font-size: 12px;
+    align-items: flex-start;
+  }
+  .error-banner .text-button {
+    padding: 0;
+    min-height: 24px;
+    flex: none;
+  }
+  .empty-state {
+    min-height: 200px;
+  }
+}
+@media (max-height: 500px) and (min-width: 681px) {
+  .app-header {
+    padding: 12px 24px;
+  }
+  .app-main {
+    padding-top: 10px;
+  }
+  .brand h1 {
+    font-size: 18px;
+  }
+  .brand > img {
+    width: 25px;
+    height: 34px;
+  }
+  .import-card {
+    padding: 20px;
+  }
+  .import-card form {
+    margin-top: 18px;
+  }
+  .section-copy {
+    font-size: 12px;
+  }
+  .content-card {
+    margin: 0 auto;
+    padding: 24px;
+  }
+  .progress-card {
+    max-width: 800px;
+  }
+  progress {
+    margin-top: 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *:before,
+  *:after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,9 +1,9 @@
-import test from "node:test";
-import assert from "node:assert/strict";
 import {
-  displayProbabilities,
   actionOf,
+  displayProbabilities,
 } from "@epsilon-reviewer/protocol/result";
+import assert from "node:assert/strict";
+import test from "node:test";
 import {
   listedCandidates,
   readCandidates,
@@ -95,13 +95,26 @@ test("the list shows the top three and the actual choice below them, except whil
   const listed = listedCandidates(candidates, false);
   assert.deepEqual(listed.top, candidates.slice(0, 3));
   assert.equal(listed.outside, candidates[4]);
+  // 欄が収まらないときは、3 番目の候補が実際の選択に場所を譲る。
+  assert.equal(listed.yielding, candidates[2]);
   assert.deepEqual(listedCandidates(candidates, true), {
     top: candidates.slice(0, 3),
     outside: null,
+    yielding: candidates[2],
   });
-  // 実際の選択が上位にあれば、末尾には足さない。
+  // 実際の選択が上位にあれば、末尾には足さない。欄が収まらないときは 3 番目の候補を外す。
   const inside = readCandidates({ ...set, chosen: 1 }, undefined);
   assert.equal(listedCandidates(inside, false).outside, null);
+  assert.equal(listedCandidates(inside, false).yielding, inside[2]);
+  // 3 番目の候補が実際の選択なら、外さない。
+  const third = readCandidates({ ...set, chosen: 2 }, undefined);
+  assert.equal(listedCandidates(third, false).yielding, null);
+  // 全部を出すときは、順位のまま全部の候補を返し、末尾に足す行は無い。
+  assert.deepEqual(listedCandidates(candidates, false, true), {
+    top: candidates,
+    outside: null,
+    yielding: null,
+  });
 });
 
 test("each decision builds its candidates once", () => {

@@ -1,8 +1,8 @@
-import { jobFinished } from "@epsilon-reviewer/protocol/model";
-import { useEffect, useState } from "react";
 import { JOB_POLL_INTERVAL_MS } from "@epsilon-reviewer/protocol/commands";
 import type { JobSnapshot } from "@epsilon-reviewer/protocol/model";
+import { jobFinished } from "@epsilon-reviewer/protocol/model";
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
+import { useEffect, useState } from "react";
 import { ApiError } from "../../api/errors";
 import { api } from "../../api/platform";
 

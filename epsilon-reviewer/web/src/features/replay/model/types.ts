@@ -1,12 +1,10 @@
-import type {
-  ModelInfo,
-  RecordSummary,
-} from "@epsilon-reviewer/protocol/model";
+import type { RecordSummary } from "@epsilon-reviewer/protocol/model";
 import type {
   ActionType,
   CandidateSet,
   EventKind,
   PlayerState,
+  ResultModel,
   RoundOutcome,
   StateDelta,
   TableState,
@@ -17,7 +15,8 @@ import type {
 export interface ReplayModel {
   readonly resultId: string;
   readonly createdAt: string;
-  readonly model: ModelInfo;
+  /** 解析したモデル。報酬（reward）があれば、損失はその単位で出す。 */
+  readonly model: ResultModel;
   readonly record: RecordSummary;
   /** 価値を推定するモデルで、表示に使う温度。温度が無ければ、候補の値は確率。 */
   readonly temperature: number | undefined;

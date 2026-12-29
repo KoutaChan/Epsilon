@@ -14,16 +14,17 @@ import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Range;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.reviewer.api.Reviewer;
+import com.epsilon.reviewer.api.ReviewerConfig;
+import com.epsilon.reviewer.api.ReviewerSettings;
 import com.epsilon.reviewer.error.ErrorBody;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.epsilon.reviewer.http.HttpReviewer;
 import com.epsilon.reviewer.http.ServerConfig;
-import com.epsilon.reviewer.json.Json;
 import com.epsilon.reviewer.stdio.FrameReader;
 import com.epsilon.reviewer.stdio.FrameWriter;
 import com.epsilon.reviewer.stdio.StdioHost;
-import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
@@ -48,7 +49,7 @@ public final class Main {
   public sealed interface ReviewerCommand extends Command<ReviewerSettings> permits Serve, Engine {}
 
   /**
-   * HTTP サーバとして動く。SIGTERM か SIGINT で停止を求められるまで、解析を受け付ける。止めるときは、処理中の要求が終わるのを待ってから閉じる。
+   * HTTP サーバとして動く。SIGTERM か SIGINT で停止を求められるまで、解析を受け付ける。止めるときは、処理中のリクエストが終わるのを待ってから閉じる。
    *
    * @param host バインドするアドレス
    * @param port バインドするポート
@@ -175,22 +176,14 @@ public final class Main {
         LOG.error("Could not start the reviewer engine", failure);
         return failed(frames, ErrorBody.of(ErrorCode.SERVER_ERROR));
       }
-      frames.write(event("ready"), null);
+      frames.writeReady();
       new StdioHost(reviewer, new FrameReader(System.in), frames).run();
       return Outcome.ok("standard input closed");
     }
 
     private static Outcome failed(FrameWriter frames, ErrorBody error) throws IOException {
-      JsonObject failed = event("failed");
-      failed.add("error", Json.GSON.toJsonTree(error));
-      frames.write(failed, null);
+      frames.writeFailed(error);
       return new Outcome(Exit.FAILED, "the engine could not start: " + error.code());
-    }
-
-    private static JsonObject event(String name) {
-      JsonObject event = new JsonObject();
-      event.addProperty("event", name);
-      return event;
     }
   }
 

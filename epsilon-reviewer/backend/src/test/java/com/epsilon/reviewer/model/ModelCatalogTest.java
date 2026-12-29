@@ -12,11 +12,16 @@ import com.epsilon.agent.runtime.Precision;
 import com.epsilon.agent.settings.KeyInfo;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RewardUnit;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.FixtureFamily;
 import com.epsilon.reviewer.TestFiles;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.json.Json;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -27,8 +32,11 @@ import java.nio.file.Path;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
@@ -45,6 +53,15 @@ public class ModelCatalogTest {
   /** テスト用の系列と、チェックポイントを使わない系列の入口。 */
   private static final ModelFamilies FAMILIES =
       ModelFamilies.of(List.of(new FixtureFamily(), new RuleBotFamily()));
+
+  /** テスト用の系列と、価値を出す系列（PRISM）を名乗るテスト用の入口。 */
+  private static final ModelFamilies VALUED =
+      ModelFamilies.of(List.of(new FixtureFamily(), new FixtureFamily(Series.PRISM)));
+
+  private static final String TENHOU =
+      "{\"unit\":\"TENHOU_PT\",\"scale\":135.0,\"ranks\":[90.0,45.0,0.0,-135.0]}";
+  private static final String RANK =
+      "{\"unit\":\"RANK\",\"scale\":1.5,\"ranks\":[1.5,0.5,-0.5,-1.5]}";
 
   private Path directory;
 
@@ -259,6 +276,139 @@ public class ModelCatalogTest {
     Assert.assertTrue(
         both.contains("models[0].options.temperature") && both.contains("models[1].options.device"),
         both);
+  }
+
+  /**
+   * モデルが学んだ報酬は、チェックポイントが持てばそれを、無ければ models.json に書いた報酬を使う。両方に同じ報酬があってもよい。
+   * どちらにも無ければ、一覧の項目は報酬のフィールドを持たない。価値を出さない系列のモデルは、チェックポイントの報酬を読まない。
+   */
+  @Test
+  public void rewardsComeFromTheCheckpointOrTheCatalog() throws IOException {
+    rewarded("learned", TENHOU);
+    rewarded("unreadable", "{\"unit\":\"TENHOU_PT\"}");
+    String prism = Series.PRISM.id();
+    String rank = "\"reward\":" + RANK;
+    ModelCatalog catalog =
+        ModelCatalog.load(
+            write(
+                "{\"models\":["
+                    + model("learned", "learned", prism, null)
+                    + ","
+                    + model(
+                        "both",
+                        "learned",
+                        prism,
+                        "\"reward\":{\"unit\":\"TENHOU_PT\",\"scale\":135,\"ranks\":[90,45,0,-135]}")
+                    + ","
+                    + model("written", "checkpoint", prism, rank)
+                    + ","
+                    + model("silent", "checkpoint", prism, null)
+                    + ","
+                    + model("unreadable", "unreadable", prism, rank)
+                    + ","
+                    + model("absent", "absent", prism, rank)
+                    + ","
+                    + model("policy", "learned", SERIES, null)
+                    + "]}"),
+            VALUED);
+    RankReward tenhou = new RankReward(RewardUnit.TENHOU_PT, 135, List.of(90.0, 45.0, 0.0, -135.0));
+    RankReward average = new RankReward(RewardUnit.RANK, 1.5, List.of(1.5, 0.5, -0.5, -1.5));
+    List<CatalogModel> models = catalog.view().models();
+    Assert.assertEquals(
+        models.stream().map(CatalogModel::reward).toList(),
+        Arrays.asList(tenhou, tenhou, average, null, average, average, null));
+    Assert.assertEquals(
+        models.stream().map(CatalogModel::available).toList(),
+        List.of(true, true, true, true, false, false, true));
+    JsonArray json =
+        JsonParser.parseString(new String(Json.write(catalog.view()), StandardCharsets.UTF_8))
+            .getAsJsonObject()
+            .getAsJsonArray("models");
+    String learned =
+        "{\"modelId\":\"learned\",\"revision\":\"r1\",\"displayName\":\"Model\","
+            + "\"version\":\"1\",\"seats\":4,\"available\":true";
+    Assert.assertEquals(json.get(0).toString(), learned + ",\"reward\":" + TENHOU + "}");
+    Assert.assertEquals(json.get(3).toString(), learned.replace("learned", "silent") + "}");
+    Assert.assertEquals(catalog.require(new ModelKey("written", "r1")).reward(), average);
+    catalog.markChanged(new ModelKey("learned", "r1"));
+    Assert.assertFalse(catalog.view().models().getFirst().available());
+    Assert.assertEquals(catalog.view().models().getFirst().reward(), tenhou);
+  }
+
+  /** models.json に書いた報酬がチェックポイントの報酬と違えば、起動を失敗させる。誤りは、項目のキーのパスとチェックポイントの報酬を書く。 */
+  @Test
+  public void aRewardThatDiffersFromTheCheckpointStopsTheStart() throws IOException {
+    rewarded("learned", TENHOU);
+    String prism = Series.PRISM.id();
+    Path file =
+        write(
+            "{\"models\":["
+                + model("silent", "checkpoint", prism, null)
+                + ","
+                + model("differs", "learned", prism, "\"reward\":" + RANK)
+                + "]}");
+    List<String> problems =
+        Assert.expectThrows(SettingsException.class, () -> ModelCatalog.load(file, VALUED))
+            .problems();
+    Assert.assertEquals(problems.size(), 1, problems.toString());
+    String problem = problems.getFirst();
+    Assert.assertTrue(problem.contains("models[1].reward"), problem);
+    Assert.assertTrue(problem.contains("models.json"), problem);
+    Assert.assertTrue(problem.contains("TENHOU_PT"), problem);
+  }
+
+  /** models.json の報酬の形の誤りは起動を失敗させ、誤りはキーのパスを書く。価値を出さない系列のモデルには報酬を書けない。 */
+  @Test
+  public void malformedRewardsStopTheStart() {
+    Map<String, List<String>> cases = new LinkedHashMap<>();
+    String ranks = "\"ranks\":[90,45,0,-135]";
+    cases.put(
+        "{\"unit\":\"TENHOU\",\"scale\":135," + ranks + "}",
+        List.of("models[0].reward.unit=TENHOU", "TENHOU_PT", "RANK"));
+    cases.put("{\"unit\":\"TENHOU_PT\"," + ranks + "}", List.of("models[0].reward.scale"));
+    cases.put("{\"scale\":135," + ranks + "}", List.of("models[0].reward.unit"));
+    cases.put("{\"unit\":\"TENHOU_PT\",\"scale\":135}", List.of("models[0].reward.ranks"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":0," + ranks + "}",
+        List.of("models[0].reward", "must be positive"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":90," + ranks + "}",
+        List.of("models[0].reward", "within the scale"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":135,\"ranks\":[45,90,0,-135]}",
+        List.of("models[0].reward", "must not increase"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":135,\"ranks\":[]}",
+        List.of("models[0].reward", "one number per rank"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":135,\"ranks\":[135,0,-135]}",
+        List.of("models[0].reward.ranks", "expected 4 ranks for TENHOU_4P"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":135," + ranks + ",\"note\":1}",
+        List.of("models[0].reward.note"));
+    cases.put(
+        "{\"unit\":\"TENHOU_PT\",\"scale\":\"x\"," + ranks + "}",
+        List.of("models[0].reward.scale"));
+    cases.forEach(
+        (reward, expected) -> {
+          String problems =
+              problems(
+                  "{\"models\":["
+                      + model("a", "checkpoint", Series.PRISM.id(), "\"reward\":" + reward)
+                      + "]}");
+          for (String part : expected) Assert.assertTrue(problems.contains(part), problems);
+        });
+    String policy =
+        problems("{\"models\":[" + model("a", "checkpoint", SERIES, "\"reward\":" + TENHOU) + "]}");
+    Assert.assertTrue(policy.contains("models[0].reward"), policy);
+    Assert.assertTrue(policy.contains("takes no reward"), policy);
+  }
+
+  /** 報酬を持つチェックポイントを作る。 */
+  private void rewarded(String name, String reward) throws IOException {
+    Path checkpoint = Files.createDirectory(directory.resolve(name));
+    Files.writeString(checkpoint.resolve("weights.bin"), "w");
+    Files.writeString(checkpoint.resolve(FixtureFamily.REWARD), reward);
   }
 
   @Test

@@ -1,13 +1,12 @@
-import { SCENARIO_WARNING_CODES } from "@epsilon-reviewer/protocol/model";
-import test from "node:test";
-import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { runnerImport } from "vite";
 import {
   CLIENT_ERROR_CODES,
   SERVER_ERROR_CODES,
 } from "@epsilon-reviewer/protocol/errors";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
 
 // catalog.ts は import.meta.glob で言語のファイルを集めるので、Vite のモジュールランナーで読み込む。
 const web = fileURLToPath(new URL("../../", import.meta.url));
@@ -93,37 +92,4 @@ test("errors map to their message key and anything else to operation_failed", ()
     new DOMException("closed", "AbortError"),
   ])
     assert.equal(catalog.errorKey(error), "errors.operation_failed");
-});
-
-test("scenario warning summaries, details and kita hints resolve in en and ja", () => {
-  const keys = [
-    ...SCENARIO_WARNING_CODES.flatMap((code) => [
-      `scenario.warning.${code}`,
-      `scenario.warningShort.${code}`,
-    ]),
-    ...["furiten_discard", "furiten_temporary", "furiten_riichi"].flatMap((code) => [
-      `scenario.warning.${code}`,
-      `scenario.warningShort.${code}`,
-    ]),
-    "scenario.warningsTitle",
-    "scenario.warningDetails",
-    "scenario.kitaEditFailed",
-    "scenario.nukiReasonFull",
-    "scenario.nukiReasonReserved",
-    "scenario.nukiReasonWall",
-    "scenario.nukiReasonNoDraw",
-    "scenario.nukiReasonResponse",
-  ];
-  for (const lang of ["en", "ja"]) {
-    const t = catalog.translator(lang);
-    for (const key of keys) {
-      const text = t(key, { name: "Alice", seat: "East" });
-      assert.doesNotMatch(text, /\{[^}]+\}/, `Unresolved ${key} for ${lang}`);
-      if (/^scenario\.warning\.(double_riichi|ippatsu)/.test(key)) {
-        assert.match(text, /Alice/);
-        assert.match(text, /East/);
-      }
-      assert.ok(text && text !== key, `Missing key ${key} for ${lang}`);
-    }
-  }
 });

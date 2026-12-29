@@ -1,7 +1,7 @@
 package com.epsilon.reviewer.api;
 
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.reviewer.engine.scenario.ScenarioWarning;
+import com.epsilon.mahjong.rules.RewardUnit;
 import com.epsilon.reviewer.error.ErrorCode;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,8 +16,9 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
- * protocol/commands.ts の COMMANDS、protocol/errors.ts の SERVER_ERROR_CODES、protocol/result.ts の
- * ACTION_TYPES、protocol/model.ts の SCENARIO_WARNING_CODES を読み、Java の各 enum と並びの順も中身も一致することを確かめる。
+ * protocol/commands.ts の COMMANDS と protocol/errors.ts の SERVER_ERROR_CODES を読み、Java の Command と
+ * ErrorCode と、並びの順も中身も一致することを確かめる。行動の種類（ACTION_TYPES）と報酬の単位（REWARD_UNITS）も、Java の enum と
+ * 並びの順も中身も一致することを確かめる。
  */
 public class ProtocolContractTest {
   private static final Path PROTOCOL = Path.of("..", "protocol");
@@ -30,6 +31,7 @@ public class ProtocolContractTest {
   private static final Pattern REQUEST = Pattern.compile("^    request: \"(\\w+)\",$");
   private static final Pattern RESPONSE = Pattern.compile("^    response: \"(\\w+)\",$");
   private static final Pattern CODE = Pattern.compile("^  \"(\\w+)\",$");
+  private static final Pattern QUOTED = Pattern.compile("\"(\\w+)\"");
 
   @Test
   public void commandsMatchTheProtocolTable() throws IOException {
@@ -40,8 +42,9 @@ public class ProtocolContractTest {
     for (Command command : Command.values()) {
       Spec spec = specs.get(command.ordinal());
       String where = command.wireName();
-      Assert.assertEquals(command.httpMethod(), spec.method(), where);
-      Assert.assertEquals(command.httpPath(), spec.path(), where);
+      Assert.assertEquals(
+          command.http().map(Command.Http::method).orElse(null), spec.method(), where);
+      Assert.assertEquals(command.http().map(Command.Http::path).orElse(null), spec.path(), where);
       Assert.assertEquals(command.stdio(), spec.stdio(), where);
       Assert.assertEquals(
           command.access().stream().map(access -> lower(access.name())).toList(),
@@ -66,17 +69,26 @@ public class ProtocolContractTest {
   }
 
   @Test
-  public void scenarioWarningCodesMatchTheProtocol() throws IOException {
+  public void rewardUnitsMatchTheRules() throws IOException {
     Assert.assertEquals(
-        strings("model.ts", "SCENARIO_WARNING_CODES"),
-        Arrays.stream(ScenarioWarning.Code.values()).map(ScenarioWarning.Code::wire).toList());
+        strings("model.ts", "REWARD_UNITS"),
+        Arrays.stream(RewardUnit.values()).map(Enum::name).toList());
   }
 
+  /** 文字列の並びの定数を読む。1 行に 1 つずつ書いた形と、全体を 1 行に書いた形のどちらでも読む。 */
   private static List<String> strings(String file, String name) throws IOException {
     List<String> lines = Files.readAllLines(PROTOCOL.resolve(file));
-    int start = lines.indexOf("export const " + name + " = [");
-    Assert.assertTrue(start >= 0, name);
+    String open = "export const " + name + " = [";
     List<String> codes = new ArrayList<>();
+    for (String line : lines) {
+      if (line.startsWith(open) && line.endsWith("] as const;")) {
+        Matcher quoted = QUOTED.matcher(line.substring(open.length()));
+        while (quoted.find()) codes.add(quoted.group(1));
+        return codes;
+      }
+    }
+    int start = lines.indexOf(open);
+    Assert.assertTrue(start >= 0, name);
     for (int i = start + 1; !lines.get(i).equals("] as const;"); i++) {
       Matcher code = CODE.matcher(lines.get(i));
       Assert.assertTrue(code.matches(), lines.get(i));

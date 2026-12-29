@@ -1,5 +1,5 @@
-import { actionMessage } from "../../../language/actionMessages.ts";
 import { BACK } from "../../../components/tileAssets.ts";
+import { actionMessage } from "../../../language/actionMessages.ts";
 import type { MessageKey } from "../../../language/catalog.ts";
 import type { ReplayStage } from "./timeline.ts";
 import type { EventSnapshot, PlayerSnapshot, Snapshot } from "./types.ts";

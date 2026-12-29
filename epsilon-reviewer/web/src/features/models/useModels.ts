@@ -1,9 +1,9 @@
-import { useCallback, useState } from "react";
 import type {
   CatalogModel,
   ModelCatalog,
   ModelKey,
 } from "@epsilon-reviewer/protocol/model";
+import { useCallback, useState } from "react";
 import { api } from "../../api/platform";
 import { useResource, type ResourceState } from "../../hooks/useResource";
 import { modelFor, scenarioAvailable } from "./availability";

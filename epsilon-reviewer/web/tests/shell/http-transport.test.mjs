@@ -1,6 +1,6 @@
-import test from "node:test";
-import assert from "node:assert/strict";
 import { COMMANDS } from "@epsilon-reviewer/protocol/commands";
+import assert from "node:assert/strict";
+import test from "node:test";
 import { ApiError } from "../../src/api/errors.ts";
 import { httpTransport } from "../../src/api/httpTransport.ts";
 
@@ -29,6 +29,11 @@ const ROUTES = {
     request: { resultId: id },
     method: "POST",
     path: `/api/results/${id}/record`,
+  },
+  discardRecord: {
+    request: { recordId: id },
+    method: "DELETE",
+    path: `/api/records/${id}`,
   },
   startAnalysis: {
     request: { recordId: id, modelId: "prism", revision: "v551" },

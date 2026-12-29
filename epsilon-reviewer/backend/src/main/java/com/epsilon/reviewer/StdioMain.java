@@ -6,9 +6,7 @@ import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Toml;
 import com.epsilon.reviewer.error.ErrorBody;
 import com.epsilon.reviewer.error.ErrorCode;
-import com.epsilon.reviewer.json.Json;
 import com.epsilon.reviewer.stdio.FrameWriter;
-import com.google.gson.JsonObject;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -78,11 +76,8 @@ public final class StdioMain {
   }
 
   private static void fail(PrintStream frames, ErrorBody error) {
-    JsonObject failed = new JsonObject();
-    failed.addProperty("event", "failed");
-    failed.add("error", Json.GSON.toJsonTree(error));
     try {
-      new FrameWriter(frames).write(failed, null);
+      new FrameWriter(frames).writeFailed(error);
     } catch (IOException ignored) {
       // 読む側がいなければ、終了コード 1 だけを残す。
     }

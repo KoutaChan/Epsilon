@@ -1,6 +1,6 @@
 package com.epsilon.reviewer.model;
 
-import com.epsilon.reviewer.engine.format.ModelInfo;
+import com.epsilon.reviewer.document.ModelInfo;
 
 /** モデルの 1 つのバージョン（モデルの名前と revision の組）を指すキー。 */
 public record ModelKey(String modelId, String revision) {

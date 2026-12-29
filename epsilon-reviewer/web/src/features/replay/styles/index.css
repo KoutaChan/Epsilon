@@ -1,0 +1,15 @@
+/*
+ * 再生の画面の CSS。同じ強さの規則は後に読んだものが効くので、結果の画面、卓の部品の基本、画面の形ごとの配置、
+ * もしもの順に読む。
+ */
+@import "./outcome.css";
+@import "./base.css";
+@import "./dora.css";
+@import "./playback.css";
+@import "./nameTags.css";
+@import "./review.css";
+@import "./notices.css";
+@import "./desktop.css";
+@import "./sidebar.css";
+@import "./phone.css";
+@import "./scenario.css";

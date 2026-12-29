@@ -14,10 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,17 +68,17 @@ public final class ModelRegistry implements AutoCloseable {
         open.put(key, model);
         opener = true;
       }
-      model.leases++;
+      model.lend();
     }
     try {
-      if (opener) model.policy.complete(openPolicy(model.entry));
-      else awaitOpen(model);
+      if (opener) model.opened(openPolicy(model.entry()));
+      else model.await();
     } catch (RuntimeException | Error failure) {
       synchronized (this) {
-        model.leases--;
+        model.withdraw();
         if (opener) open.remove(key, model);
       }
-      if (opener) model.policy.completeExceptionally(failure);
+      if (opener) model.failed(failure);
       throw failure;
     }
     trim();
@@ -96,13 +93,12 @@ public final class ModelRegistry implements AutoCloseable {
       open.values()
           .removeIf(
               model -> {
-                boolean expired =
-                    model.leases == 0 && model.policy.isDone() && now - model.lastUsed > idleNanos;
+                boolean expired = model.idle() && now - model.lastUsed() > idleNanos;
                 if (expired) idle.add(model);
                 return expired;
               });
     }
-    idle.forEach(ModelRegistry::closePolicy);
+    idle.forEach(ModelRegistry::close);
     trim();
   }
 
@@ -114,27 +110,15 @@ public final class ModelRegistry implements AutoCloseable {
       models = new ArrayList<>(open.values());
       open.clear();
     }
-    models.forEach(ModelRegistry::closePolicy);
+    models.forEach(ModelRegistry::close);
   }
 
   /** 貸し出しを返し、開きすぎた分を減らす。 */
   void release(OpenModel model) {
     synchronized (this) {
-      model.leases--;
-      model.lastUsed = System.nanoTime();
+      model.returned();
     }
     trim();
-  }
-
-  private void awaitOpen(OpenModel model) {
-    try {
-      model.policy.get();
-    } catch (InterruptedException failure) {
-      Thread.currentThread().interrupt();
-      throw new ReviewerException(ErrorCode.SHUTTING_DOWN);
-    } catch (ExecutionException failure) {
-      throw new ReviewerException(ErrorCode.MODEL_UNAVAILABLE);
-    }
   }
 
   private Policy openPolicy(ModelEntry entry) {
@@ -195,37 +179,22 @@ public final class ModelRegistry implements AutoCloseable {
       while (open.size() > maxOpen) {
         OpenModel oldest = null;
         for (OpenModel model : open.values())
-          if (model.leases == 0
-              && model.policy.isDone()
-              && (oldest == null || model.lastUsed < oldest.lastUsed)) oldest = model;
+          if (model.idle() && (oldest == null || model.lastUsed() < oldest.lastUsed()))
+            oldest = model;
         if (oldest == null) break;
-        open.remove(oldest.entry.key());
+        open.remove(oldest.entry().key());
         closing.add(oldest);
       }
     }
-    closing.forEach(ModelRegistry::closePolicy);
+    closing.forEach(ModelRegistry::close);
   }
 
-  private static void closePolicy(OpenModel model) {
-    if (model.policy.state() != CompletableFuture.State.SUCCESS) return;
+  private static void close(OpenModel model) {
+    ModelKey key = model.entry().key();
     try {
-      model.policy.resultNow().close();
-      LOG.info("Closed model {} {}.", model.entry.key().modelId(), model.entry.key().revision());
+      if (model.close()) LOG.info("Closed model {} {}.", key.modelId(), key.revision());
     } catch (RuntimeException failure) {
-      LOG.warn("Could not close the model {}.", model.entry.key().modelId(), failure);
-    }
-  }
-
-  /** 開いたモデル 1 つ。{@code leases} と {@code lastUsed} の読み書きは、レジストリで同期する。 */
-  static final class OpenModel {
-    final ModelEntry entry;
-    final ReentrantLock evaluation = new ReentrantLock(true);
-    final CompletableFuture<Policy> policy = new CompletableFuture<>();
-    int leases;
-    long lastUsed = System.nanoTime();
-
-    OpenModel(ModelEntry entry) {
-      this.entry = entry;
+      LOG.warn("Could not close the model {}.", key.modelId(), failure);
     }
   }
 }

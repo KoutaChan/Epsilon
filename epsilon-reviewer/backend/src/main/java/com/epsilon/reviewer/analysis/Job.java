@@ -1,8 +1,8 @@
 package com.epsilon.reviewer.analysis;
 
-import com.epsilon.reviewer.engine.review.JobControl;
 import com.epsilon.reviewer.error.ErrorBody;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.JobId;
+import com.epsilon.reviewer.id.OwnerId;
 import java.time.Instant;
 
 /**
@@ -10,8 +10,8 @@ import java.time.Instant;
  * 終わった後も設定の時間だけ覚えておくので、牌譜とモデルは持たない。それらを持つのは worker に渡すタスクだけで、実行が終われば解放する。
  */
 final class Job implements JobControl {
-  final JobId id = JobId.random();
-  final OwnerId owner;
+  private final JobId id = JobId.random();
+  private final OwnerId owner;
   private volatile boolean cancelRequested;
   private volatile int progress;
   private JobStatus status = JobStatus.QUEUED;
@@ -21,6 +21,14 @@ final class Job implements JobControl {
 
   Job(OwnerId owner) {
     this.owner = owner;
+  }
+
+  JobId id() {
+    return id;
+  }
+
+  OwnerId owner() {
+    return owner;
   }
 
   @Override

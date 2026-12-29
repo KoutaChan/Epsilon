@@ -1,18 +1,13 @@
 package com.epsilon.reviewer.record;
 
-import com.epsilon.reviewer.engine.load.LoadedRecord;
-import com.epsilon.reviewer.engine.load.RecordLoader;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.store.OwnerId;
-import com.epsilon.reviewer.store.ResultId;
-import com.epsilon.reviewer.store.ResultMeta;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.store.ResultStore;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 
 /**
@@ -68,16 +63,7 @@ public final class RecordImporter {
    * @throws ReviewerException result_not_found・too_many_records
    */
   public ImportedRecord importStored(OwnerId owner, ResultId id) {
-    ResultMeta meta = store.find(owner, id);
-    byte[] bytes;
-    try {
-      bytes = store.readRecord(meta);
-    } catch (NoSuchFileException failure) {
-      throw new ReviewerException(ErrorCode.RESULT_NOT_FOUND);
-    } catch (IOException failure) {
-      throw new UncheckedIOException(failure);
-    }
-    return prepare(owner, bytes);
+    return prepare(owner, store.readRecord(store.find(owner, id)));
   }
 
   private ImportedRecord prepare(OwnerId owner, byte[] bytes) {

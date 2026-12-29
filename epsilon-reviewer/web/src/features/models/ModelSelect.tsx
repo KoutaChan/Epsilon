@@ -1,8 +1,8 @@
+import type { CatalogModel } from "@epsilon-reviewer/protocol/model";
 import { ChevronDown, Cpu, RefreshCw } from "lucide-react";
 import { errorKey } from "../../language/catalog";
 import { modelKey, modelLabel } from "../../language/format";
 import { useLanguage } from "../../language/LanguageProvider";
-import type { CatalogModel } from "@epsilon-reviewer/protocol/model";
 import type { Models } from "./useModels";
 
 /**

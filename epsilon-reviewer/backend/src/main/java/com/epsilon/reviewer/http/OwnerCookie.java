@@ -1,6 +1,6 @@
 package com.epsilon.reviewer.http;
 
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
 import com.sun.net.httpserver.HttpExchange;
 import java.security.SecureRandom;
 import java.util.Base64;

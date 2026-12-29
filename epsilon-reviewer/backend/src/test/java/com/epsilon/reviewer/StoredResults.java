@@ -1,6 +1,6 @@
 package com.epsilon.reviewer;
 
-import com.epsilon.reviewer.store.ResultId;
+import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.store.StoreLayout;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;

@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
 import { ArrowRight, Link, LoaderCircle, Upload } from "lucide-react";
+import { useRef, useState } from "react";
 import { useLanguage } from "../../language/LanguageProvider";
 import { choosableSeats } from "../models/availability";
 import { ModelSelect } from "../models/ModelSelect";

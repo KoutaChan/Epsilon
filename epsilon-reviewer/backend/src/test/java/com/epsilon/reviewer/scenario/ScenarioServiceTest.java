@@ -2,19 +2,17 @@ package com.epsilon.reviewer.scenario;
 
 import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.reviewer.FixtureFamily;
-import com.epsilon.reviewer.Reviewer;
-import com.epsilon.reviewer.ReviewerConfig;
 import com.epsilon.reviewer.StoredResults;
 import com.epsilon.reviewer.TestFiles;
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.engine.Format6;
-import com.epsilon.reviewer.engine.TestEdits;
-import com.epsilon.reviewer.engine.scenario.ScenarioQuery;
+import com.epsilon.reviewer.api.Reviewer;
+import com.epsilon.reviewer.api.ReviewerConfig;
+import com.epsilon.reviewer.document.ResultReader;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.id.ResultId;
 import com.epsilon.reviewer.model.ModelCatalog;
 import com.epsilon.reviewer.model.ModelRegistry;
-import com.epsilon.reviewer.store.ResultId;
 import com.epsilon.reviewer.store.ResultMeta;
 import com.epsilon.reviewer.store.ResultStore;
 import com.epsilon.reviewer.store.StoreLayout;
@@ -68,7 +66,7 @@ public class ScenarioServiceTest {
       fixture = TestReviewer.analyze(reviewer, TestReviewer.OWNER, TestReviewer.FIXTURE);
       held = TestReviewer.analyze(reviewer, TestReviewer.OWNER, TestReviewer.HELD);
     }
-    Format6.Located decision =
+    ResultReader.Located decision =
         firstChoice(StoredResults.read(config.data(), fixture, StoreLayout.DOCUMENT));
     query =
         new ScenarioQuery(
@@ -145,9 +143,10 @@ public class ScenarioServiceTest {
   public void answersTheStoredDecisionAndForgetsDeletedResults() throws Exception {
     var scenarios = new ScenarioService(catalog, models, store);
     ResultMeta meta = store.find(TestReviewer.OWNER, deletable);
-    Format6.Located decision = firstChoice(store.readDocument(meta));
+    ResultReader.Located decision =
+        firstChoice(store.readDocument(meta, ErrorCode.RESULT_NOT_FOUND));
     Assert.assertEquals(
-        Format6.candidateSet(scenarios.evaluate(meta, query)), decision.step().candidateSet());
+        ResultReader.candidateSet(scenarios.evaluate(meta, query)), decision.step().candidateSet());
     store.delete(TestReviewer.OWNER, deletable);
     Assert.assertNotNull(scenarios.evaluate(meta, query), "the cached record still answers");
     scenarios.forget(deletable);
@@ -278,7 +277,7 @@ public class ScenarioServiceTest {
         JsonParser.parseString(new String(StoredResults.gunzip(gzip), StandardCharsets.UTF_8))
             .getAsJsonObject();
     JsonArray candidates =
-        Format6.decode(document).decisions().stream()
+        ResultReader.decode(document).decisions().stream()
             .filter(
                 located ->
                     located.round() == query.round()
@@ -297,10 +296,10 @@ public class ScenarioServiceTest {
         Assert.expectThrows(ReviewerException.class, action).code(), ErrorCode.BUSY);
   }
 
-  private static Format6.Located firstChoice(byte[] gzip) throws IOException {
+  private static ResultReader.Located firstChoice(byte[] gzip) throws IOException {
     try (var in = new GZIPInputStream(new ByteArrayInputStream(gzip))) {
       var document =
-          Format6.decode(
+          ResultReader.decode(
               JsonParser.parseString(new String(in.readAllBytes(), StandardCharsets.UTF_8))
                   .getAsJsonObject());
       return document.decisions().stream()

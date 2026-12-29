@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useLanguage } from "../language/LanguageProvider";
 
 /** モーダルのダイアログ。表示したときに showModal で開き、閉じたらフォーカスを元の要素へ戻す。Esc と背景のクリックでは onClose を呼ぶ。 */

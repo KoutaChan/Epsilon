@@ -2,11 +2,9 @@ package com.epsilon.reviewer.record;
 
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.TestFiles;
-import com.epsilon.reviewer.engine.load.LoadedRecord;
-import com.epsilon.reviewer.engine.load.RecordLoader;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.OwnerId;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -38,6 +36,27 @@ public class PreparedRecordsTest {
     bytes.add(OWNER, RECORD, new byte[100 * 1024 * 1024]);
     refused(() -> bytes.add(OTHER, RECORD, new byte[29 * 1024 * 1024]), ErrorCode.TOO_MANY_RECORDS);
     bytes.add(OTHER, RECORD, new byte[28 * 1024 * 1024]);
+  }
+
+  @Test
+  public void discardOnlyFreesTheOwnersWaitingRecord() {
+    var records = new PreparedRecords();
+    PreparedRecord waiting = records.add(OWNER, RECORD, BYTES);
+    PreparedRecord queued = records.add(OWNER, RECORD, BYTES);
+    records.take(OWNER, queued.id());
+    for (int i = 2; i < PreparedRecords.PER_OWNER; i++) records.add(OWNER, RECORD, BYTES);
+
+    records.discard(OTHER, waiting.id());
+    records.discard(OWNER, queued.id());
+    refused(() -> records.add(OWNER, RECORD, BYTES), ErrorCode.TOO_MANY_RECORDS);
+
+    records.discard(OWNER, waiting.id());
+    records.discard(OWNER, waiting.id());
+    refused(() -> records.take(OWNER, waiting.id()), ErrorCode.RECORD_EXPIRED);
+    records.add(OWNER, RECORD, BYTES);
+    refused(() -> records.add(OWNER, RECORD, BYTES), ErrorCode.TOO_MANY_RECORDS);
+    records.release(queued);
+    records.add(OWNER, RECORD, BYTES);
   }
 
   @Test

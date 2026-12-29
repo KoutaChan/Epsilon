@@ -1,16 +1,17 @@
 package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.policy.ModelFamilies;
+import com.epsilon.agent.policy.ModelFamily;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.settings.Json;
 import com.epsilon.agent.settings.Layer;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,9 +27,11 @@ import org.slf4j.LoggerFactory;
 /**
  * 起動時に models.json から読んだモデルの一覧。ファイルの形は {@link ModelsFile} で、設定ファイルと同じ仕組みで読む。知らないフィールド、
  * 型や範囲の誤り、知らない系列やルール、重複、一覧に無い既定のモデル、1 つのルールに 2 つの既定のモデルがあれば、誤りを全て集めてから
- * 起動を失敗させる。使えるかどうかは、
- * 中身のハッシュを作らずに決める。画面に出すカタログは作っておき、使えるかどうかが変わったときだけ作り直す。チェックポイントの
- * 相対パスは、models.json のあるフォルダーを起点にする。
+ * 起動を失敗させる。使えるかどうかは、中身のハッシュを作らずに決める。画面に出すカタログは作っておき、使えるかどうかが変わったときだけ
+ * 作り直す。チェックポイントの相対パスは、models.json のあるフォルダーを起点にする。
+ *
+ * <p>モデルが学んだ報酬は、チェックポイントが持っていればそれを、無ければ models.json に書いた報酬を使う。両方にあって違えば、
+ * models.json の誤りとして起動を失敗させる。
  */
 public final class ModelCatalog {
   private static final Logger LOG = LoggerFactory.getLogger(ModelCatalog.class);
@@ -59,47 +62,43 @@ public final class ModelCatalog {
   /**
    * models.json を読む。チェックポイントを読めないモデルと、その系列を扱うクラスがクラスパスに無いモデルは、起動を止めずに使えないモデルとして載せる。
    *
-   * @throws SettingsException models.json の形が正しくないとき（誤り 1 つを 1 行に書き、キーのパスと書いた場所を添える）
+   * @throws SettingsException models.json の形が正しくないとき、または models.json に書いた報酬がチェックポイントの報酬と違うとき
+   *     （誤り 1 つを 1 行に書き、キーのパスと書いた場所を添える）
    * @throws IOException models.json が読めないとき
    */
   public static ModelCatalog load(Path modelsJson, ModelFamilies families) throws IOException {
-    if (Files.size(modelsJson) > FILE_LIMIT)
-      throw new SettingsException(
-          List.of(
-              "Model catalog " + modelsJson + " exceeds the limit of " + FILE_LIMIT + " bytes"));
-    String origin = modelsJson.toString();
-    Node.Table tree = Json.read(Files.readString(modelsJson, StandardCharsets.UTF_8), origin);
-    ModelsFile file =
-        Settings.bind(
-                ModelsFile.class, List.of(new Layer(origin, Layer.Source.FILE, tree, List.of())))
-            .value();
+    ModelsFile file = read(modelsJson);
     Path base = modelsJson.toAbsolutePath().getParent();
     Map<ModelKey, ModelEntry> entries = new LinkedHashMap<>();
     Map<ModelKey, CheckpointFingerprint> fingerprints = new HashMap<>();
-    for (ModelsFile.Model model : file.models()) {
+    List<String> problems = new ArrayList<>();
+    for (int index = 0; index < file.models().size(); index++) {
+      ModelsFile.Model model = file.models().get(index);
       ModelKey key = model.key();
       Series series = Series.ofId(model.series());
       Path checkpoint =
           model.checkpoint() == null ? null : base.resolve(model.checkpoint()).normalize();
-      boolean available = true;
-      if (families.find(series).isEmpty()) {
-        available = false;
-        LOG.warn(
-            "Model {} {} has no model family for series {}.",
-            key.modelId(),
-            key.revision(),
-            series.id());
-      } else if (checkpoint != null)
-        try {
-          fingerprints.put(key, CheckpointFingerprint.of(checkpoint));
-        } catch (IOException | UncheckedIOException failure) {
-          available = false;
-          LOG.warn(
-              "Model {} {} has an unreadable checkpoint: {}",
-              key.modelId(),
-              key.revision(),
-              failure.toString());
+      RankReward reward = model.reward() == null ? null : model.reward().value();
+      Optional<ModelFamily> family = family(key, series, families);
+      boolean available = family.isPresent();
+      if (available && checkpoint != null) {
+        Optional<Registered> registered = register(key, series, family.get(), checkpoint);
+        available = registered.isPresent();
+        if (available) {
+          fingerprints.put(key, registered.get().fingerprint());
+          RankReward learned = registered.get().reward().orElse(reward);
+          if (reward != null && !reward.equals(learned)) {
+            problems.add(
+                "Invalid setting models["
+                    + index
+                    + "].reward at "
+                    + modelsJson
+                    + ": differs from the reward of the checkpoint, "
+                    + learned);
+          }
+          reward = learned;
         }
+      }
       entries.put(
           key,
           new ModelEntry(
@@ -112,11 +111,65 @@ public final class ModelCatalog {
               model.variant(),
               model.sha256(),
               model.options().temperature(),
+              reward,
               available));
     }
+    if (!problems.isEmpty()) throw new SettingsException(problems);
     List<ModelKey> defaultModels =
         file.defaultModels().stream().map(ModelsFile.Reference::key).toList();
     return new ModelCatalog(entries, fingerprints, defaultModels);
+  }
+
+  /** models.json を、設定ファイルと同じ仕組みで {@link ModelsFile} に読む。 */
+  private static ModelsFile read(Path modelsJson) throws IOException {
+    if (Files.size(modelsJson) > FILE_LIMIT)
+      throw new SettingsException(
+          List.of(
+              "Model catalog " + modelsJson + " exceeds the limit of " + FILE_LIMIT + " bytes"));
+    String origin = modelsJson.toString();
+    Node.Table tree = Json.read(Files.readString(modelsJson, StandardCharsets.UTF_8), origin);
+    return Settings.bind(
+            ModelsFile.class, List.of(new Layer(origin, Layer.Source.FILE, tree, List.of())))
+        .value();
+  }
+
+  /** 系列を扱うクラスの入口。クラスパスに無ければ警告のログを書いて empty を返す。 */
+  private static Optional<ModelFamily> family(ModelKey key, Series series, ModelFamilies families) {
+    Optional<ModelFamily> family = families.find(series);
+    if (family.isEmpty())
+      LOG.warn(
+          "Model {} {} has no model family for series {}.",
+          key.modelId(),
+          key.revision(),
+          series.id());
+    return family;
+  }
+
+  /**
+   * 起動時にチェックポイントから読む物。
+   *
+   * @param reward チェックポイントが持つ、モデルが学んだ報酬。持っていなければ空
+   */
+  private record Registered(CheckpointFingerprint fingerprint, Optional<RankReward> reward) {}
+
+  /**
+   * チェックポイントのフィンガープリントを取り、価値を出す系列ならモデルが学んだ報酬を読む。読めなければ警告のログを書いて empty を返す。
+   */
+  private static Optional<Registered> register(
+      ModelKey key, Series series, ModelFamily family, Path checkpoint) {
+    try {
+      CheckpointFingerprint fingerprint = CheckpointFingerprint.of(checkpoint);
+      Optional<RankReward> reward =
+          ModelEntry.valued(series) ? family.reward(checkpoint) : Optional.empty();
+      return Optional.of(new Registered(fingerprint, reward));
+    } catch (IOException | RuntimeException failure) {
+      LOG.warn(
+          "Model {} {} has an unreadable checkpoint: {}",
+          key.modelId(),
+          key.revision(),
+          failure.toString());
+      return Optional.empty();
+    }
   }
 
   /** models.json を持たないサーバの、空のカタログ。 */
@@ -131,10 +184,7 @@ public final class ModelCatalog {
 
   /** @throws ReviewerException model_unavailable（カタログに無いか、使えないとき） */
   public ModelEntry require(ModelKey key) {
-    ModelEntry entry;
-    synchronized (this) {
-      entry = entries.get(key);
-    }
+    ModelEntry entry = entry(key);
     if (entry == null || !entry.available())
       throw new ReviewerException(ErrorCode.MODEL_UNAVAILABLE);
     return entry;
@@ -160,10 +210,7 @@ public final class ModelCatalog {
    * @throws ReviewerException model_unavailable（カタログにそのモデルが無いとき）
    */
   public ModelKey scenarioModel(ModelKey written) {
-    ModelEntry entry;
-    synchronized (this) {
-      entry = entries.get(written);
-    }
+    ModelEntry entry = entry(written);
     if (entry != null && entry.available()) return written;
     return current(written.modelId())
         .orElseThrow(() -> new ReviewerException(ErrorCode.MODEL_UNAVAILABLE));
@@ -183,6 +230,11 @@ public final class ModelCatalog {
     return fingerprints.get(key);
   }
 
+  /** カタログのモデル。無ければ null。 */
+  private synchronized ModelEntry entry(ModelKey key) {
+    return entries.get(key);
+  }
+
   private CatalogView buildView() {
     List<CatalogModel> models = new ArrayList<>(entries.size());
     for (ModelEntry entry : entries.values())
@@ -193,7 +245,8 @@ public final class ModelCatalog {
               entry.displayName(),
               entry.version(),
               entry.variant().seats(),
-              entry.available()));
+              entry.available(),
+              entry.reward()));
     return new CatalogView(List.copyOf(models), defaultModels);
   }
 }

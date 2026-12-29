@@ -18,7 +18,8 @@
     "test:desktop": "npm run test --workspace desktop",
     "vendor:tiles": "node tools/vendor-tiles.mjs",
     "check:language": "node tools/check-language.mjs",
-    "test": "npm run check:language && npm run test:web && npm run test:desktop",
+    "test": "npm run check:language && npm run test:protocol && npm run test:web && npm run test:desktop",
+    "test:protocol": "node --test \"protocol/tests/**/*.test.mjs\"",
     "test:web": "node --test \"web/tests/**/*.test.mjs\""
   }
 }

@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
 import { Check, Copy, LoaderCircle } from "lucide-react";
+import { useRef, useState } from "react";
 import { api } from "../../api/platform";
 import { Dialog } from "../../components/Dialog";
 import { useResource } from "../../hooks/useResource";

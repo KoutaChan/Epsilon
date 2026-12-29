@@ -1,5 +1,6 @@
 package com.epsilon.reviewer.stdio;
 
+import com.epsilon.reviewer.error.ErrorBody;
 import com.epsilon.reviewer.json.Json;
 import com.google.gson.JsonObject;
 import java.io.BufferedOutputStream;
@@ -7,7 +8,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-/** フレームを書く（形は FrameReader と同じ）。応答は要求を処理するスレッドごとに届くので、書き込みは synchronized で 1 つずつ行う。 */
+/** フレームを書く（形は FrameReader と同じ）。応答はリクエストを処理するスレッドごとに届くので、書き込みは synchronized で 1 つずつ行う。 */
 public final class FrameWriter {
   private static final byte[] NO_BODY = new byte[0];
   private final DataOutputStream out;
@@ -31,5 +32,23 @@ public final class FrameWriter {
     out.writeInt(payload.length);
     out.write(payload);
     out.flush();
+  }
+
+  /** エンジンが起動してリクエストを受けられることを知らせる {"event":"ready"} を書く。 */
+  public void writeReady() throws IOException {
+    write(event("ready"), null);
+  }
+
+  /** エンジンが起動できなかったことを知らせる {"event":"failed", error} を書く。 */
+  public void writeFailed(ErrorBody error) throws IOException {
+    JsonObject failed = event("failed");
+    failed.add("error", Json.GSON.toJsonTree(error));
+    write(failed, null);
+  }
+
+  private static JsonObject event(String name) {
+    JsonObject event = new JsonObject();
+    event.addProperty("event", name);
+    return event;
   }
 }

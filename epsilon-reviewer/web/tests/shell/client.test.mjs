@@ -1,7 +1,7 @@
-import { RESULT_FORMAT } from "@epsilon-reviewer/protocol/result";
-import test from "node:test";
-import assert from "node:assert/strict";
 import { RECORD_SIZE_LIMIT } from "@epsilon-reviewer/protocol/commands";
+import { RESULT_FORMAT } from "@epsilon-reviewer/protocol/result";
+import assert from "node:assert/strict";
+import test from "node:test";
 import { createApi } from "../../src/api/client.ts";
 import { ApiError } from "../../src/api/errors.ts";
 
@@ -31,6 +31,14 @@ function fakeTransport(platform, respond = () => undefined, desktop = {}) {
 }
 
 const documentOf = (resultId) => ({ format: RESULT_FORMAT, resultId });
+
+test("discarding an import only sends the temporary record ID", async () => {
+  const transport = fakeTransport("desktop");
+  await createApi(transport).discardRecord(id);
+  assert.deepEqual(transport.calls, [
+    { command: "discardRecord", request: { recordId: id }, options: {} },
+  ]);
+});
 
 test("result keeps the two most recently opened documents", async () => {
   const transport = fakeTransport("web", (_command, { resultId }) =>

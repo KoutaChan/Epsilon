@@ -1,7 +1,7 @@
-import { BACK, tileAsset } from "./tileAssets.ts";
 import { HONOR_CODES, SUITS } from "@epsilon-reviewer/protocol/tiles";
 import type { Translate } from "../language/catalog";
 import { useLanguage } from "../language/LanguageProvider";
+import { BACK, tileAsset } from "./tileAssets.ts";
 
 export function tileName(tile: string, t: Translate): string {
   if (tile === BACK) return t("tile.back");

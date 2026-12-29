@@ -3,15 +3,15 @@ import type {
   InvokeReply,
   ReviewerBridge,
 } from "@epsilon-reviewer/protocol/bridge";
-import {
-  COMMANDS,
-  isRendererCommand,
-} from "@epsilon-reviewer/protocol/commands";
 import type {
   CommandName,
   CommandRequest,
   CommandResponse,
   RendererCommandName,
+} from "@epsilon-reviewer/protocol/commands";
+import {
+  COMMANDS,
+  isRendererCommand,
 } from "@epsilon-reviewer/protocol/commands";
 import { ApiError } from "./errors.ts";
 import type { CallOptions, DesktopTransport } from "./transport.ts";

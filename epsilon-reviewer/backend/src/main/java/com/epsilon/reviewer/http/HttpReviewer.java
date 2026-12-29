@@ -1,15 +1,13 @@
 package com.epsilon.reviewer.http;
 
-import com.epsilon.reviewer.Reviewer;
 import com.epsilon.reviewer.api.Dispatcher;
+import com.epsilon.reviewer.api.Reviewer;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /** JDK の HTTP サーバ（リクエストを処理するスレッドは reviewer-http-&lt;n&gt; の 8 本、backlog は 64）。 */
 public final class HttpReviewer implements AutoCloseable {
@@ -40,10 +38,9 @@ public final class HttpReviewer implements AutoCloseable {
             new RequestGuard(origin.getScheme(), authority, port),
             new OwnerCookie(origin.getScheme().equals("https")),
             files);
-    var counter = new AtomicInteger();
     ExecutorService requests =
         Executors.newFixedThreadPool(
-            THREADS, task -> new Thread(task, "reviewer-http-" + counter.incrementAndGet()));
+            THREADS, Thread.ofPlatform().name("reviewer-http-", 1).factory());
     server.setExecutor(requests);
     server.createContext("/", router);
     server.start();
@@ -59,15 +56,6 @@ public final class HttpReviewer implements AutoCloseable {
   @Override
   public void close() {
     server.stop(1);
-    requests.shutdown();
-    boolean interrupted = false;
-    while (!requests.isTerminated()) {
-      try {
-        requests.awaitTermination(1, TimeUnit.SECONDS);
-      } catch (InterruptedException failure) {
-        interrupted = true;
-      }
-    }
-    if (interrupted) Thread.currentThread().interrupt();
+    requests.close();
   }
 }

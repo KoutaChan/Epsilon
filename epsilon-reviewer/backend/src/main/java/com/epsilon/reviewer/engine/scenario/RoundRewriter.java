@@ -296,127 +296,88 @@ public final class RoundRewriter {
       if (delta > 0) hasAddition = true;
     }
 
-    SeatTable baseline = null;
     if (hasRemoval || hasAddition) {
-      baseline = new SeatTable(variant, seat);
+      var original = new SeatTable(variant, seat);
+      var ws = new RuleWorkspace(variant);
       NukiRewriter.replayStrict(
-          baseline,
-          editor.round(),
-          editor.honba(),
-          editor.kyotaku(),
-          editor.scores(),
-          editor.hand(),
-          editor.indicator(),
-          editor.events(),
-          new RuleWorkspace(variant));
-    }
+          original, editor.round(), editor.honba(), editor.kyotaku(), editor.scores(),
+          workHand, workIndicator, workEvents, ws);
 
-    if (hasRemoval && hasAddition) {
-      List<NukiRewriter.RemovalResult> removals =
-          NukiRewriter.removeCandidates(
-              variant,
-              seat,
-              decision.kind(),
-              editor.round(),
-              editor.honba(),
-              editor.kyotaku(),
-              editor.scores(),
-              workHand,
-              workIndicator,
-              workEvents,
-              nukiDeltas,
-              baseline.view());
-      int bestScore = Integer.MAX_VALUE;
-      int[] bestHand = null;
-      int bestIndicator = workIndicator;
-      List<RecordEvent> bestEvents = null;
-      boolean bestShifted = false;
-      ReviewerException firstFailure = null;
-      for (NukiRewriter.RemovalResult rem : removals) {
-        TileCopies trialCopies = freshCopies();
+      // 削除なしも一つの候補として扱う。抜いた北を解放してから手牌・河・ドラに割り当てる。
+      var removals = hasRemoval
+          ? NukiRewriter.removeCandidates(
+              variant, seat, decision.kind(), editor.round(), editor.honba(), editor.kyotaku(),
+              editor.scores(), workHand, workIndicator, workEvents, nukiDeltas)
+          : List.of(new NukiRewriter.RemovalResult(
+              workHand, workEvents, List.of(), false, 0, ScenarioWarning.isFuriten(original.view())));
+      List<FeasibleCandidate> feasible = new ArrayList<>();
+      ReviewerException firstPrepareFailure = null;
+      ReviewerException firstInsertFailure = null;
+      for (var rem : removals) {
+        var trialCopies = freshCopies();
         for (int id : rem.removedTiles()) trialCopies.release(id);
         int[] trialHand = rem.hand().clone();
-        List<RecordEvent> trialEvents = new ArrayList<>(rem.events());
-        int trialIndicator = assign(trialCopies, trialHand, workIndicator, trialEvents);
-        applyTsumogiri(trialEvents);
+        var trialEvents = new ArrayList<>(rem.events());
+        int trialIndicator;
+        boolean furitenAfterEdits;
         try {
-          NukiRewriter.InsertResult inserted =
-              NukiRewriter.insertWithScore(
-                  variant,
-                  seat,
-                  editor.round(),
-                  editor.honba(),
-                  editor.kyotaku(),
-                  editor.scores(),
-                  trialHand,
-                  trialIndicator,
-                  trialEvents,
-                  nukiDeltas,
-                  trialCopies,
-                  baseline.view(),
-                  rem.kanDoraShifted(),
-                  rem.auxPenalty());
-          if (bestEvents == null || inserted.totalScore() < bestScore) {
-            bestScore = inserted.totalScore();
-            bestHand = trialHand;
-            bestIndicator = trialIndicator;
-            bestEvents = inserted.events();
-            bestShifted = rem.kanDoraShifted();
+          trialIndicator = assign(trialCopies, trialHand, workIndicator, trialEvents);
+          applyTsumogiri(trialEvents);
+          var probe = new SeatTable(variant, seat);
+          if (!NukiRewriter.tryReplay(
+              probe, editor.round(), editor.honba(), editor.kyotaku(), editor.scores(),
+              trialHand, trialIndicator, trialEvents, ws)) {
+            throw invalidEdit("edits.nuki: cannot replay the round after applying edits.");
           }
+          furitenAfterEdits = ScenarioWarning.isFuriten(probe.view());
         } catch (ReviewerException failure) {
-          if (firstFailure == null) firstFailure = failure;
+          if (failure.code() != ErrorCode.INVALID_EDIT) throw failure;
+          if (firstPrepareFailure == null) firstPrepareFailure = failure;
+          continue;
+        }
+        try {
+          var outcomes = NukiRewriter.insertOutcomes(
+              variant, seat, editor.round(), editor.honba(), editor.kyotaku(), editor.scores(),
+              trialHand, trialIndicator, trialEvents, nukiDeltas,
+              trialCopies, original.view(), rem.kanDoraShifted(), rem.auxPenalty());
+          feasible.add(new FeasibleCandidate(
+              rem.furitenBeforeEdits(), furitenAfterEdits, rem.kanDoraShifted(),
+              trialHand, trialIndicator, outcomes));
+        } catch (ReviewerException failure) {
+          if (failure.code() != ErrorCode.INVALID_EDIT) throw failure;
+          if (firstInsertFailure == null) firstInsertFailure = failure;
         }
       }
-      if (bestEvents == null) throw firstFailure;
-      workHand = bestHand;
-      workIndicator = bestIndicator;
-      workEvents = new ArrayList<>(bestEvents);
-      kanDoraShifted = bestShifted;
-    } else if (hasRemoval) {
-      NukiRewriter.RemovalResult removed =
-          NukiRewriter.removeCandidates(
-                  variant,
-                  seat,
-                  decision.kind(),
-                  editor.round(),
-                  editor.honba(),
-                  editor.kyotaku(),
-                  editor.scores(),
-                  workHand,
-                  workIndicator,
-                  workEvents,
-                  nukiDeltas,
-                  baseline.view())
-              .getFirst();
-      workHand = removed.hand();
-      workEvents = new ArrayList<>(removed.events());
-      kanDoraShifted = removed.kanDoraShifted();
-      for (int id : removed.removedTiles()) copies.release(id);
-      workIndicator = assign(copies, workHand, workIndicator, workEvents);
-      applyTsumogiri(workEvents);
+      if (feasible.isEmpty()) {
+        throw firstInsertFailure != null ? firstInsertFailure : firstPrepareFailure;
+      }
+
+      // 削除・牌編集・追加がすべて成立する候補だけで振聴の共通目標を決める。
+      // 無関係な編集では元の振聴を維持し、振聴が変わったときは全候補で不可避な場合だけ振聴を目標にする。
+      boolean changed =
+          feasible.stream().anyMatch(c -> c.furitenBeforeEdits() != c.furitenAfterEdits());
+      boolean target =
+          changed
+              ? feasible.stream().allMatch(FeasibleCandidate::furitenAfterEdits)
+              : ScenarioWarning.isFuriten(original.view());
+      int bestScore = Integer.MAX_VALUE;
+      for (FeasibleCandidate candidate : feasible) {
+        for (var outcome : candidate.outcomes()) {
+          int totalScore =
+              outcome.score()
+                  + (outcome.furiten() != target ? NukiRewriter.PENALTY_FURITEN : 0);
+          if (totalScore < bestScore) {
+            bestScore = totalScore;
+            workHand = candidate.hand();
+            workIndicator = candidate.indicator();
+            workEvents = outcome.events();
+            kanDoraShifted = candidate.kanDoraShifted();
+          }
+        }
+      }
     } else {
       workIndicator = assign(copies, workHand, workIndicator, workEvents);
       applyTsumogiri(workEvents);
-      if (hasAddition) {
-        workEvents =
-            new ArrayList<>(
-                NukiRewriter.insertWithScore(
-                        variant,
-                        seat,
-                        editor.round(),
-                        editor.honba(),
-                        editor.kyotaku(),
-                        editor.scores(),
-                        workHand,
-                        workIndicator,
-                        workEvents,
-                        nukiDeltas,
-                        copies,
-                        baseline.view(),
-                        false,
-                        0)
-                    .events());
-      }
     }
 
     editor.replaceStart(honba, kyotaku - deposited, scores);
@@ -442,6 +403,15 @@ public final class RoundRewriter {
               discard.seat(), discard.tile(), entry.getValue(), discard.riichi()));
     }
   }
+
+  /** 北抜きの削除・牌の編集・追加がすべて成立した候補と、非振聴/振聴別の最善結果。 */
+  private record FeasibleCandidate(
+      boolean furitenBeforeEdits,
+      boolean furitenAfterEdits,
+      boolean kanDoraShifted,
+      int[] hand,
+      int indicator,
+      List<NukiRewriter.InsertResult> outcomes) {}
 
   /**
    * 替えた牌の物理牌を全て空けてから、新しい牌ごとに空いている写しを割り当てて書く。結果が変更の順に左右されないよう、空ける物理牌の

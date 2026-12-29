@@ -1,5 +1,12 @@
 package com.epsilon.reviewer.engine.scenario;
 
+import com.epsilon.mahjong.engine.SeatView;
+import com.epsilon.mahjong.engine.TurnEvent;
+import com.epsilon.mahjong.score.RiichiState;
+import com.epsilon.mahjong.shape.HandShape;
+import com.epsilon.mahjong.shape.ShapeAnalyzer;
+import com.epsilon.mahjong.tile.Tiles;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -8,11 +15,40 @@ import java.util.Objects;
  * <p>編集前の {@code SeatTable} と編集後の {@code SeatTable} を比較して決定論的に算出する。
  *
  * @param code 副作用の種類
- * @param seat 対象の絶対席。局全体の副作用（第一巡・嶺上・海底・河底・槓ドラ位置）では null
+ * @param seat 対象の絶対席。局全体の副作用（振聴・第一巡・嶺上・海底・河底・槓ドラ位置）では null
  */
 public record ScenarioWarning(Code code, Integer seat) {
 
-  /** 北抜き編集で起こり得る全 13 種類の副作用。 */
+  // WinLegality.claimable と同じく、見逃しのほか自分の河にある待ち牌も含める。
+  static boolean isFuriten(SeatView view) {
+    return view.furiten() || discardFuriten(view);
+  }
+
+  private static boolean discardFuriten(SeatView view) {
+    int seat = view.seat();
+    long river = view.riverKinds(seat);
+    if (river == 0) return false;
+    TurnEvent last = view.last();
+    // ツモ直後は waits() が空。立直中だけ、固定されたツモ前の待ちを復元する。
+    if (view.riichi(seat) != RiichiState.NONE
+        && last.kind() == TurnEvent.Kind.DRAW && last.seat() == seat) {
+      var shape = new HandShape();
+      for (int kind = 0; kind < Tiles.KINDS; kind++) {
+        int count = view.count(kind) - (kind == last.tile() ? 1 : 0);
+        for (int i = 0; i < count; i++) shape.add(kind);
+      }
+      for (int i = 0; i < view.meldCount(seat); i++) shape.addMeld();
+      return (new ShapeAnalyzer(view.variant()).waits(shape) & river) != 0;
+    }
+    return (view.waits() & river) != 0;
+  }
+
+  static List<ScenarioWarning> furitenChange(boolean before, boolean after) {
+    if (before == after) return List.of();
+    return List.of(table(after ? Code.FURITEN_GAINED : Code.FURITEN_LOST));
+  }
+
+  /** 局面編集で起こり得る全 13 種類の副作用。 */
   public enum Code {
     /** 両立直が通常の立直に変わった（席ごと）。 */
     DOUBLE_RIICHI_LOST("double_riichi_lost", true),

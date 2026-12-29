@@ -65,7 +65,7 @@ final class NukiRewriter {
   private static final Face NORTH = TileCode.face("N");
 
   // 副作用の回避優先度（大きいほど強く避ける）。
-  private static final int PENALTY_FURITEN = 10_000_000;
+  static final int PENALTY_FURITEN = 10_000_000;
   private static final int PENALTY_DOUBLE_RIICHI = 1_000_000;
   private static final int PENALTY_IPPATSU = 100_000;
   private static final int PENALTY_FIRST_TURN = 10_000;
@@ -84,10 +84,10 @@ final class NukiRewriter {
       List<Integer> removedTiles,
       boolean kanDoraShifted,
       int auxPenalty,
-      int standaloneScore) {}
+      boolean furitenBeforeEdits) {}
 
-  /** 追加の結果。 */
-  record InsertResult(List<RecordEvent> events, int totalScore) {}
+  /** 追加の結果。score は振聴以外の副作用罰分と補助罰分の合計。 */
+  record InsertResult(List<RecordEvent> events, int score, boolean furiten) {}
 
   /**
    * 編集前の局面と編集後の局面を比較し、発生した副作用の一覧を返す。
@@ -107,6 +107,17 @@ final class NukiRewriter {
    *     鳴きで両側とも消える一発・第一巡・嶺上の警告は出さない
    */
   static List<ScenarioWarning> warnings(
+      SeatView original, SeatView rewritten, boolean kanDoraShifted, boolean afterCall) {
+    List<ScenarioWarning> result =
+        new ArrayList<>(nonFuritenWarnings(original, rewritten, kanDoraShifted, afterCall));
+    result.addAll(
+        ScenarioWarning.furitenChange(
+            ScenarioWarning.isFuriten(original), ScenarioWarning.isFuriten(rewritten)));
+    return List.copyOf(result);
+  }
+
+  /** 振聴以外の副作用を編集前の局面と比較して返す（削除と追加で相殺された変化は数えない）。 */
+  static List<ScenarioWarning> nonFuritenWarnings(
       SeatView original, SeatView rewritten, boolean kanDoraShifted, boolean afterCall) {
     List<ScenarioWarning> result = new ArrayList<>();
     int seats = original.variant().seats();
@@ -134,9 +145,6 @@ final class NukiRewriter {
       if (!origRinshan && newRinshan) result.add(ScenarioWarning.table(Code.RINSHAN_GAINED));
       else if (origRinshan && !newRinshan) result.add(ScenarioWarning.table(Code.RINSHAN_LOST));
     }
-    if (original.furiten() != rewritten.furiten()) {
-      result.add(ScenarioWarning.table(rewritten.furiten() ? Code.FURITEN_GAINED : Code.FURITEN_LOST));
-    }
     if (!isLastTileState(original) && isLastTileState(rewritten))
       result.add(ScenarioWarning.table(Code.HAITEI_GAINED));
     else if (isLastTileState(original) && !isLastTileState(rewritten))
@@ -145,8 +153,13 @@ final class NukiRewriter {
     return List.copyOf(result);
   }
 
+  private static int nonFuritenPenalty(
+      SeatView original, SeatView candidate, boolean kanDoraShifted) {
+    return warningPenalty(nonFuritenWarnings(original, candidate, kanDoraShifted, false));
+  }
+
   /**
-   * 減らす分の北抜き（{@code deltas[seat] < 0}）について、合法に再再生できる全ての削除パターンを副作用の少ない順に返す。
+   * 減らす分の北抜き（{@code deltas[seat] < 0}）について、合法に再再生できる全ての削除パターンを返す。採点は牌の編集後に行う。
    *
    * <p>1 局の北抜きは最大 4 回なので全組み合わせを列挙でき、後続の追加編集と組み合わせてバックトラックできる。
    */
@@ -161,8 +174,7 @@ final class NukiRewriter {
       int[] dealHand,
       int indicator,
       List<RecordEvent> baseEvents,
-      int[] deltas,
-      SeatView originalView) {
+      int[] deltas) {
     int seats = variant.seats();
     int[] toRemove = new int[seats];
     for (int seat = 0; seat < seats; seat++) {
@@ -188,7 +200,6 @@ final class NukiRewriter {
         new ArrayList<>(),
         false,
         0,
-        originalView,
         ws,
         results);
     if (results.isEmpty()) {
@@ -205,7 +216,6 @@ final class NukiRewriter {
               indicator,
               baseEvents,
               toRemove,
-              originalView,
               ws);
       throw invalidEdit(
           "edits.nuki["
@@ -213,7 +223,6 @@ final class NukiRewriter {
               + "]: cannot remove a kita before the decision without breaking the replay"
               + (protectLastNuki ? " (the active kita response cannot be removed)." : "."));
     }
-    results.sort(Comparator.comparingInt(RemovalResult::standaloneScore));
     return List.copyOf(results);
   }
 
@@ -234,7 +243,6 @@ final class NukiRewriter {
       List<Integer> removedTiles,
       boolean shiftedAny,
       int auxPenalty,
-      SeatView originalView,
       RuleWorkspace ws,
       List<RemovalResult> out) {
     int seats = variant.seats();
@@ -247,7 +255,6 @@ final class NukiRewriter {
       if (!tryReplay(probe, round, honba, kyotaku, scores, hand, indicator, events, ws)) {
         return;
       }
-      int standalone = warningPenalty(warnings(originalView, probe.view(), shiftedAny)) + auxPenalty;
       out.add(
           new RemovalResult(
               hand.clone(),
@@ -255,7 +262,7 @@ final class NukiRewriter {
               List.copyOf(removedTiles),
               shiftedAny,
               auxPenalty,
-              standalone));
+              ScenarioWarning.isFuriten(probe.view())));
       return;
     }
     int protectedPos =
@@ -295,7 +302,6 @@ final class NukiRewriter {
           removedTiles,
           shiftedAny || attempt.kanDoraShifted,
           nextAux,
-          originalView,
           ws,
           out);
       removedTiles.removeLast();
@@ -315,7 +321,6 @@ final class NukiRewriter {
       int indicator,
       List<RecordEvent> baseEvents,
       int[] toRemove,
-      SeatView originalView,
       RuleWorkspace ws) {
     int firstSeat = 0;
     int seatCount = 0;
@@ -348,7 +353,6 @@ final class NukiRewriter {
           new ArrayList<>(),
           false,
           0,
-          originalView,
           ws,
           probe);
       if (probe.isEmpty()) return seat;
@@ -357,11 +361,12 @@ final class NukiRewriter {
   }
 
   /**
-   * 増やす分の北抜き（{@code deltas[seat] > 0}）を、全席まとめてバックトラック探索し、副作用が最小となる差し込み結果を返す。
+   * 増やす分の北抜き（{@code deltas[seat] > 0}）を、全席まとめてバックトラック探索し、非振聴・振聴それぞれで
+   * 副作用が最小となる差し込み結果を最大 2 件返す。
    *
    * <p>追加する北の物理牌は、河・ドラ・手牌の割り当てと削除分の解放が終わった後の {@code copies} から確保する。
    */
-  static InsertResult insertWithScore(
+  static List<InsertResult> insertOutcomes(
       Variant variant,
       int self,
       int round,
@@ -386,8 +391,9 @@ final class NukiRewriter {
       if (!tryReplay(probe, round, honba, kyotaku, scores, dealHand, indicator, baseEvents, new RuleWorkspace(variant))) {
         throw invalidEdit("edits.nuki: cannot replay the round after applying edits.");
       }
-      int score = warningPenalty(warnings(originalView, probe.view(), kanDoraShifted)) + baseAuxPenalty;
-      return new InsertResult(List.copyOf(baseEvents), score);
+      boolean furiten = ScenarioWarning.isFuriten(probe.view());
+      int score = nonFuritenPenalty(originalView, probe.view(), kanDoraShifted) + baseAuxPenalty;
+      return List.of(new InsertResult(List.copyOf(baseEvents), score, furiten));
     }
 
     int[] stepSeats = new int[totalToAdd];
@@ -403,7 +409,8 @@ final class NukiRewriter {
         allocated++;
       }
       var ws = new RuleWorkspace(variant);
-      InsertResult[] best = new InsertResult[1];
+      // best[0]: 非振聴の最善、best[1]: 振聴の最善。
+      InsertResult[] best = new InsertResult[2];
       searchInsert(
           variant,
           self,
@@ -425,7 +432,7 @@ final class NukiRewriter {
           kanDoraShifted,
           ws,
           best);
-      if (best[0] == null) {
+      if (best[0] == null && best[1] == null) {
         int failSeat =
             findFailingInsertSeat(
                 variant,
@@ -447,7 +454,10 @@ final class NukiRewriter {
                 + failSeat
                 + "]: cannot add a kita before the decision (seat has no legal draw).");
       }
-      return best[0];
+      List<InsertResult> outcomes = new ArrayList<>(2);
+      if (best[0] != null) outcomes.add(best[0]);
+      if (best[1] != null) outcomes.add(best[1]);
+      return List.copyOf(outcomes);
     } catch (RuntimeException failure) {
       if (allocated > 0) releaseAll(copies, peiIds, allocated);
       throw failure;
@@ -476,10 +486,11 @@ final class NukiRewriter {
       RuleWorkspace ws,
       InsertResult[] best) {
     if (step == stepSeats.length) {
-      int totalScore =
-          warningPenalty(warnings(originalView, lastView, kanDoraShifted)) + auxPenaltySoFar;
-      if (best[0] == null || totalScore < best[0].totalScore()) {
-        best[0] = new InsertResult(List.copyOf(currentEvents), totalScore);
+      boolean furiten = ScenarioWarning.isFuriten(lastView);
+      int bucket = furiten ? 1 : 0;
+      int score = nonFuritenPenalty(originalView, lastView, kanDoraShifted) + auxPenaltySoFar;
+      if (best[bucket] == null || score < best[bucket].score()) {
+        best[bucket] = new InsertResult(List.copyOf(currentEvents), score, furiten);
       }
       return;
     }
@@ -509,7 +520,7 @@ final class NukiRewriter {
       if (!seenBuckets.add(key)) continue;
       int stepAux = (reused ? PENALTY_REUSED_DRAW : 0) + ordinal;
       int heuristic =
-          warningPenalty(warnings(originalView, probe.view(), kanDoraShifted))
+          nonFuritenPenalty(originalView, probe.view(), kanDoraShifted)
               + auxPenaltySoFar
               + stepAux;
       candidates.add(new StepCandidate(heuristic, pos, stepAux, trial, probe.view()));
@@ -591,6 +602,8 @@ final class NukiRewriter {
   }
 
   /** 各イベントを適用する前に残っている、山枚数の制約を受け得るイベント数を数える。 */
+  // ポン・チーは補充ツモを伴わない。後続のツモがあれば鳴き時点の残りは最低1枚、
+  // なければ鳴き以降に挿入候補はない。区間は分けず、残り0枚の鳴きは replayStrict で拒否する。
   private static int[] wallSegmentsBefore(List<RecordEvent> events) {
     int[] segments = new int[events.size()];
     int seg = 0;
@@ -613,7 +626,7 @@ final class NukiRewriter {
     long key = wallSegment;
     key = (key << 1) | (reused ? 1L : 0L);
     key = (key << 1) | (isFirstTurn(view) ? 1L : 0L);
-    key = (key << 1) | (view.furiten() ? 1L : 0L);
+    key = (key << 1) | (ScenarioWarning.isFuriten(view) ? 1L : 0L);
     key = (key << 1) | (isRinshanDraw(view) ? 1L : 0L);
     int seats = view.variant().seats();
     for (int seat = 0; seat < seats; seat++) {
@@ -869,7 +882,7 @@ final class NukiRewriter {
     }
   }
 
-  private static boolean tryReplay(
+  static boolean tryReplay(
       SeatTable table,
       int round,
       int honba,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
-import { ReviewFormatError } from "../../src/features/replay/model/formatError.ts";
+import { decodeResult } from "../../src/replay/document/decodeResult.ts";
+import { ReviewFormatError } from "../../src/replay/document/formatError.ts";
 import {
   ACTIONS,
   decision,

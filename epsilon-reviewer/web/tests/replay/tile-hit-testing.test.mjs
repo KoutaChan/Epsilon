@@ -4,14 +4,14 @@ import * as THREE from "three";
 import {
   local,
   tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
+} from "../../src/replay/table/renderer/projection.ts";
 import {
   handTargets,
   riverTargets,
   sameTargets,
   scoreTargets,
-} from "../../src/features/replay/table/renderer/targets.ts";
-import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
+} from "../../src/replay/table/renderer/targets.ts";
+import { playerRowSpan } from "../../src/replay/table/renderer/tileLayout.ts";
 import {
   EPSILON,
   SCREEN_SIZES,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError } from "../../src/api/errors.ts";
-import { jobEnded } from "../../src/features/analysis/jobEnd.ts";
+import { ApiError } from "../../src/client/errors.ts";
+import { jobEnded } from "../../src/owner/analysis/jobEnd.ts";
 
 test("a job has ended without a result once it failed or was cancelled", () => {
   assert.equal(jobEnded("failed", null), true);

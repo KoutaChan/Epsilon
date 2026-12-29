@@ -11,8 +11,8 @@ import {
   screenFrame,
   sidebarWidth,
   SMALL_SCENARIO_PANEL,
-} from "../../src/features/replay/screen/screenForm.ts";
-import { screenVariables } from "../../src/features/replay/screen/screenStyle.ts";
+} from "../../src/replay/layout/screenForm.ts";
+import { screenVariables } from "../../src/replay/layout/screenStyle.ts";
 import {
   chooseSpot,
   fitCandidates,
@@ -21,7 +21,7 @@ import {
   slideAlongEdge,
   TAG_EDGE,
   TAG_ROOM,
-} from "../../src/features/replay/table/renderer/nameTags.ts";
+} from "../../src/replay/table/renderer/nameTags.ts";
 import {
   DESKTOP_BAR,
   hudSides,
@@ -104,7 +104,7 @@ test("the opposite and own name tags write riichi beside the tag, so the room ab
   assert.equal(TAG_ROOM, gap + size("north", 1).height + TAG_EDGE);
   // 「リーチ」を名札の左に出す CSS の席は、RIICHI_BESIDE と同じ。
   const css = readFileSync(
-    new URL("../../src/features/replay/styles/nameTags.css", import.meta.url),
+    new URL("../../src/replay/styles/nameTags.css", import.meta.url),
     "utf8",
   );
   const rule = css.slice(

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
+import { decodeResult } from "../../src/replay/document/decodeResult.ts";
 import {
   playbackReducer,
   playbackStart,
-} from "../../src/features/replay/model/playback.ts";
-import { buildTimelines } from "../../src/features/replay/model/timeline.ts";
-import { usePlayback } from "../../src/features/replay/playback/usePlayback.ts";
-import { usePlaybackMenu } from "../../src/features/replay/playback/usePlaybackMenu.ts";
+} from "../../src/replay/document/playback.ts";
+import { buildTimelines } from "../../src/replay/document/timeline.ts";
+import { usePlayback } from "../../src/replay/playback/usePlayback.ts";
+import { usePlaybackMenu } from "../../src/replay/playback/usePlaybackMenu.ts";
 import { event, hora, resultDocument, round } from "./fixtures.mjs";
 import { mountHook } from "./hooks.mjs";
 

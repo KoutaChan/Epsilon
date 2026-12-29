@@ -5,18 +5,18 @@ import {
   displaySeats,
   SEAT_SLOTS,
   seatAt,
-} from "../../src/features/replay/model/seats.ts";
-import { FRAMINGS } from "../../src/features/replay/table/renderer/framing.ts";
+} from "../../src/replay/document/seats.ts";
+import { FRAMINGS } from "../../src/replay/table/renderer/framing.ts";
 import {
   createHandLights,
   createTableLights,
-} from "../../src/features/replay/table/renderer/lights.ts";
+} from "../../src/replay/table/renderer/lights.ts";
 import {
   local,
   screenBounds,
   tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
-import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
+} from "../../src/replay/table/renderer/projection.ts";
+import { createResources } from "../../src/replay/table/renderer/resources.ts";
 import {
   CENTER_CANVAS_SIZE,
   CENTER_DISPLAY_SIZE,
@@ -25,7 +25,7 @@ import {
   RIICHI_STICK,
   SCORE_BOX,
   WIND_BOX,
-} from "../../src/features/replay/table/renderer/tableMetrics.ts";
+} from "../../src/replay/table/renderer/tableMetrics.ts";
 import {
   CALLED_ROW_WIDTH,
   concealedTileX,
@@ -40,7 +40,7 @@ import {
   PLAYER_ROW_WIDTH,
   playerRowSpan,
   RIVER_FRAME,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
+} from "../../src/replay/table/renderer/tileLayout.ts";
 import { discard } from "./fixtures.mjs";
 import {
   buildFrame,

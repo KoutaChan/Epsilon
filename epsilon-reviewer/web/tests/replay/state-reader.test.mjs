@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
+import { decodeResult } from "../../src/replay/document/decodeResult.ts";
 import {
   CACHED_ROUNDS,
   createStateReader,
   maximumPlayerRowWidth,
-} from "../../src/features/replay/model/stateReader.ts";
-import { playerRowSpan } from "../../src/features/replay/table/renderer/tileLayout.ts";
+} from "../../src/replay/document/stateReader.ts";
+import { playerRowSpan } from "../../src/replay/table/renderer/tileLayout.ts";
 import {
   discard,
   event,

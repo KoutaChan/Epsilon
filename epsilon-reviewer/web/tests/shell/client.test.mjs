@@ -2,8 +2,8 @@ import { RECORD_SIZE_LIMIT } from "@epsilon-reviewer/protocol/commands";
 import { RESULT_FORMAT } from "@epsilon-reviewer/protocol/result";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createApi } from "../../src/api/client.ts";
-import { ApiError } from "../../src/api/errors.ts";
+import { createApi } from "../../src/client/client.ts";
+import { ApiError } from "../../src/client/errors.ts";
 
 const id = "82b7a497-06a6-42a1-8700-8b4b65e83273";
 

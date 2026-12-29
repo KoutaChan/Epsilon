@@ -18,13 +18,13 @@ import {
   screenFrame,
   sidebarWidth,
   uiScale,
-} from "../../src/features/replay/screen/screenForm.ts";
+} from "../../src/replay/layout/screenForm.ts";
 import {
   DORA_REFERENCE_TILE,
   DORA_SPACING,
   screenAttributes,
   screenVariables,
-} from "../../src/features/replay/screen/screenStyle.ts";
+} from "../../src/replay/layout/screenStyle.ts";
 import { DORA_STYLE } from "./table-fixtures.mjs";
 
 const STYLES = ["sidebar", "modern"];

@@ -1,8 +1,8 @@
 import { COMMANDS } from "@epsilon-reviewer/protocol/commands";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError } from "../../src/api/errors.ts";
-import { httpTransport } from "../../src/api/httpTransport.ts";
+import { ApiError } from "../../src/client/errors.ts";
+import { httpTransport } from "../../src/client/httpTransport.ts";
 
 const id = "82b7a497-06a6-42a1-8700-8b4b65e83273";
 const query = { round: 1, eventIndex: 40, seat: 2, edits: { honba: 3 } };

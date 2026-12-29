@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MISTAKE_LOSS } from "../../src/features/replay/model/decisionGrade.ts";
+import { MISTAKE_LOSS } from "../../src/replay/document/decisionGrade.ts";
 import {
   lossFormatter,
   lossUnitOf,
-} from "../../src/features/replay/model/lossFormat.ts";
+} from "../../src/replay/document/lossFormat.ts";
 
 const FOUR = { unit: "TENHOU_PT", scale: 135, ranks: [90, 45, 0, -135] };
 const THREE = { unit: "TENHOU_PT", scale: 135, ranks: [135, 0, -135] };

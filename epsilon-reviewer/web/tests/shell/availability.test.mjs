@@ -4,7 +4,7 @@ import {
   choosableSeats,
   modelFor,
   scenarioAvailable,
-} from "../../src/features/models/availability.ts";
+} from "../../src/owner/models/availability.ts";
 
 const model = (modelId, revision, available, seats = 4) => ({
   modelId,

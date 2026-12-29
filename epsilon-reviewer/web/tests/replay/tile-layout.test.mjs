@@ -1,12 +1,12 @@
 import { tileCopies } from "@epsilon-reviewer/protocol/tiles";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displaySeats } from "../../src/features/replay/model/seats.ts";
+import { displaySeats } from "../../src/replay/document/seats.ts";
 import {
   DESKTOP_RIVER_SHARE,
   local,
   tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
+} from "../../src/replay/table/renderer/projection.ts";
 import {
   ADDED_KAN_REACH,
   CALLED_ROW_WIDTH,
@@ -20,7 +20,7 @@ import {
   playerRowSpan,
   RIVER_ROWS,
   riverSlot,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
+} from "../../src/replay/table/renderer/tileLayout.ts";
 import { meld } from "./fixtures.mjs";
 import {
   EPSILON,

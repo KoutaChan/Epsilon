@@ -6,7 +6,7 @@ import {
   gradeLoss,
   gradeProbability,
   hasValueLoss,
-} from "../../src/features/replay/model/decisionGrade.ts";
+} from "../../src/replay/document/decisionGrade.ts";
 
 test("loss grades use half-open bands above the best action", () => {
   for (const [loss, grade] of [

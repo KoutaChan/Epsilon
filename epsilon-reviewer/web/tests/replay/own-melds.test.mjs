@@ -5,12 +5,12 @@ import {
   projectPoint,
   screenHull,
   tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
+} from "../../src/replay/table/renderer/projection.ts";
 import {
   HAND_FACE_LIFT,
   HAND_TILE_REACH,
   TILE_BASE_Z,
-} from "../../src/features/replay/table/renderer/tableMetrics.ts";
+} from "../../src/replay/table/renderer/tableMetrics.ts";
 import {
   concealedTileX,
   placeOwnMelds,
@@ -19,7 +19,7 @@ import {
   PLAYER_ROW_WIDTH,
   playerRowSpan,
   RIVER_FRAME,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
+} from "../../src/replay/table/renderer/tileLayout.ts";
 import {
   EPSILON,
   formOf,

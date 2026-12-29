@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   decisionMarks,
   nearestMark,
-} from "../../src/features/replay/model/decisionMarks.ts";
-import { playbackReducer } from "../../src/features/replay/model/playback.ts";
+} from "../../src/replay/document/decisionMarks.ts";
+import { playbackReducer } from "../../src/replay/document/playback.ts";
 import { discardAction } from "./fixtures.mjs";
 
 // 候補は [行動 ID, 確率] の行。chosen は選んだ行。

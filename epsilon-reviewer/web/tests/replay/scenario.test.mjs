@@ -19,7 +19,7 @@ import {
   setSticks,
   tableSnapshot,
   tileChoices,
-} from "../../src/features/replay/scenario/scenario.ts";
+} from "../../src/replay/scenario/scenario.ts";
 import { discard, playerSnapshot } from "./fixtures.mjs";
 
 const HAND = [

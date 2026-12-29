@@ -7,16 +7,16 @@ import {
   screenFrame,
   sidebarWidth,
   uiScale,
-} from "../../src/features/replay/screen/screenForm.ts";
-import { createComposition } from "../../src/features/replay/table/renderer/composition.ts";
-import { tableDimensions } from "../../src/features/replay/table/renderer/projection.ts";
-import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
+} from "../../src/replay/layout/screenForm.ts";
+import { createComposition } from "../../src/replay/table/renderer/composition.ts";
+import { tableDimensions } from "../../src/replay/table/renderer/projection.ts";
+import { createResources } from "../../src/replay/table/renderer/resources.ts";
 import {
   PLAYER_ROW_WIDTH,
   RIVER_ROW_TILES,
   RIVER_ROWS,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
-import { createTileLayer } from "../../src/features/replay/table/renderer/tiles.ts";
+} from "../../src/replay/table/renderer/tileLayout.ts";
+import { createTileLayer } from "../../src/replay/table/renderer/tiles.ts";
 import { discard, meld } from "./fixtures.mjs";
 
 export const SEATS = ["south", "east", "north", "west"];
@@ -82,7 +82,7 @@ export const SCREEN_SIZES = [
 
 // 操作バーの大きさは再生の CSS の値をそのまま読む。index.css が読む順にファイルをつなぐ。
 
-const styles = new URL("../../src/features/replay/styles/", import.meta.url);
+const styles = new URL("../../src/replay/styles/", import.meta.url);
 const css = [
   ...readFileSync(new URL("index.css", styles), "utf8").matchAll(
     /@import "\.\/([^"]+)";/g,

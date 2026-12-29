@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { summarizePlayerDecisions } from "../../src/features/replay/model/decisionStats.ts";
+import { summarizePlayerDecisions } from "../../src/replay/document/decisionStats.ts";
 import { ACTIONS, discardAction } from "./fixtures.mjs";
 
 // 候補は [行動 ID, 値] の行。chosen は選んだ行。価値を推定するモデルは値が損失、しないモデルは確率。

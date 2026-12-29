@@ -7,8 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "../api/platform";
-import { storedSetting } from "../device/storedSetting";
+import { api } from "../client/platform";
+import { storedSetting } from "../settings/storedSetting";
 import { isLanguage, translator, type Translate } from "./catalog";
 
 const setting = storedSetting("epsilon-reviewer.language");

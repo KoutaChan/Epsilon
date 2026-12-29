@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { INITIAL_NAVIGATION, navigate } from "../../src/app/navigation.ts";
+import { INITIAL_NAVIGATION, navigate } from "../../src/owner/navigation.ts";
 
 const record = {
   recordId: "4e7c1c3a-0b39-4c43-8b8e-2f1d5a3c9e10",

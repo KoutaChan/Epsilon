@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeResult } from "../../src/features/replay/model/decodeResult.ts";
-import { createStateReader } from "../../src/features/replay/model/stateReader.ts";
-import { buildPlaybackPositions } from "../../src/features/replay/model/timeline.ts";
+import { decodeResult } from "../../src/replay/document/decodeResult.ts";
+import { createStateReader } from "../../src/replay/document/stateReader.ts";
+import { buildPlaybackPositions } from "../../src/replay/document/timeline.ts";
 import {
   ACTIONS,
   decision,

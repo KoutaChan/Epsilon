@@ -7,7 +7,7 @@ import {
   roundScoreChanges,
   seatRanks,
   summarizeDraw,
-} from "../../src/features/replay/model/outcomeSummary.ts";
+} from "../../src/replay/document/outcomeSummary.ts";
 import { hora, meld, playerSnapshot, snapshot } from "./fixtures.mjs";
 
 const concealed = Object.freeze([

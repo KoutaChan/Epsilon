@@ -3,14 +3,14 @@ import test from "node:test";
 import {
   local,
   tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
+} from "../../src/replay/table/renderer/projection.ts";
 import {
   ADDED_KAN_REACH,
   nukiTilePosition,
   RIVER_FRAME,
   RIVER_ROW_TILES,
   RIVER_ROWS,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
+} from "../../src/replay/table/renderer/tileLayout.ts";
 import { LONG_RIVER } from "./table-fixtures.mjs";
 
 const SEATS = ["south", "east", "north", "west"];

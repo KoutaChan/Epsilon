@@ -12,32 +12,32 @@ import {
   sidebarWidth,
   SMALL_SCENARIO_PANEL,
   uiScale,
-} from "../../src/features/replay/screen/screenForm.ts";
-import { screenVariables } from "../../src/features/replay/screen/screenStyle.ts";
-import { FRAMINGS } from "../../src/features/replay/table/renderer/framing.ts";
-import { TAG_ROOM } from "../../src/features/replay/table/renderer/nameTags.ts";
+} from "../../src/replay/layout/screenForm.ts";
+import { screenVariables } from "../../src/replay/layout/screenStyle.ts";
+import { FRAMINGS } from "../../src/replay/table/renderer/framing.ts";
+import { TAG_ROOM } from "../../src/replay/table/renderer/nameTags.ts";
 import {
   local,
   projectPoint,
   screenBounds,
   tableDimensions,
-} from "../../src/features/replay/table/renderer/projection.ts";
-import { createResources } from "../../src/features/replay/table/renderer/resources.ts";
+} from "../../src/replay/table/renderer/projection.ts";
+import { createResources } from "../../src/replay/table/renderer/resources.ts";
 import {
   FELT_CORNER,
   FELT_SIZE,
-} from "../../src/features/replay/table/renderer/tableMetrics.ts";
+} from "../../src/replay/table/renderer/tableMetrics.ts";
 import {
   createTableRim,
   TABLE_RAIL,
   TABLE_TRIM,
-} from "../../src/features/replay/table/renderer/tableRim.ts";
+} from "../../src/replay/table/renderer/tableRim.ts";
 import {
   playerRowSpan,
   RIVER_ROW_TILES,
   RIVER_ROWS,
-} from "../../src/features/replay/table/renderer/tileLayout.ts";
-import { positionDrawArrival } from "../../src/features/replay/table/renderer/tiles.ts";
+} from "../../src/replay/table/renderer/tileLayout.ts";
+import { positionDrawArrival } from "../../src/replay/table/renderer/tiles.ts";
 import {
   buildFrame,
   DESKTOP_BAR,

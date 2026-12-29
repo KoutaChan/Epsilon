@@ -5,7 +5,7 @@ import test from "node:test";
 import {
   listedCandidates,
   readCandidates,
-} from "../../src/features/replay/model/candidates.ts";
+} from "../../src/replay/document/candidates.ts";
 import { ACTIONS, discardAction } from "./fixtures.mjs";
 
 test("action IDs give the type, tsumogiri and discard tile while calls keep their own tiles", () => {

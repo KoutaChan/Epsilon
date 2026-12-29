@@ -6,8 +6,8 @@ import {
   screenForm,
   screenFrame,
   uiScale,
-} from "../../src/features/replay/screen/screenForm.ts";
-import { widenProjection } from "../../src/features/replay/table/renderer/bleed.ts";
+} from "../../src/replay/layout/screenForm.ts";
+import { widenProjection } from "../../src/replay/table/renderer/bleed.ts";
 
 test("a desktop screen lays the table out in the largest 16:9 frame, at the bottom and centred", () => {
   const cases = [

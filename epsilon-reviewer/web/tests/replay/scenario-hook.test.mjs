@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { useScenario } from "../../src/features/replay/scenario/useScenario.ts";
+import { useScenario } from "../../src/replay/scenario/useScenario.ts";
 import { playerSnapshot } from "./fixtures.mjs";
 import { mountHook } from "./hooks.mjs";
 

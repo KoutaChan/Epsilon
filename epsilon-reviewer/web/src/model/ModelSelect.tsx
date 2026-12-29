@@ -8,6 +8,7 @@ import type { Models } from "./useModels.ts";
  * その人数の牌譜を解析するモデルを選ぶ欄。選べないモデルは、押せない項目として並べる。
  *
  * @param onlySeats ほかの人数のモデルを並べないか
+ * @param disabled 選べなくするか
  */
 export function ModelSelect({
   models: { catalog, selected, select },
@@ -15,12 +16,14 @@ export function ModelSelect({
   seats,
   label,
   onlySeats = false,
+  disabled = false,
 }: {
   models: Models;
   id: string;
   seats: number;
   label: string;
   onlySeats?: boolean;
+  disabled?: boolean;
 }) {
   const { t } = useLanguage();
   const chosen = selected(seats);
@@ -40,7 +43,7 @@ export function ModelSelect({
           <select
             id={id}
             value={chosen ? modelKey(chosen) : ""}
-            disabled={!ready}
+            disabled={!ready || disabled}
             onChange={(event) => select(event.target.value)}
             aria-describedby={`${id}-status`}
           >

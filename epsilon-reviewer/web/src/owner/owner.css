@@ -2,7 +2,7 @@
 .app-shell {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: calc(100 * var(--vh));
 }
 .app-main {
   flex: 1;

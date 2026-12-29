@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-/** 開いているメニューの外を押すか、Escape を押したときに閉じる。 */
+/** 開いているメニューの外を押すか、フォーカスが外へ移るか、Escape を押したときに閉じる。 */
 export function useDismiss(
   open: boolean,
   contains: (target: Element) => boolean,
@@ -9,17 +9,18 @@ export function useDismiss(
 ) {
   useEffect(() => {
     if (!open) return;
-    const pointer = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || !contains(event.target))
-        outside();
+    const leave = ({ target }: Event) => {
+      if (!(target instanceof Element) || !contains(target)) outside();
     };
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === "Escape") escape?.();
     };
-    document.addEventListener("pointerdown", pointer);
+    document.addEventListener("pointerdown", leave);
+    document.addEventListener("focusin", leave);
     if (escape) document.addEventListener("keydown", keyboard);
     return () => {
-      document.removeEventListener("pointerdown", pointer);
+      document.removeEventListener("pointerdown", leave);
+      document.removeEventListener("focusin", leave);
       if (escape) document.removeEventListener("keydown", keyboard);
     };
   }, [open, contains, outside, escape]);

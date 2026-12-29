@@ -19,7 +19,13 @@ test("a job is asked until it ends, and its document is read once it is complete
     return command === "job" ? jobs[sent.length - 1] : { format: 7 };
   };
   const reported = [];
-  const result = followJob(send, "j1", (job) => reported.push(job), signal);
+  const result = followJob(
+    send,
+    "j1",
+    false,
+    (job) => reported.push(job),
+    signal,
+  );
   await setImmediate();
   assert.equal(sent.length, 1);
   t.mock.timers.tick(JOB_POLL_INTERVAL_MS);
@@ -35,15 +41,17 @@ test("a job is asked until it ends, and its document is read once it is complete
   ]);
 });
 
-test("a job that failed or was cancelled leaves no document", async () => {
-  for (const status of ["failed", "cancelled"])
-    assert.equal(
-      await followJob(
-        async () => ({ status }),
-        "j1",
-        () => {},
-        signal,
-      ),
-      null,
-    );
+test("a cancelled job is asked to stop once, and a job that did not complete leaves no document", async () => {
+  for (const [cancel, command, status] of [
+    [true, "cancelJob", "cancelled"],
+    [false, "job", "failed"],
+  ]) {
+    const sent = [];
+    const send = async (command) => {
+      sent.push(command);
+      return { status };
+    };
+    assert.equal(await followJob(send, "j1", cancel, () => {}, signal), null);
+    assert.deepEqual(sent, [command]);
+  }
 });

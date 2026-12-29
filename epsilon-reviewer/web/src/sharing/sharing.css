@@ -41,7 +41,7 @@
 .shared-review-state {
   display: grid;
   place-items: center;
-  min-height: 100dvh;
+  min-height: calc(100 * var(--vh));
   padding: 80px 24px 40px;
 
   > .language-control {

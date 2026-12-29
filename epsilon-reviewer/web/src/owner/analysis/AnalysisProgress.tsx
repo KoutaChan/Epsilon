@@ -1,9 +1,10 @@
 import { ApiError } from "@epsilon-reviewer/protocol/errors";
-import type {
-  JobSnapshot,
-  JobStatus,
-  ModelInfo,
-  RecordSummary,
+import {
+  jobFinished,
+  type JobSnapshot,
+  type JobStatus,
+  type ModelInfo,
+  type RecordSummary,
 } from "@epsilon-reviewer/protocol/model";
 import type { ResultDocument } from "@epsilon-reviewer/protocol/result";
 import { RefreshCw } from "lucide-react";
@@ -13,7 +14,6 @@ import type { MessageKey } from "../../language/catalog.ts";
 import { errorText, modelLabel } from "../../language/format.ts";
 import { useLanguage } from "../../language/useLanguage";
 import { useResource } from "../../ui/useResource.ts";
-import { useTask } from "../../ui/useTask.ts";
 import { followJob } from "./followJob.ts";
 
 /** 始めた解析。 */
@@ -35,8 +35,8 @@ const TITLES = {
 } as const satisfies Record<JobStatus, MessageKey>;
 
 /**
- * 解析の進み具合の画面。完了したら、解析結果の文書を onComplete に渡す。始めの画面へ戻れるのは、解析が結果を残さずに
- * 終わったときだけ。
+ * 解析の進み具合の画面。完了したら、解析結果の文書を onComplete に渡す。解析が終わっているか、もう無ければ、始めの画面へ
+ * 戻れる。
  */
 export function AnalysisProgress({
   analysis: { jobId, model, record },
@@ -53,33 +53,18 @@ export function AnalysisProgress({
     status: "queued",
     progress: 0,
   });
+  const [cancelling, setCancelling] = useState(false);
   const result = useResource(
-    (signal) => followJob(client.send, jobId, setJob, signal),
-    [jobId],
+    (signal) => followJob(client.send, jobId, cancelling, setJob, signal),
+    [jobId, cancelling],
   );
-  const cancellation = useTask();
-  const [cancelled, setCancelled] = useState(false);
   useEffect(() => {
     if (result.status === "ready" && result.value) onComplete(result.value);
   }, [result.status]);
 
-  const cancel = () =>
-    cancellation.run(
-      () => client.send("cancelJob", { jobId }),
-      () => {
-        setCancelled(true);
-        result.reload();
-      },
-    );
-  const refresh = () => {
-    cancellation.clearError();
-    result.reload();
-  };
-  const cancelling = cancelled || cancellation.busy;
-  const error = result.status === "error" ? result.error : cancellation.error;
+  const error = result.status === "error" ? result.error : null;
   const missing = error instanceof ApiError && error.code === "job_not_found";
-  const ended =
-    missing || job.status === "failed" || job.status === "cancelled";
+  const ended = missing || jobFinished(job.status);
   const players = { count: record.names.length };
   return (
     <section className="content-card progress-card">
@@ -111,7 +96,7 @@ export function AnalysisProgress({
         <div className="job-connection-error" role="alert">
           <p className="error">{errorText(error, t)}</p>
           <p>{t("progress.reconnectHint")}</p>
-          <button className="button secondary" onClick={refresh}>
+          <button className="button secondary" onClick={result.reload}>
             <RefreshCw />
             {t("progress.refresh")}
           </button>
@@ -123,7 +108,11 @@ export function AnalysisProgress({
             {t("common.back")}
           </button>
         ) : (
-          <button className="button" disabled={cancelling} onClick={cancel}>
+          <button
+            className="button"
+            disabled={cancelling}
+            onClick={() => setCancelling(true)}
+          >
             {t(cancelling ? "progress.cancelPending" : "progress.cancel")}
           </button>
         )}

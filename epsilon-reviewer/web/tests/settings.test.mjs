@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deviceSetting } from "../src/settings/deviceSetting.ts";
 
+globalThis.window = new EventTarget();
+
 const KEY = "epsilon-reviewer.names";
 const names = () => deviceSetting("names", ["shown", "hidden"], "shown");
 const refuse = () => {
@@ -21,10 +23,16 @@ test("a setting starts from the stored choice when it is still one of the choice
   }
 });
 
+/** Map に残す localStorage。 */
+const storageOf = (stored) => ({
+  getItem: (key) => stored.get(key) ?? null,
+  setItem: (key, value) => stored.set(key, value),
+});
+
 test("a written choice reaches the readers and the storage, and only the readers without a storage", () => {
   const stored = new Map();
   for (const storage of [
-    { getItem: () => null, setItem: (key, value) => stored.set(key, value) },
+    storageOf(stored),
     { getItem: refuse, setItem: refuse },
   ]) {
     globalThis.localStorage = storage;
@@ -38,4 +46,19 @@ test("a written choice reaches the readers and the storage, and only the readers
     assert.equal(setting.read(), "shown");
   }
   assert.deepEqual([...stored], [[KEY, "shown"]]);
+});
+
+test("a choice written in another tab reaches the readers", () => {
+  const stored = new Map([[KEY, "shown"]]);
+  globalThis.localStorage = storageOf(stored);
+  const setting = names();
+  const seen = [];
+  const stop = setting.subscribe(() => seen.push(setting.read()));
+  for (const value of ["hidden", "shown"]) {
+    stored.set(KEY, value);
+    window.dispatchEvent(new Event("storage"));
+    stop();
+  }
+  assert.deepEqual(seen, ["hidden"]);
+  assert.equal(setting.read(), "shown");
 });

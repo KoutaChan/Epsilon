@@ -45,8 +45,9 @@ export function ConfirmAnalysis({
         id="confirm-model"
         seats={seats}
         label={t("model.label")}
+        disabled={busy}
       />
-      <fieldset className="player-options">
+      <fieldset className="player-options" disabled={busy}>
         <legend>{t("confirm.view")}</legend>
         <div>
           {names.map((name, seat) => (

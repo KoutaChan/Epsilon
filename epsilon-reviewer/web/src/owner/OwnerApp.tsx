@@ -108,7 +108,10 @@ export function OwnerApp() {
               openReview(document, screen.analysis.seat);
               history.reload();
             }}
-            onBack={goHome}
+            onBack={() => {
+              goHome();
+              history.reload();
+            }}
           />
         )}
       </main>

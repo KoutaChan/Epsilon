@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-/** この端末に残す設定 1 つ。値は決まった選択肢のどれかで、開いている画面のどこからでも同じ値を読む。 */
+/** この端末に残す設定 1 つ。値は決まった選択肢のどれかで、ほかのタブも含めて、どの画面からも同じ値を読む。 */
 export interface DeviceSetting<T extends string> {
-  /** 今の値。始めは端末に残した値で、残していないときと、残した値が今の選択肢に無いときは既定の値。 */
+  /** 今の値。端末に残していないときと、残した値が今の選択肢に無いときは既定の値。 */
   read(): T;
   /** 値を変えて端末に残す。ストレージを使えないウィンドウでも、開いている画面の値は変わる。 */
   write(value: T): void;
@@ -17,14 +17,12 @@ export function deviceSetting<T extends string>(
 ): DeviceSetting<T> {
   const key = `epsilon-reviewer.${name}`;
   const listeners = new Set<() => void>();
-  let current: T | undefined;
+  /** ストレージに値が無いときの値。 */
+  let current = fallback;
   return {
     read() {
-      if (current === undefined) {
-        const stored = readStorage(key);
-        current = values.find((value) => value === stored) ?? fallback;
-      }
-      return current;
+      const stored = readStorage(key);
+      return values.find((value) => value === stored) ?? current;
     },
     write(value) {
       current = value;
@@ -33,7 +31,12 @@ export function deviceSetting<T extends string>(
     },
     subscribe(listener) {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      // ほかのタブでの変更は、storage のイベントで届く。
+      window.addEventListener("storage", listener);
+      return () => {
+        listeners.delete(listener);
+        window.removeEventListener("storage", listener);
+      };
     },
   };
 }

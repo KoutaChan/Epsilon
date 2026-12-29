@@ -1,12 +1,11 @@
 package com.epsilon.reviewer.view;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * 1 つの席の表示用の局面。
  *
- * @param hand 伏せた手牌（ツモ牌を除く）。{@link TileCode#order} の順
+ * @param hand 伏せた手牌（ツモ牌を除く）。牌の種類の順で、赤の 5 は同じ種類の 5 の前に置く
  * @param draw 見えているツモ牌。無ければ null
  * @param melds 副露と暗槓（鳴いた順）
  * @param nuki 三人打ちで抜いた北の数
@@ -18,19 +17,4 @@ public record PlayerState(
     String draw,
     List<RiverTile> river,
     List<MeldView> melds,
-    int nuki) {
-  public PlayerState withScore(int score) {
-    return new PlayerState(score, riichi, hand, draw, river, melds, nuki);
-  }
-
-  /** @param hand 伏せた手牌。{@link TileCode#order} の順 */
-  public PlayerState withHand(List<String> hand, String draw) {
-    return new PlayerState(score, riichi, hand, draw, river, melds, nuki);
-  }
-
-  public PlayerState withRiverTile(int index, RiverTile tile) {
-    List<RiverTile> changed = new ArrayList<>(river);
-    changed.set(index, tile);
-    return new PlayerState(score, riichi, hand, draw, List.copyOf(changed), melds, nuki);
-  }
-}
+    int nuki) {}

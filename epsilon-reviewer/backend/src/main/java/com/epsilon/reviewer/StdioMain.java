@@ -6,7 +6,7 @@ import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Toml;
 import com.epsilon.reviewer.error.ErrorBody;
 import com.epsilon.reviewer.error.ErrorCode;
-import com.epsilon.reviewer.stdio.FrameWriter;
+import com.epsilon.reviewer.stdio.Frame;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -77,7 +77,7 @@ public final class StdioMain {
 
   private static void fail(PrintStream frames, ErrorBody error) {
     try {
-      new FrameWriter(frames).writeFailed(error);
+      Frame.failed(error).write(frames);
     } catch (IOException ignored) {
       // 読む側がいなければ、終了コード 1 だけを残す。
     }

@@ -55,8 +55,7 @@ function sample() {
             [ACTIONS.chi(3), 0.4, ["3p", "4p", "5pr"]],
             [ACTIONS.pass, 0.6],
           ]),
-          decision(2, [[ACTIONS.ron, 1]], { cause: 2, resolve: 4 }),
-          event("none", { actor: 1 }),
+          decision(2, [[ACTIONS.ron, 1]]),
           event("hora", { actor: 2, outcome: hora(2, 0, "5pr") }),
         ],
         { roundIndex: 4, honba: 1, dealer: 3, firstEvent: 1, start },
@@ -119,14 +118,7 @@ test("a document decodes in one pass and borrows its arrays and objects", () => 
   assert.deepEqual(
     decoded.steps.map((step) =>
       step.decision
-        ? [
-            "decision",
-            step.index,
-            step.actor,
-            step.causeEventIndex,
-            step.eventIndex,
-            step.frame,
-          ]
+        ? ["decision", step.index, step.actor, step.eventIndex, step.frame]
         : [
             "event",
             step.index,
@@ -139,16 +131,15 @@ test("a document decodes in one pass and borrows its arrays and objects", () => 
     [
       ["event", 0, "start_kyoku", -1, 1, 0],
       ["event", 1, "tsumo", 0, 2, 1],
-      ["decision", 2, 0, 2, 3, 1],
+      ["decision", 2, 0, 3, 1],
       ["event", 3, "dahai", 0, 3, 2],
-      ["decision", 4, 1, 3, 4, 2],
-      ["decision", 5, 2, 2, 4, 2],
-      ["event", 6, "none", 1, 4, 2],
-      ["event", 7, "hora", 2, 5, 2],
+      ["decision", 4, 1, 4, 2],
+      ["decision", 5, 2, 4, 2],
+      ["event", 6, "hora", 2, 4, 2],
     ],
   );
   assert.equal(decoded.steps[2].set, source.steps[2]);
-  assert.equal(decoded.steps[7].outcome, source.steps[7].outcome);
+  assert.equal(decoded.steps[6].outcome, source.steps[6].outcome);
   assert.equal(decoded.steps[3].outcome, null);
 });
 
@@ -241,8 +232,6 @@ for (const [name, mutate] of [
     "a repeated player change",
     (d) => (d.rounds[0].steps[1].delta.players = [{ seat: 1 }, { seat: 1 }]),
   ],
-  ["a cause before the round", (d) => (d.rounds[0].steps[2].cause = 0)],
-  ["a cause after the decision", (d) => (d.rounds[0].steps[2].cause = 3)],
   ["no candidates", (d) => (d.rounds[0].steps[2].candidates = [])],
   ["a chosen candidate out of range", (d) => (d.rounds[0].steps[2].chosen = 2)],
   [
@@ -270,18 +259,18 @@ for (const [name, mutate] of [
     "an outcome on a discard",
     (d) => (d.rounds[0].steps[3].outcome = { type: "ryukyoku" }),
   ],
-  ["a win without its outcome", (d) => delete d.rounds[0].steps[7].outcome],
+  ["a win without its outcome", (d) => delete d.rounds[0].steps[6].outcome],
   [
     "a win with a draw outcome",
-    (d) => (d.rounds[0].steps[7].outcome = { type: "ryukyoku" }),
+    (d) => (d.rounds[0].steps[6].outcome = { type: "ryukyoku" }),
   ],
   [
     "an invalid winning tile",
-    (d) => (d.rounds[0].steps[7].outcome.winningTile = "?"),
+    (d) => (d.rounds[0].steps[6].outcome.winningTile = "?"),
   ],
   [
     "invalid ura indicators",
-    (d) => (d.rounds[0].steps[7].outcome.details = { uraIndicators: ["5z"] }),
+    (d) => (d.rounds[0].steps[6].outcome.details = { uraIndicators: ["5z"] }),
   ],
   [
     "a meld with an invalid called tile",

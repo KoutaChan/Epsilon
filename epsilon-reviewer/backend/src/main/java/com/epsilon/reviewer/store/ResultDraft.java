@@ -1,62 +1,56 @@
 package com.epsilon.reviewer.store;
 
+import com.epsilon.reviewer.document.ResultMeta;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Path;
 
-/** 保存している途中の 1 件（staging/&lt;resultId&gt;/）。文書と牌譜を書いてから、{@link ResultStore#commit} で確定する。 */
+/** 保存している途中の 1 件。{@link #commit} せずに閉じると、書いたものを捨てる。 */
 public final class ResultDraft implements Closeable {
-  private final Path directory;
-  private SyncedGzipFile document;
-  private boolean recorded;
-  private boolean committed;
+  private final ResultStore store;
+  private final Path folder;
+  private final OutputStream document;
 
-  ResultDraft(Path directory) {
-    this.directory = directory;
+  ResultDraft(ResultStore store, Path folder) throws IOException {
+    this.store = store;
+    this.folder = folder;
+    document = StoredFile.gzip(folder.resolve(DataDirectory.DOCUMENT));
   }
 
-  /** 文書を書くストリームを開く。開けるのは 1 回だけ。gzip（レベル 9）で書き、閉じると gzip の末尾を書いてディスクに同期する。 */
-  public OutputStream document() throws IOException {
-    if (document != null) throw new IllegalStateException("The document is already open.");
-    document = SyncedGzipFile.create(directory.resolve(StoreLayout.DOCUMENT.fileName()));
+  /** 文書を書くストリーム。gzip で圧縮して書く。 */
+  public OutputStream document() {
     return document;
   }
 
-  /** 元の牌譜を書く。gzip（先頭が 1f 8b）ならそのまま書き、それ以外はレベル 9 の gzip で圧縮して書く。 */
-  public void record(byte[] original) throws IOException {
-    Path path = directory.resolve(StoreLayout.RECORD.fileName());
-    if (original.length >= 2 && (original[0] & 0xff) == 0x1f && (original[1] & 0xff) == 0x8b)
-      ResultFiles.write(path, original);
-    else
-      try (var out = SyncedGzipFile.create(path)) {
-        out.write(original);
-      }
-    recorded = true;
-  }
-
-  /** 確定の前に文書を閉じ、この 1 件のフォルダーを返す。文書と牌譜をまだ書いていなければ IllegalStateException を投げる。 */
-  Path seal() throws IOException {
-    if (document == null || !recorded)
-      throw new IllegalStateException("The document and the record must be written first.");
+  /**
+   * 文書を閉じ、牌譜と見出しを書いて確定する。
+   *
+   * @param record 元の牌譜。gzip ならそのまま、それ以外は圧縮して置く
+   */
+  public void commit(ResultMeta meta, byte[] record) throws IOException {
     document.close();
-    return directory;
+    Path target = folder.resolve(DataDirectory.RECORD);
+    if (gzipped(record)) StoredFile.write(target, record);
+    else
+      try (OutputStream out = StoredFile.gzip(target)) {
+        out.write(record);
+      }
+    IndexEntry.write(folder, meta);
+    store.publish(folder, meta);
   }
 
-  void committed() {
-    committed = true;
+  private static boolean gzipped(byte[] bytes) {
+    return bytes.length >= 2 && bytes[0] == (byte) 0x1f && bytes[1] == (byte) 0x8b;
   }
 
-  /** 確定していなければ、書いたものを捨てる。 */
   @Override
   public void close() {
-    if (committed) return;
-    if (document != null)
-      try {
-        document.close();
-      } catch (IOException ignored) {
-        // 捨てる文書の末尾を書けなくても、フォルダーごと消す。
-      }
-    ResultFiles.discard(directory);
+    try {
+      document.close();
+    } catch (IOException ignored) {
+      // 捨てる文書は、最後まで書けなくてもよい。
+    }
+    DataDirectory.discard(folder);
   }
 }

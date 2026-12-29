@@ -25,9 +25,6 @@ public class ImportDirectionTest {
   /** テストが import してよい、チェックポイント用のヘルパー。 */
   private static final Set<String> TEST_HELPERS =
       Set.of(
-          "com.epsilon.classic.RandomCheckpoints",
-          "com.epsilon.classic.Architecture",
-          "com.epsilon.classic.ClassicFamily",
           "com.epsilon.prism.input.InputFormat",
           "com.epsilon.prism.model.PrismNetwork",
           "com.epsilon.prism.model.PrismShape",

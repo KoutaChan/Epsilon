@@ -1,10 +1,10 @@
+import { actionOf } from "./actions.ts";
 import type {
   ModelInfo,
   RankReward,
   RecordSummary,
   RewardUnit,
 } from "./model.ts";
-import { RED_FIVES, tileTypeCode } from "./tiles.ts";
 
 // 解析結果の文書。Java が保存するときに 1 回だけ書き、gzip のまま送り、画面が 1 回だけ読む。
 // 書く側は、省けるフィールドを書かない（null も書かない）。省いたときの意味は各フィールドの説明に書く。
@@ -39,7 +39,7 @@ export interface ResultModel extends ModelInfo {
 }
 
 /**
- * 1 局。手順は牌譜の順に並び、判断はその判断の結果として起きるイベントの前に置く。人数（4 人か 3 人）は
+ * 1 局。手順は牌譜の順に並び、判断は、その結果として起きるイベントの直前に置く。人数（4 人か 3 人）は
  * record.names の数。
  */
 export interface RoundDocument {
@@ -69,16 +69,9 @@ export interface EventStep {
   outcome?: RoundOutcome;
 }
 
-/** 1 つの席の判断。候補は表示の順（最善手が先）に並ぶ。 */
+/** 1 つの席の判断。判断の位置は、次のイベントの位置。候補は表示の順（最善手が先）に並ぶ。 */
 export interface DecisionStep extends CandidateSet {
   seat: number;
-  /** 判断のきっかけになったイベントの位置。無ければ、この判断の前にある最後のイベントの位置。 */
-  cause?: number;
-  /**
-   * 判断の結果として起きたイベントの位置。無ければ cause + 1。牌譜が終わっても決着していない判断では、
-   * イベントの数。
-   */
-  resolve?: number;
 }
 
 /** 判断の候補。もしもの結果も同じ形。 */
@@ -93,7 +86,7 @@ export interface CandidateSet {
 
 /**
  * 1 つの候補。値（損失か確率）は float32 を最短の十進数で書いたもの。牌を持つのは CALL_TYPES の手だけ。
- * 手の種類、ツモ切りか、打牌の牌は、行動 ID から actionOf で求める。
+ * 手の種類、ツモ切りか、打牌の牌は、行動の番号から actionOf で求める。
  */
 export type CandidateRow =
   | readonly [actionId: number, value: number]
@@ -117,7 +110,6 @@ export const EVENT_KINDS = [
   "ryukyoku",
   "end_kyoku",
   "end_game",
-  "none",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -205,7 +197,7 @@ export interface PlayerDelta {
   nuki?: number;
 }
 
-/** 局の結果。流局の理由と点の移動は持たない（画面は持ち点の差を表示する）。 */
+/** 局の結果。流局の理由と点の移動は持たない。 */
 export type RoundOutcome =
   | {
       type: "hora";
@@ -213,23 +205,22 @@ export type RoundOutcome =
       /** ロンされた席。ツモ和了なら actor と同じ。 */
       target: number;
       winningTile: string;
-      /** 点数の内訳が牌譜に無く、計算でも求められなければ書かない。 */
-      details?: WinDetails;
+      details: WinDetails;
     }
   | { type: "ryukyoku" };
 
-/**
- * 和了の点数の内訳。牌譜に内訳が無いときは、天鳳のルールで計算した点の移動が全ての席で牌譜と一致したときだけ、
- * 計算した値を書く。分からないフィールドは書かない。
- */
+/** 和了の点数の内訳。 */
 export interface WinDetails {
-  han?: number;
+  /** 役満では 0。 */
+  han: number;
+  /** 役満では書かない。 */
   fu?: number;
-  points?: number;
-  /** 役満の倍数。 */
-  yakuman?: number;
-  yaku?: readonly Yaku[];
-  /** 裏ドラ表示牌。空の配列は「裏ドラを見た記録があり 0 枚」、書かないときは「記録が無い」の意味。 */
+  /** 本場・供託・包を含まない和了点。ツモなら、払う席の支払いの合計。 */
+  points: number;
+  /** 役満の倍数。役満でなければ 0。 */
+  yakuman: number;
+  yaku: readonly Yaku[];
+  /** 裏ドラ表示牌。リーチの和了でなければ書かない。 */
   uraIndicators?: readonly string[];
 }
 
@@ -239,81 +230,7 @@ export interface Yaku {
   yakuman: number;
 }
 
-/** 行動の種類。名前と並び順は Java の Action.Type と同じ。 */
-export const ACTION_TYPES = [
-  "DAHAI",
-  "CHI",
-  "PON",
-  "DAIMINKAN",
-  "ANKAN",
-  "KAKAN",
-  "RIICHI_DAHAI",
-  "TSUMO_AGARI",
-  "RON_AGARI",
-  "PASS",
-  "KYUSHU_KYUHAI",
-  "NUKI",
-] as const;
-export type ActionType = (typeof ACTION_TYPES)[number];
-
-/** 候補の行に牌を書く手の種類。ほかの手の牌は行動 ID で決まる。 */
-export const CALL_TYPES: ReadonlySet<ActionType> = new Set<ActionType>([
-  "CHI",
-  "PON",
-  "DAIMINKAN",
-  "ANKAN",
-  "KAKAN",
-]);
-
-/** 行動 ID だけで決まる手の中身。 */
-export interface ActionShape {
-  type: ActionType;
-  tsumogiri: boolean;
-  /** 打牌とリーチの打牌で切る牌（赤は r 付き）。ほかの手では null。 */
-  tile: string | null;
-}
-
-/** 行動 ID の最大値（三人打ちの北抜き）。 */
-export const MAXIMUM_ACTION_ID = 372;
-
-/**
- * 行動 ID（Java の ActionSection の番号、0..372）を手の中身にする。番号の割り当ては ActionSection.java と同じ
- * 固定の並び（打牌 0..73、チー 74..154、ポン 155..191、大明槓 192..225、暗槓 226..259、加槓 260..293、
- * リーチ 294..367、ツモ 368、ロン 369、見送り 370、九種九牌 371、北抜き 372）。
- */
-export function actionOf(actionId: number): ActionShape {
-  if (
-    !Number.isInteger(actionId) ||
-    actionId < 0 ||
-    actionId > MAXIMUM_ACTION_ID
-  )
-    throw new RangeError(`Invalid action ID: ${actionId}`);
-  if (actionId < 74) return discard("DAHAI", actionId);
-  if (actionId < 155) return { type: "CHI", tsumogiri: false, tile: null };
-  if (actionId < 192) return { type: "PON", tsumogiri: false, tile: null };
-  if (actionId < 226)
-    return { type: "DAIMINKAN", tsumogiri: false, tile: null };
-  if (actionId < 260) return { type: "ANKAN", tsumogiri: false, tile: null };
-  if (actionId < 294) return { type: "KAKAN", tsumogiri: false, tile: null };
-  if (actionId < 368) return discard("RIICHI_DAHAI", actionId - 294);
-  const type = (
-    ["TSUMO_AGARI", "RON_AGARI", "PASS", "KYUSHU_KYUHAI", "NUKI"] as const
-  )[actionId - 368]!;
-  return { type, tsumogiri: false, tile: null };
-}
-
-/** 打牌の 74 通り（手出し 34、ツモ切り 34、赤の手出し 3、赤のツモ切り 3）の中の 1 つを手の中身にする。 */
-function discard(type: "DAHAI" | "RIICHI_DAHAI", offset: number): ActionShape {
-  if (offset < 34)
-    return { type, tsumogiri: false, tile: tileTypeCode(offset) };
-  if (offset < 68)
-    return { type, tsumogiri: true, tile: tileTypeCode(offset - 34) };
-  if (offset < 71)
-    return { type, tsumogiri: false, tile: RED_FIVES[offset - 68]! };
-  return { type, tsumogiri: true, tile: RED_FIVES[offset - 71]! };
-}
-
-/** 候補の牌を返す。CALL_TYPES の手は行に書いた牌、打牌は行動 ID で決まる牌、ほかの手は空。 */
+/** 候補の牌を返す。CALL_TYPES の手は行に書いた牌、打牌は行動の番号で決まる牌、ほかの手は空。 */
 export function candidateTiles(row: CandidateRow): readonly string[] {
   if (row.length === 3) return row[2];
   const { tile } = actionOf(row[0]);

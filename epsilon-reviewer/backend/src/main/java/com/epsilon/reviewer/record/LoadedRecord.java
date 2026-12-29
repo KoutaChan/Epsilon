@@ -1,82 +1,78 @@
 package com.epsilon.reviewer.record;
 
-import com.epsilon.mahjong.record.RecordEvent;
+import com.epsilon.mahjong.engine.RuleWorkspace;
+import com.epsilon.mahjong.io.RecordFiles;
 import com.epsilon.mahjong.record.RecordedGame;
 import com.epsilon.mahjong.record.RecordedRound;
+import com.epsilon.mahjong.record.ReplayDriver;
+import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.document.RecordSummary;
-import com.epsilon.reviewer.view.EventKindView;
+import com.epsilon.reviewer.view.Step;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
-/**
- * 読み込んだ牌譜と、解析結果の文書での手順の位置を引くインデックス。手順は局ごとに、start_kyoku、牌譜のイベント（立直の宣言牌の打牌の前には
- * reach が入る）、hora（和了ごとに 1 つ）か ryukyoku、end_kyoku の順に並ぶ。最後の局の後に end_game が来る。位置は文書の全体を通した 0 からの
- * 番号。インデックスは読み込むときに 1 回だけ作り、その後は変えない。
- */
+/** 全体を再生して、記録の手が合法で、局末が記録と合うことを確かめた牌譜。 */
 public final class LoadedRecord {
-  private final RecordSummary summary;
+  /** 牌譜を読むときに渡す id。Reviewer は牌譜を id で区別しない。 */
+  private static final String RECORD_ID = "reviewer";
+
   private final RecordedGame game;
+  private final RecordSummary summary;
 
-  /** [局][牌譜のイベントの位置] → そのイベントの最初の手順の位置。イベントの位置にイベントの数を使うと、局の結果の最初の手順の位置になる。 */
-  private final int[][] steps;
+  /** 局ごとの最初の手順の位置。最後に、対局の終わりの手順の位置を足す。 */
+  private final int[] firstSteps;
 
-  /** 手順の数（end_game を含む）。 */
-  private final int stepCount;
-
-  LoadedRecord(RecordSummary summary, RecordedGame game) {
-    this.summary = summary;
+  private LoadedRecord(RecordedGame game) {
     this.game = game;
     List<RecordedRound> rounds = game.rounds();
-    steps = new int[rounds.size()][];
-    int step = 0;
-    for (int round = 0; round < rounds.size(); round++) {
-      RecordedRound recorded = rounds.get(round);
-      List<RecordEvent> events = recorded.events();
-      int[] positions = new int[events.size() + 1];
-      step++;
-      for (int index = 0; index < events.size(); index++) {
-        positions[index] = step;
-        step += EventKindView.declaresRiichi(events.get(index)) ? 2 : 1;
-      }
-      positions[events.size()] = step;
-      step += outcomeSteps(recorded) + 1;
-      steps[round] = positions;
+    summary =
+        new RecordSummary(
+            game.meta().source().name().toLowerCase(Locale.ROOT),
+            game.meta().names(),
+            Arrays.stream(game.finalScores()).boxed().toList(),
+            rounds.size());
+    firstSteps = new int[rounds.size() + 1];
+    for (int round = 0; round < rounds.size(); round++)
+      firstSteps[round + 1] = firstSteps[round] + steps(rounds.get(round));
+  }
+
+  /** @throws IllegalArgumentException 読めない、再生できない、または再生の結果が記録と食い違う */
+  public static LoadedRecord read(byte[] bytes) {
+    RecordedGame game = RecordFiles.read(bytes, RECORD_ID);
+    try {
+      new ReplayDriver(game.variant()).replay(game, new RuleWorkspace(game.variant()));
+    } catch (RuntimeException failure) {
+      throw new IllegalArgumentException("Record replay failed: " + failure.getMessage(), failure);
     }
-    stepCount = step + 1;
+    return new LoadedRecord(game);
   }
 
   public RecordSummary summary() {
     return summary;
   }
 
-  public RecordedGame game() {
-    return game;
+  public Variant variant() {
+    return game.variant();
   }
 
   public List<RecordedRound> rounds() {
     return game.rounds();
   }
 
-  /** 局 {@code round} の start_kyoku の手順の位置。 */
+  /** 解析結果の文書で、局の始まりの手順の位置（文書の全体を通した 0 からの番号）。 */
   public int firstStep(int round) {
-    return steps[round][0] - 1;
+    return firstSteps[round];
   }
 
-  /**
-   * 局 {@code round} の、牌譜のイベント {@code index} の最初の手順の位置。
-   *
-   * @param index 牌譜のイベントの位置。イベントの数を渡すと、局の結果（hora か ryukyoku）の最初の手順を返す
-   */
-  public int step(int round, int index) {
-    return steps[round][index];
-  }
-
-  /** 文書の手順の数。 */
+  /** 解析結果の文書の手順の数。 */
   public int stepCount() {
-    return stepCount;
+    return firstSteps[firstSteps.length - 1] + 1;
   }
 
-  /** 局の結果の手順の数。和了なら和了ごとに hora が 1 つ、それ以外は ryukyoku が 1 つ。 */
-  private static int outcomeSteps(RecordedRound round) {
-    return round.result().win() ? round.result().wins().size() : 1;
+  /** 局の始まり、イベント、結果（和了なら和了ごとに 1 つ）、局の終わりを合わせた手順の数。 */
+  private static int steps(RecordedRound round) {
+    int results = round.result().win() ? round.result().wins().size() : 1;
+    return 2 + results + round.events().stream().mapToInt(Step::count).sum();
   }
 }

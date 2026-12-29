@@ -26,7 +26,7 @@ export function httpTransport(): WebTransport {
       const target = httpTarget(spec.http, request);
       const init: RequestInit = {
         method: spec.http.method,
-        credentials: spec.access.includes("share") ? "omit" : "same-origin",
+        credentials: spec.http.audience === "share" ? "omit" : "same-origin",
         signal: options.signal,
       };
       if (spec.request === "json") {

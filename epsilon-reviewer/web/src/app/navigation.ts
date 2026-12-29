@@ -1,5 +1,4 @@
 import type {
-  AnalysisStarted,
   HistoryEntry,
   ImportedRecord,
   ModelInfo,
@@ -17,7 +16,6 @@ export type Screen =
       record: ImportedRecord;
       seat: number;
       jobId: string;
-      /** 解析を受け付けた側が返したモデル。 */
       model: ModelInfo;
     }
   | { name: "review"; document: ResultDocument; seat: number };
@@ -40,7 +38,7 @@ export type NavigationAction =
   /** 牌譜を取り込んだ。確認の画面へ進み、最初に見る席は 0 にする。 */
   | { type: "imported"; record: ImportedRecord }
   | { type: "seatChosen"; seat: number }
-  | { type: "started"; started: AnalysisStarted }
+  | { type: "started"; jobId: string; model: ModelInfo }
   /** 解析が終わり、文書を読んだ。解析中の画面にいるときだけ、選んでいた席で解析結果を開く。 */
   | { type: "completed"; document: ResultDocument }
   /** 履歴から解析結果を開いた。最初に見る席は 0。 */
@@ -79,8 +77,8 @@ export function navigate(
               name: "progress",
               record: screen.record,
               seat: screen.seat,
-              jobId: action.started.jobId,
-              model: action.started.model,
+              jobId: action.jobId,
+              model: action.model,
             },
           }
         : state;

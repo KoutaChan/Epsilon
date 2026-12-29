@@ -4,114 +4,95 @@ import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.epsilon.reviewer.id.OwnerId;
 import com.epsilon.reviewer.id.RecordId;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 読み込んだ牌譜を預かる。解析を待つ牌譜（WAITING）は取りやめた時点か 30 分後に外し、解析のキューに入ったか解析中の牌譜（QUEUED）は
- * 解析が終わるまで残す。件数と大きさの上限は、2 つの状態を合わせて数える。
+ * 取り込んだ牌譜を預かる。解析に渡していない牌譜は、取りやめるか 30 分たつと捨てる。渡した牌譜は、解析が終わって {@link #release} されるまで残す。
+ * 件数と大きさの上限は、両方を合わせて数える。
  */
 public final class PreparedRecords {
-  /** オーナーごとの件数の上限。 */
   static final int PER_OWNER = 4;
-
-  /** 全体の件数の上限。 */
   static final int TOTAL = 64;
 
   /** 元のバイト列の合計の上限（バイト）。 */
   static final long BYTES = 128L * 1024 * 1024;
 
-  /** WAITING の牌譜を預かる時間。 */
   static final Duration LIFETIME = Duration.ofMinutes(30);
 
-  private final Clock clock;
+  private final InstantSource clock;
   private final Map<RecordId, Entry> entries = new HashMap<>();
-  private long bytes;
 
   public PreparedRecords() {
-    this(Clock.systemUTC());
+    this(InstantSource.system());
   }
 
-  PreparedRecords(Clock clock) {
+  PreparedRecords(InstantSource clock) {
     this.clock = clock;
   }
 
-  /** @throws ReviewerException too_many_records（オーナーごとに 4 件、全体で 64 件、合計 128 MiB を超える） */
+  /** @throws ReviewerException too_many_records */
   public synchronized PreparedRecord add(OwnerId owner, LoadedRecord record, byte[] source) {
-    expire();
-    long owned =
-        entries.values().stream().filter(entry -> entry.record.owner().equals(owner)).count();
+    sweep();
+    long owned = entries.values().stream().filter(entry -> entry.ownedBy(owner)).count();
+    long bytes = entries.values().stream().mapToLong(entry -> entry.record.source().length).sum();
     if (owned >= PER_OWNER || entries.size() >= TOTAL || bytes + source.length > BYTES)
       throw new ReviewerException(ErrorCode.TOO_MANY_RECORDS);
     var prepared = new PreparedRecord(RecordId.random(), owner, record, source);
-    entries.put(prepared.id(), new Entry(prepared, clock.instant()));
-    bytes += source.length;
+    restore(prepared);
     return prepared;
   }
 
   /**
-   * WAITING の牌譜を解析に渡し、QUEUED にする。
+   * 牌譜を解析に渡す。
    *
-   * @throws ReviewerException record_expired（牌譜が無い、期限が切れた、オーナーが違う、既に渡した）
+   * @throws ReviewerException record_expired（牌譜が無い、期限が切れた、オーナーが違う、もう渡した）
    */
   public synchronized PreparedRecord take(OwnerId owner, RecordId id) {
-    expire();
+    sweep();
     Entry entry = entries.get(id);
-    if (entry == null || !entry.waitingFor(owner))
+    if (entry == null || !entry.waitsFor(owner))
       throw new ReviewerException(ErrorCode.RECORD_EXPIRED);
-    entry.queued = true;
+    entries.put(id, new Entry(entry.record, null));
     return entry.record;
   }
 
-  /** 解析が牌譜を受け付けられなかったとき、WAITING に戻す。 */
+  /** 解析に渡せなかった牌譜を戻し、そこから 30 分預かる。 */
   public synchronized void restore(PreparedRecord record) {
-    Entry entry = entries.get(record.id());
-    if (entry != null) entry.queued = false;
+    entries.put(record.id(), new Entry(record, clock.instant().plus(LIFETIME)));
   }
 
-  /** 確認画面で取りやめた本人の牌譜だけを外す。解析への引き渡し後や、既に外した場合は何もしない。 */
+  /** 解析しないことにした牌譜を捨てる。解析に渡した牌譜とほかのオーナーの牌譜には触れない。 */
   public synchronized void discard(OwnerId owner, RecordId id) {
-    Entry entry = entries.get(id);
-    if (entry != null && entry.waitingFor(owner)) release(entry.record);
+    entries.computeIfPresent(id, (key, entry) -> entry.waitsFor(owner) ? null : entry);
   }
 
-  /** 牌譜を外し、保持しているバイト数を減らす。 */
+  /** 解析の終わった牌譜を捨てる。 */
   public synchronized void release(PreparedRecord record) {
-    if (entries.remove(record.id()) != null) bytes -= record.source().length;
+    entries.remove(record.id());
   }
 
-  /** 期限を過ぎた WAITING の牌譜を外す。 */
+  /** 期限の切れた牌譜を捨てる。 */
   public synchronized void sweep() {
-    expire();
+    Instant now = clock.instant();
+    entries.values().removeIf(entry -> !entry.taken() && entry.expires.isBefore(now));
   }
 
-  private void expire() {
-    Instant limit = clock.instant().minus(LIFETIME);
-    entries
-        .values()
-        .removeIf(
-            entry -> {
-              boolean expired = !entry.queued && entry.created.isBefore(limit);
-              if (expired) bytes -= entry.record.source().length;
-              return expired;
-            });
-  }
-
-  private static final class Entry {
-    final PreparedRecord record;
-    final Instant created;
-    boolean queued;
-
-    Entry(PreparedRecord record, Instant created) {
-      this.record = record;
-      this.created = created;
+  /** @param expires 捨てる時刻。解析に渡した牌譜は null */
+  private record Entry(PreparedRecord record, Instant expires) {
+    boolean taken() {
+      return expires == null;
     }
 
-    boolean waitingFor(OwnerId owner) {
-      return !queued && record.owner().equals(owner);
+    boolean ownedBy(OwnerId owner) {
+      return record.owner().equals(owner);
+    }
+
+    boolean waitsFor(OwnerId owner) {
+      return !taken() && ownedBy(owner);
     }
   }
 }

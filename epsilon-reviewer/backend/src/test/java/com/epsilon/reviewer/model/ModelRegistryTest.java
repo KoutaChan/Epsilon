@@ -2,146 +2,139 @@ package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.checkpoint.CheckpointFiles;
 import com.epsilon.agent.policy.ModelFamilies;
+import com.epsilon.agent.policy.Series;
 import com.epsilon.reviewer.FixtureFamily;
-import com.epsilon.reviewer.TestFiles;
+import com.epsilon.reviewer.Gate;
+import com.epsilon.reviewer.TestFolder;
+import com.epsilon.reviewer.TestReviewer;
 import com.epsilon.reviewer.error.ErrorCode;
-import com.epsilon.reviewer.error.ReviewerException;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
-/**
- * 開いた方策 1 つを、全ての貸し出しで共有することを確かめる。チェックポイントのフィンガープリントが変わったときと、sha256 が合わない
- * ときは、モデルを使えなくする。しばらく使われていない方策は閉じる。開ける数を超えたときは、最も長く使われていない方策を閉じる。
- * 貸し出し中の方策は閉じない。開けないモデルは、何度求められても断る。
- */
+/** 方策を開く回数と、閉じる時。 */
 public class ModelRegistryTest {
-  private static final ModelFamilies FAMILIES = FixtureFamily.families();
-  private static final String SERIES = FixtureFamily.SERIES.id();
-  private static final ModelKey FIRST = new ModelKey("first", "r1");
-  private static final ModelKey SECOND = new ModelKey("second", "r1");
-  private Path directory;
-  private Path checkpoint;
+  private static final ModelKey A = new ModelKey("a", "r1");
+  private static final ModelKey B = new ModelKey("b", "r1");
+  private static final ModelKey C = new ModelKey("c", "r1");
+
+  private FixtureFamily family;
+  private TestFolder folder;
+  private ModelRegistry registry;
 
   @BeforeMethod
   public void create() throws IOException {
-    directory = TestFiles.directory("reviewer-registry-");
-    checkpoint = Files.createDirectory(directory.resolve("checkpoint"));
-    Files.writeString(checkpoint.resolve("weights.bin"), "weights");
+    family = new FixtureFamily(Series.PRISM);
+    folder = TestFolder.create();
+    Path weights = folder.write("weights/weights.bin", "weights").getParent();
+    String digest = CheckpointFiles.sha256(weights);
+    String models =
+        Map.of(A, digest, B, digest, C, "0".repeat(64)).entrySet().stream()
+            .map(
+                model ->
+                    """
+                    {"modelId":"%s","revision":"%s","displayName":"-","version":"1",
+                     "series":"epsilon-prism","variant":"TENHOU_4P","checkpoint":"weights",
+                     "sha256":"%s"}
+                    """
+                        .formatted(
+                            model.getKey().modelId(), model.getKey().revision(), model.getValue()))
+            .collect(Collectors.joining(",", "{\"models\":[", "]}"));
+    ModelCatalog catalog =
+        ModelCatalog.load(folder.write("models.json", models), ModelFamilies.of(List.of(family)));
+    registry = new ModelRegistry(catalog, 1);
   }
 
   @AfterMethod(alwaysRun = true)
   public void delete() {
-    TestFiles.delete(directory);
+    registry.close();
+    folder.close();
   }
 
   @Test
-  public void oneOpenPolicyIsSharedByEveryLease() throws IOException {
-    try (var registry = registry(catalog(null), 2, Duration.ofMinutes(10))) {
-      int opened = FixtureFamily.opened.get();
-      try (ModelLease first = registry.acquire(FIRST);
-          ModelLease second = registry.acquire(FIRST)) {
-        Assert.assertEquals(FixtureFamily.opened.get(), opened + 1);
-        Assert.assertEquals(first.info().modelId(), "first");
-        Assert.assertEquals(second.temperature(), FixtureFamily.TEMPERATURE);
-      }
+  public void simultaneousLeasesShareOnePolicy() {
+    var opening = new Gate();
+    family.opening = opening;
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<ModelLease>> leases =
+          IntStream.range(0, 4).mapToObj(i -> threads.submit(() -> registry.acquire(A))).toList();
+      opening.awaitArrival();
+      opening.open();
+      for (Future<ModelLease> lease : leases) lease.get().close();
+    } catch (InterruptedException | ExecutionException failure) {
+      throw new AssertionError(failure);
     }
+    Assert.assertEquals(family.open.get(), 1);
+  }
+
+  /** 上限を超えても、使っている間は閉じない。 */
+  @Test
+  public void theLeastRecentlyUsedModelIsClosedOverTheLimit() {
+    ModelLease first = registry.acquire(A);
+    ModelLease second = registry.acquire(B);
+    Assert.assertEquals(family.open.get(), 2);
+    first.close();
+    first.close();
+    Assert.assertEquals(family.open.get(), 1);
+    second.close();
+    Assert.assertEquals(family.open.get(), 1);
+    registry.acquire(B).close();
+    Assert.assertEquals(family.open.get(), 1);
   }
 
   @Test
-  public void idleAndLeastRecentlyUsedPoliciesAreClosedButLeasedOnesStay() throws IOException {
-    ModelCatalog catalog = catalog(null);
-    int closed = FixtureFamily.closed.get();
-    try (var registry = registry(catalog, 1, Duration.ofMinutes(10))) {
-      registry.acquire(FIRST).close();
-      try (ModelLease second = registry.acquire(SECOND)) {
-        Assert.assertEquals(FixtureFamily.closed.get(), closed + 1, "first was closed");
-        try (ModelLease first = registry.acquire(FIRST)) {
-          Assert.assertEquals(
-              FixtureFamily.closed.get(), closed + 1, "leased models are not closed");
-        }
-      }
-    }
-    closed = FixtureFamily.closed.get();
-    try (var registry = registry(catalog, 2, Duration.ZERO)) {
-      registry.acquire(FIRST).close();
-      try (ModelLease kept = registry.acquire(SECOND)) {
-        registry.sweep();
-        Assert.assertEquals(FixtureFamily.closed.get(), closed + 1, "only the idle one");
-      }
-    }
+  public void onlyUnusedModelsAreClosedWithTime() {
+    ModelLease lease = registry.acquire(A);
+    registry.closeIdle(-1);
+    Assert.assertEquals(family.open.get(), 1);
+    lease.close();
+    registry.sweep();
+    Assert.assertEquals(family.open.get(), 1);
+    registry.closeIdle(-1);
+    Assert.assertEquals(family.open.get(), 0);
   }
 
   @Test
-  public void aChangedCheckpointMakesTheModelUnavailable() throws IOException {
-    ModelCatalog catalog = catalog(null);
-    try (var registry = registry(catalog, 2, Duration.ZERO)) {
-      registry.acquire(FIRST).close();
-      registry.sweep();
-      Files.writeString(checkpoint.resolve("weights.bin"), "changed weights");
-      refused(registry, FIRST);
-      Assert.assertFalse(catalog.view().models().getFirst().available());
-      refused(registry, FIRST);
-    }
+  public void aFailedOpeningIsTriedAgain() {
+    family.opening =
+        () -> {
+          throw new IllegalStateException("No memory.");
+        };
+    TestReviewer.refused(ErrorCode.MODEL_UNAVAILABLE, () -> registry.acquire(A));
+    family.opening = () -> {};
+    registry.acquire(A).close();
+  }
+
+  /** 登録した後に重みが変わったモデルは、使えないモデルになる。 */
+  @Test
+  public void aChangedCheckpointIsNotOpened() {
+    folder.write("weights/weights.bin", "other weights");
+    TestReviewer.refused(ErrorCode.MODEL_UNAVAILABLE, () -> registry.acquire(A));
+    folder.write("weights/weights.bin", "weights");
+    TestReviewer.refused(ErrorCode.MODEL_UNAVAILABLE, () -> registry.catalog().require(A));
   }
 
   @Test
-  public void theSha256IsCheckedAtTheFirstOpen() throws IOException {
-    String digest = CheckpointFiles.sha256(checkpoint);
-    Assert.assertTrue(digest.matches("[0-9a-f]{64}"));
-    try (var registry = registry(catalog(digest), 2, Duration.ofMinutes(10))) {
-      registry.acquire(FIRST).close();
-    }
-    ModelCatalog wrong = catalog("0".repeat(64));
-    try (var registry = registry(wrong, 2, Duration.ofMinutes(10))) {
-      refused(registry, FIRST);
-      Assert.assertFalse(wrong.view().models().getFirst().available());
-    }
+  public void aWrongDigestIsNotOpened() {
+    TestReviewer.refused(ErrorCode.MODEL_UNAVAILABLE, () -> registry.acquire(C));
+    Assert.assertEquals(family.open.get(), 0);
   }
 
   @Test
-  public void modelsThatCannotOpenStayRefusable() throws IOException {
-    Files.writeString(checkpoint.resolve(FixtureFamily.BROKEN), "");
-    Path models = directory.resolve("models.json");
-    Files.writeString(
-        models,
-        "{\"models\":[" + ModelCatalogTest.model("first", "checkpoint", SERIES, null) + "]}");
-    for (String failure : List.of("", "io", "linkage")) {
-      Files.writeString(checkpoint.resolve(FixtureFamily.BROKEN), failure);
-      try (var registry =
-          registry(ModelCatalog.load(models, FAMILIES), 2, Duration.ofMinutes(10))) {
-        refused(registry, FIRST);
-        refused(registry, FIRST);
-      }
-    }
-  }
-
-  private ModelCatalog catalog(String sha256) throws IOException {
-    String extra = sha256 == null ? null : "\"sha256\":\"" + sha256 + "\"";
-    Path models = directory.resolve("models.json");
-    Files.writeString(
-        models,
-        "{\"models\":["
-            + ModelCatalogTest.model("first", "checkpoint", SERIES, extra)
-            + ","
-            + ModelCatalogTest.model("second", "checkpoint", SERIES, null)
-            + "]}");
-    return ModelCatalog.load(models, FAMILIES);
-  }
-
-  private static ModelRegistry registry(ModelCatalog catalog, int maxOpen, Duration idle) {
-    return new ModelRegistry(catalog, FAMILIES, maxOpen, idle);
-  }
-
-  private static void refused(ModelRegistry registry, ModelKey key) {
-    ReviewerException failure =
-        Assert.expectThrows(ReviewerException.class, () -> registry.acquire(key));
-    Assert.assertEquals(failure.code(), ErrorCode.MODEL_UNAVAILABLE);
+  public void closingClosesEveryModel() {
+    registry.acquire(A);
+    registry.close();
+    Assert.assertEquals(family.open.get(), 0);
+    TestReviewer.refused(ErrorCode.SHUTTING_DOWN, () -> registry.acquire(A));
   }
 }

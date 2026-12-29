@@ -41,7 +41,7 @@ test("the chosen seat travels from confirmation through progress to the review",
   const started = run(
     { type: "imported", record },
     { type: "seatChosen", seat: 2 },
-    { type: "started", started: { jobId: "job", model } },
+    { type: "started", jobId: "job", model },
   );
   assert.deepEqual(started.screen, progress(2));
   assert.deepEqual(navigate(started, { type: "completed", document }).screen, {
@@ -62,7 +62,8 @@ test("back goes home from confirmation, progress and review", () => {
   });
   const started = navigate(confirmation, {
     type: "started",
-    started: { jobId: "job", model },
+    jobId: "job",
+    model,
   });
   assert.deepEqual(started.screen, progress(1));
   assert.deepEqual(navigate(started, { type: "back" }).screen, {
@@ -77,10 +78,7 @@ test("stale actions leave the screen alone", () => {
   const home = run();
   assert.equal(navigate(home, { type: "completed", document }), home);
   assert.equal(navigate(home, { type: "seatChosen", seat: 3 }), home);
-  assert.equal(
-    navigate(home, { type: "started", started: { jobId: "job", model } }),
-    home,
-  );
+  assert.equal(navigate(home, { type: "started", jobId: "job", model }), home);
 });
 
 test("a new results folder returns home from confirmation and progress only", () => {
@@ -90,7 +88,8 @@ test("a new results folder returns home from confirmation and progress only", ()
   });
   const started = navigate(confirmation, {
     type: "started",
-    started: { jobId: "job", model },
+    jobId: "job",
+    model,
   });
   assert.deepEqual(navigate(started, { type: "folderChanged" }).screen, {
     name: "home",

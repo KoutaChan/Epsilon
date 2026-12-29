@@ -1,6 +1,5 @@
 import { RECORD_SIZE_LIMIT } from "@epsilon-reviewer/protocol/commands";
 import type {
-  AnalysisStarted,
   HistoryList,
   ImportedRecord,
   JobSnapshot,
@@ -40,7 +39,7 @@ export interface ReviewerApi {
   importFile(file: File): Promise<ImportedRecord>;
   reanalyse(resultId: string): Promise<ImportedRecord>;
   discardRecord(recordId: string): Promise<void>;
-  start(recordId: string, model: ModelKey): Promise<AnalysisStarted>;
+  start(recordId: string, model: ModelKey): Promise<JobSnapshot>;
   job(jobId: string, signal?: AbortSignal): Promise<JobSnapshot>;
   cancel(jobId: string): Promise<JobSnapshot>;
   result(resultId: string, signal?: AbortSignal): Promise<ResultDocument>;

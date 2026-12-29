@@ -1,7 +1,5 @@
-import {
-  actionOf,
-  displayProbabilities,
-} from "@epsilon-reviewer/protocol/result";
+import { actionOf } from "@epsilon-reviewer/protocol/actions";
+import { displayProbabilities } from "@epsilon-reviewer/protocol/result";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {

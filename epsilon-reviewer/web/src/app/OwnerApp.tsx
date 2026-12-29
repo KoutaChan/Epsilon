@@ -163,7 +163,7 @@ export function OwnerApp() {
               if (model === undefined) return;
               void task.run(
                 () => api.start(screen.record.recordId, model),
-                (started) => dispatch({ type: "started", started }),
+                ({ jobId }) => dispatch({ type: "started", jobId, model }),
               );
             }}
           />

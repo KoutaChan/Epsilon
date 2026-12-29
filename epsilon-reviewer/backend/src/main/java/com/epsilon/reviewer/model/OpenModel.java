@@ -5,57 +5,52 @@ import com.epsilon.agent.policy.Evaluation;
 import com.epsilon.agent.policy.Policy;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import java.util.OptionalDouble;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.locks.ReentrantLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
-/**
- * 開いたモデル 1 つ。方策は最初に借りた呼び出しが開き、同じモデルを借りたほかの呼び出しはそれを待つ。評価は公平なロックで 1 つずつ行う。
- * 貸し出しの数と最後に使った時刻は同期しないので、{@link ModelRegistry} が自分のロックの中で読み書きする。
- */
+/** 開いたモデル 1 つ。{@code leases} と {@code lastUsed} は {@link ModelRegistry} が自分のロックの中で読み書きする。 */
 final class OpenModel {
-  private final ModelEntry entry;
+  private static final Logger LOG = LoggerFactory.getLogger(OpenModel.class);
+
+  final RegisteredModel registered;
+  private final FutureTask<Policy> policy;
   private final ReentrantLock evaluation = new ReentrantLock(true);
-  private final CompletableFuture<Policy> policy = new CompletableFuture<>();
-  private int leases;
-  private long lastUsed = System.nanoTime();
 
-  OpenModel(ModelEntry entry) {
-    this.entry = entry;
-  }
+  /** 貸し出している数。 */
+  int leases;
 
-  ModelEntry entry() {
-    return entry;
-  }
+  /** 最後に返された時刻（{@link System#nanoTime} の値）。 */
+  long lastUsed = System.nanoTime();
 
-  /** 開いた方策を渡し、待っている呼び出しを進める。 */
-  void opened(Policy opened) {
-    policy.complete(opened);
-  }
-
-  /** 開けなかったことを、待っている呼び出しに伝える。 */
-  void failed(Throwable failure) {
-    policy.completeExceptionally(failure);
+  OpenModel(RegisteredModel registered) {
+    this.registered = registered;
+    policy = new FutureTask<>(registered::open);
   }
 
   /**
-   * 方策が開くのを待つ。
+   * 方策を開く。ほかの呼び出しが開いている途中なら、開き終わるのを待つ。
    *
-   * @throws ReviewerException model_unavailable（開けなかった）、shutting_down（待っている間に割り込まれた）
+   * @throws ReviewerException model_unavailable・shutting_down（待っている間に割り込まれた）
    */
-  void await() {
+  void open() {
+    policy.run();
     try {
       policy.get();
-    } catch (InterruptedException failure) {
+    } catch (InterruptedException stopped) {
       Thread.currentThread().interrupt();
       throw new ReviewerException(ErrorCode.SHUTTING_DOWN);
     } catch (ExecutionException failure) {
-      throw new ReviewerException(ErrorCode.MODEL_UNAVAILABLE);
+      if (failure.getCause() instanceof ReviewerException refused)
+        throw new ReviewerException(refused.code(), refused.getMessage());
+      throw new IllegalStateException(failure.getCause());
     }
   }
 
-  /** 開いた方策で 1 つの判断を評価する。ほかの評価が終わるのを、来た順に待つ。 */
+  /** 1 つの判断を評価する。ほかの評価が終わるのを、来た順に待つ。 */
   Evaluation evaluate(Observation observation) {
     evaluation.lock();
     try {
@@ -65,45 +60,20 @@ final class OpenModel {
     }
   }
 
-  /** 開いた方策の温度。方策が温度を持たなければ empty。 */
-  OptionalDouble temperature() {
-    return policy.resultNow().temperature();
+  /** 価値から表示の確率を作る温度。models.json に書いた値か、無ければ方策の値。 */
+  double temperature() {
+    Double written = registered.declared().options().temperature();
+    return written != null ? written : policy.resultNow().temperature().orElseThrow();
   }
 
-  /** 貸し出しを 1 つ数える。 */
-  void lend() {
-    leases++;
-  }
-
-  /** 開けずに終わった貸し出しを取り消す。最後に使った時刻は変えない。 */
-  void withdraw() {
-    leases--;
-  }
-
-  /** 貸し出しが 1 つ返った。最後に使った時刻を今にする。 */
-  void returned() {
-    leases--;
-    lastUsed = System.nanoTime();
-  }
-
-  /** 貸し出しが無く、方策を開き終えている（開けなかったものも含む）なら true。 */
-  boolean idle() {
-    return leases == 0 && policy.isDone();
-  }
-
-  /** 最後に使った時刻（{@link System#nanoTime} の値）。 */
-  long lastUsed() {
-    return lastUsed;
-  }
-
-  /**
-   * 方策を閉じる。
-   *
-   * @return 閉じたなら true。方策を開けていなければ何もせず false
-   */
-  boolean close() {
-    if (policy.state() != CompletableFuture.State.SUCCESS) return false;
-    policy.resultNow().close();
-    return true;
+  /** 開いた方策を閉じる。開けていなければ何もしない。 */
+  void close() {
+    if (policy.state() != Future.State.SUCCESS) return;
+    try {
+      policy.resultNow().close();
+      LOG.info("Closed model {}.", registered.key());
+    } catch (RuntimeException failure) {
+      LOG.warn("Could not close the model {}.", registered.key(), failure);
+    }
   }
 }

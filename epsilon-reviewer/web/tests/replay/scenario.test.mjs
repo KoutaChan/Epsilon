@@ -46,7 +46,6 @@ function position() {
     index: 10,
     decision: true,
     eventIndex: 57,
-    causeEventIndex: 56,
     actor: VIEWER,
     frame: 3,
     set: { candidates: [[370, 1]] },

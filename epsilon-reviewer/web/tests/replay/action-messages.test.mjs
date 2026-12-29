@@ -1,4 +1,4 @@
-import { ACTION_TYPES } from "@epsilon-reviewer/protocol/result";
+import { ACTION_TYPES } from "@epsilon-reviewer/protocol/actions";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";

@@ -2,211 +2,169 @@ package com.epsilon.reviewer.analysis;
 
 import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.reviewer.FixtureFamily;
-import com.epsilon.reviewer.TestFiles;
+import com.epsilon.reviewer.Gate;
+import com.epsilon.reviewer.TestRecords;
 import com.epsilon.reviewer.TestReviewer;
-import com.epsilon.reviewer.api.ReviewerConfig;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.epsilon.reviewer.id.JobId;
 import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.RecordId;
 import com.epsilon.reviewer.id.ResultId;
+import com.epsilon.reviewer.json.Json;
 import com.epsilon.reviewer.model.ModelCatalog;
 import com.epsilon.reviewer.model.ModelKey;
 import com.epsilon.reviewer.model.ModelRegistry;
 import com.epsilon.reviewer.record.LoadedRecord;
-import com.epsilon.reviewer.record.PreparedRecord;
 import com.epsilon.reviewer.record.PreparedRecords;
-import com.epsilon.reviewer.record.RecordLoader;
 import com.epsilon.reviewer.store.ResultStore;
+import com.epsilon.reviewer.store.StoredResult;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.Map;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
-/**
- * 解析のジョブを確かめる。確かめるのは、状態の遷移、待っているジョブと実行中のジョブの取り消し、saving に入った後は取り消しが
- * 効かないこと、ジョブはオーナーごとに 1 つまでであること、待ちの上限、終わったジョブの牌譜は取り込める牌譜の上限に数えなくなること。
- */
 public class AnalysisJobsTest {
   private static final OwnerId OWNER = TestReviewer.OWNER;
-  private Path directory;
-  private ModelCatalog catalog;
-  private ResultStore store;
-  private ModelRegistry models;
+  private static final OwnerId OTHER = TestReviewer.OTHER;
+  private static final byte[] SOURCE = TestRecords.played(Variant.TENHOU_4P, 0);
+  private static final LoadedRecord RECORD = LoadedRecord.read(SOURCE);
+
   private PreparedRecords records;
+  private TestReviewer reviewer;
+  private ModelRegistry models;
+  private ResultStore store;
   private AnalysisJobs jobs;
-  private byte[] bytes;
-  private LoadedRecord loaded;
 
   @BeforeMethod
-  public void open() throws IOException {
-    FixtureFamily.entered = new CountDownLatch(0);
-    FixtureFamily.release = new CountDownLatch(0);
-    directory = TestFiles.directory("reviewer-jobs-");
-    ReviewerConfig config = TestReviewer.config(directory);
-    ModelFamilies providers = config.families();
-    catalog = ModelCatalog.load(config.models(), providers);
-    store = ResultStore.open(config.data());
-    models = new ModelRegistry(catalog, providers, 2, Duration.ofMinutes(10));
+  public void create() throws IOException {
+    reviewer = new TestReviewer();
     records = new PreparedRecords();
-    jobs = new AnalysisJobs(records, models, store, config.settings().analysis());
-    bytes = TestFiles.played(Variant.TENHOU_4P, 0);
-    loaded = RecordLoader.load(bytes);
+    models =
+        new ModelRegistry(
+            ModelCatalog.load(reviewer.models, ModelFamilies.of(List.of(reviewer.family))), 1);
+    store = ResultStore.open(reviewer.folder.path().resolve("jobs"));
+    jobs = new AnalysisJobs(records, models, store, new AnalysisSettings(1, 1, 0));
   }
 
   @AfterMethod(alwaysRun = true)
   public void close() {
-    FixtureFamily.release.countDown();
     jobs.close();
-    models.close();
     store.close();
-    TestFiles.delete(directory);
+    models.close();
+    reviewer.close();
   }
 
   @Test
-  public void completedJobsSaveTheResultAndReleaseTheirRecord() {
-    JobSnapshot done = await(OWNER, submit(OWNER, TestReviewer.FIXTURE));
-    Assert.assertEquals(done.status(), JobStatus.COMPLETED, done.toString());
-    Assert.assertEquals(done.progress(), 100);
-    Assert.assertNull(done.error());
-    var meta = store.find(OWNER, new ResultId(done.resultId()));
-    Assert.assertEquals(meta.record(), loaded.summary());
-    Assert.assertEquals(meta.model().modelId(), "fixture");
-    for (int i = 0; i < 4; i++) records.add(OWNER, loaded, bytes);
-    refused(() -> records.add(OWNER, loaded, bytes), ErrorCode.TOO_MANY_RECORDS);
-    JobId id = JobId.parse(done.jobId());
-    refused(() -> jobs.snapshot(TestReviewer.OTHER, id), ErrorCode.JOB_NOT_FOUND);
+  public void aFinishedJobNamesTheStoredResult() {
+    JobId id = start(OWNER);
+    JobSnapshot job = finished(OWNER, id);
+    Assert.assertEquals(job.status(), JobStatus.COMPLETED);
+    Assert.assertEquals(job.progress(), 100);
+    StoredResult result = store.find(OWNER, new ResultId(job.resultId()));
+    Assert.assertEquals(result.meta().record(), RECORD.summary());
+    Assert.assertEquals(result.record(), TestRecords.gunzip(SOURCE));
+    TestReviewer.refused(ErrorCode.JOB_NOT_FOUND, () -> jobs.snapshot(OTHER, id));
+    jobs.sweep();
+    TestReviewer.refused(ErrorCode.JOB_NOT_FOUND, () -> jobs.snapshot(OWNER, id));
   }
 
+  /** 受け付けられなかった牌譜は、後でもう一度送れる。 */
   @Test
-  public void cancellingARunningJobDiscardsTheDocument() throws Exception {
-    FixtureFamily.entered = new CountDownLatch(1);
-    FixtureFamily.release = new CountDownLatch(1);
-    JobId job = submit(OWNER, TestReviewer.HELD);
-    Assert.assertTrue(FixtureFamily.entered.await(30, TimeUnit.SECONDS));
-    Assert.assertEquals(jobs.cancel(OWNER, job).status(), JobStatus.RUNNING);
-    FixtureFamily.release.countDown();
-    Assert.assertEquals(await(OWNER, job).status(), JobStatus.CANCELLED);
-    Assert.assertTrue(store.history(OWNER).isEmpty());
-    try (var staging = Files.list(directory.resolve(Path.of("data", "staging")))) {
-      Assert.assertEquals(staging.count(), 0L);
+  public void aRefusedSubmissionKeepsTheRecord() {
+    var evaluating = new Gate();
+    reviewer.family.evaluating = evaluating;
+    RecordId waiting = prepare(OWNER);
+    TestReviewer.refused(
+        ErrorCode.MODEL_UNAVAILABLE, () -> jobs.submit(OWNER, waiting, new ModelKey("five", "r1")));
+    JobId running = start(OWNER);
+    TestReviewer.refused(
+        ErrorCode.ANALYSIS_ACTIVE, () -> jobs.submit(OWNER, waiting, TestReviewer.FOUR));
+    evaluating.awaitArrival();
+    JobId queued = start(OTHER);
+    OwnerId third = OwnerId.fromCookieKey("third");
+    RecordId crowded = prepare(third);
+    TestReviewer.refused(
+        ErrorCode.QUEUE_FULL, () -> jobs.submit(third, crowded, TestReviewer.FOUR));
+    evaluating.open();
+    finished(OWNER, running);
+    finished(OTHER, queued);
+    for (var kept : Map.of(OWNER, waiting, third, crowded).entrySet()) {
+      OwnerId owner = kept.getKey();
+      RecordId record = kept.getValue();
+      finished(owner, new JobId(jobs.submit(owner, record, TestReviewer.FOUR).jobId()));
+      TestReviewer.refused(
+          ErrorCode.RECORD_EXPIRED, () -> jobs.submit(owner, record, TestReviewer.FOUR));
     }
   }
 
+  /** 待っているジョブも、実行中のジョブも取り消せる。何も保存しない。 */
   @Test
-  public void oneJobPerOwnerSixteenWaitingAndQueuedJobsCancelWhenPickedUp() throws Exception {
-    FixtureFamily.entered = new CountDownLatch(1);
-    FixtureFamily.release = new CountDownLatch(1);
-    JobId running = submit(OWNER, TestReviewer.HELD);
-    Assert.assertTrue(FixtureFamily.entered.await(30, TimeUnit.SECONDS));
-    refused(() -> submit(OWNER, TestReviewer.FIXTURE), ErrorCode.ANALYSIS_ACTIVE);
-    List<OwnerId> owners = new ArrayList<>();
-    List<JobId> queued = new ArrayList<>();
-    for (int i = 0; i < TestReviewer.SETTINGS.analysis().queue(); i++) {
-      OwnerId owner = OwnerId.fromCookieKey(String.format("%043d", i));
-      owners.add(owner);
-      queued.add(submit(owner, TestReviewer.FIXTURE));
-    }
-    refused(
-        () -> submit(OwnerId.fromCookieKey("C".repeat(43)), TestReviewer.FIXTURE),
-        ErrorCode.QUEUE_FULL);
-    for (int i = 0; i < queued.size(); i++)
-      Assert.assertEquals(jobs.cancel(owners.get(i), queued.get(i)).status(), JobStatus.QUEUED);
-    FixtureFamily.release.countDown();
-    Assert.assertEquals(await(OWNER, running).status(), JobStatus.COMPLETED);
-    for (int i = 0; i < queued.size(); i++)
-      Assert.assertEquals(await(owners.get(i), queued.get(i)).status(), JobStatus.CANCELLED);
+  public void cancelledJobsSaveNothing() {
+    var evaluating = new Gate();
+    reviewer.family.evaluating = evaluating;
+    JobId running = start(OWNER);
+    evaluating.awaitArrival();
+    JobId queued = start(OTHER);
+    TestReviewer.refused(ErrorCode.JOB_NOT_FOUND, () -> jobs.cancel(OTHER, running));
+    jobs.cancel(OWNER, running);
+    jobs.cancel(OTHER, queued);
+    evaluating.open();
+    Assert.assertEquals(finished(OWNER, running).status(), JobStatus.CANCELLED);
+    Assert.assertEquals(finished(OTHER, queued).status(), JobStatus.CANCELLED);
+    Assert.assertEquals(store.history(OWNER), List.of());
+    Assert.assertEquals(reviewer.folder.names("jobs/staging"), List.of());
   }
 
-  /**
-   * worker の数と待てる数は設定に従う。worker が 2 つなら、待たせたモデルのジョブが動いている間に、別のモデルのジョブが終わる（同じ
-   * モデルは 1 つずつ評価する）。worker が 1 つで待てる数が 2 なら、3 つ目の待ちを queue_full で断る。
-   */
-  @Test
-  public void workersAndTheQueueFollowTheSettings() throws Exception {
-    List<OwnerId> owners = new ArrayList<>();
-    for (int i = 0; i < 4; i++) owners.add(OwnerId.fromCookieKey(String.format("%043d", 100 + i)));
-    jobs.close();
-    jobs = new AnalysisJobs(records, models, store, new AnalysisSettings(2, 16, 24));
-    FixtureFamily.entered = new CountDownLatch(1);
-    FixtureFamily.release = new CountDownLatch(1);
-    JobId held = submit(owners.get(0), TestReviewer.HELD);
-    Assert.assertTrue(FixtureFamily.entered.await(30, TimeUnit.SECONDS));
-    JobId beside = submit(owners.get(1), TestReviewer.FIXTURE);
-    Assert.assertEquals(await(owners.get(1), beside).status(), JobStatus.COMPLETED);
-    Assert.assertEquals(jobs.snapshot(owners.get(0), held).status(), JobStatus.RUNNING);
-    FixtureFamily.release.countDown();
-    Assert.assertEquals(await(owners.get(0), held).status(), JobStatus.COMPLETED);
-
-    jobs.close();
-    jobs = new AnalysisJobs(records, models, store, new AnalysisSettings(1, 2, 24));
-    FixtureFamily.entered = new CountDownLatch(1);
-    FixtureFamily.release = new CountDownLatch(1);
-    JobId running = submit(owners.get(0), TestReviewer.HELD);
-    Assert.assertTrue(FixtureFamily.entered.await(30, TimeUnit.SECONDS));
-    JobId first = submit(owners.get(1), TestReviewer.FIXTURE);
-    JobId second = submit(owners.get(2), TestReviewer.FIXTURE);
-    refused(() -> submit(owners.get(3), TestReviewer.FIXTURE), ErrorCode.QUEUE_FULL);
-    FixtureFamily.release.countDown();
-    Assert.assertEquals(await(owners.get(0), running).status(), JobStatus.COMPLETED);
-    Assert.assertEquals(await(owners.get(1), first).status(), JobStatus.COMPLETED);
-    Assert.assertEquals(await(owners.get(2), second).status(), JobStatus.COMPLETED);
+  @DataProvider
+  public Object[][] failures() {
+    return new Object[][] {
+      {new IllegalStateException("Broken."), ErrorCode.ANALYSIS_FAILED},
+      {new ReviewerException(ErrorCode.MODEL_UNAVAILABLE), ErrorCode.MODEL_UNAVAILABLE}
+    };
   }
 
-  @Test
-  public void modelsThatCannotOpenFailTheJob() {
-    JobSnapshot failed = await(OWNER, submit(OWNER, TestReviewer.BROKEN));
-    Assert.assertEquals(failed.status(), JobStatus.FAILED);
-    Assert.assertEquals(failed.error().code(), "model_unavailable");
-    Assert.assertNull(failed.resultId());
-    Assert.assertTrue(store.history(OWNER).isEmpty());
+  @Test(dataProvider = "failures")
+  public void aFailedJobSaysWhy(RuntimeException failure, ErrorCode code) {
+    reviewer.family.evaluating =
+        () -> {
+          throw failure;
+        };
+    JobSnapshot job = finished(OWNER, start(OWNER));
+    Assert.assertEquals(job.status(), JobStatus.FAILED);
+    Assert.assertEquals(job.error().code(), code.code());
+    Assert.assertEquals(reviewer.folder.names("jobs/staging"), List.of());
   }
 
-  @Test
-  public void cancellingAfterSavingHasNoEffect() {
-    var saving = new Job(OWNER);
-    Assert.assertTrue(saving.begin());
-    Assert.assertTrue(saving.save());
-    saving.requestCancel();
-    saving.complete("result");
-    Assert.assertEquals(saving.snapshot().status(), JobStatus.COMPLETED);
-    var waiting = new Job(OWNER);
-    waiting.requestCancel();
-    Assert.assertFalse(waiting.begin());
-    Assert.assertEquals(waiting.snapshot().status(), JobStatus.CANCELLED);
+  @Test(timeOut = 30_000)
+  public void closingCancelsTheJobs() {
+    var evaluating = new Gate();
+    reviewer.family.evaluating = evaluating;
+    JobId running = start(OWNER);
+    evaluating.awaitArrival();
+    Thread closing = Thread.startVirtualThread(jobs::close);
+    RecordId late = prepare(OTHER);
+    while (closing.getState() != Thread.State.TIMED_WAITING) Thread.onSpinWait();
+    TestReviewer.refused(
+        ErrorCode.SHUTTING_DOWN, () -> jobs.submit(OTHER, late, TestReviewer.FOUR));
+    evaluating.open();
+    Assert.assertEquals(finished(OWNER, running).status(), JobStatus.CANCELLED);
   }
 
-  private JobId submit(OwnerId owner, ModelKey model) {
-    PreparedRecord added = records.add(owner, loaded, bytes);
-    PreparedRecord taken = records.take(owner, added.id());
-    return JobId.parse(jobs.submit(owner, taken, catalog.require(model)).jobId());
+  private RecordId prepare(OwnerId owner) {
+    return records.add(owner, RECORD, SOURCE).id();
   }
 
-  private JobSnapshot await(OwnerId owner, JobId id) {
-    long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-    while (System.nanoTime() < deadline) {
-      JobSnapshot job = jobs.snapshot(owner, id);
-      if (job.status().finished()) return job;
-      try {
-        Thread.sleep(10);
-      } catch (InterruptedException failure) {
-        Thread.currentThread().interrupt();
-        throw new AssertionError(failure);
-      }
-    }
-    throw new AssertionError("The job did not finish.");
+  private JobId start(OwnerId owner) {
+    return new JobId(jobs.submit(owner, prepare(owner), TestReviewer.FOUR).jobId());
   }
 
-  private static void refused(Assert.ThrowingRunnable action, ErrorCode code) {
-    Assert.assertEquals(Assert.expectThrows(ReviewerException.class, action).code(), code);
+  private JobSnapshot finished(OwnerId owner, JobId id) {
+    TestReviewer.await(() -> TestReviewer.json(Json.write(jobs.snapshot(owner, id))));
+    return jobs.snapshot(owner, id);
   }
 }

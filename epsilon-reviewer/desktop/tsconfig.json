@@ -1,16 +1,8 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "lib": [
-      "ES2022",
-      "DOM"
-    ],
-    "types": [
-      "node"
-    ]
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
   },
-  "include": [
-    "src/**/*.ts",
-    "../protocol/**/*.ts"
-  ]
+  "include": ["src/**/*.ts", "../protocol/**/*.ts"]
 }

@@ -4,10 +4,12 @@ import {
 } from "@epsilon-reviewer/protocol/model";
 import {
   CALL_TYPES,
-  EVENT_KINDS,
-  MAXIMUM_ACTION_ID,
-  RESULT_FORMAT,
   actionOf,
+  type ActionType,
+} from "@epsilon-reviewer/protocol/actions";
+import {
+  EVENT_KINDS,
+  RESULT_FORMAT,
   type CandidateSet,
   type EventKind,
   type Meld,
@@ -34,8 +36,6 @@ import type {
 
 const decisionFields = {
   seat: true,
-  cause: true,
-  resolve: true,
   candidates: true,
   chosen: true,
 } satisfies Record<keyof WireDecision, true>;
@@ -121,8 +121,7 @@ function decodeRound(
           decisionStep(
             step,
             position,
-            firstEvent,
-            firstEvent + events - 1,
+            firstEvent + events,
             deltas.length,
             valued,
             seats,
@@ -178,8 +177,7 @@ function eventStep(
 function decisionStep(
   step: Fields,
   index: number,
-  firstEvent: number,
-  lastEvent: number,
+  eventIndex: number,
   frame: number,
   valued: boolean,
   seats: number,
@@ -189,16 +187,11 @@ function decisionStep(
       fail("Unexpected decision field: " + field);
   }
   const actor = seat(step.seat, seats);
-  const cause = step.cause === undefined ? lastEvent : count(step.cause);
-  if (cause < firstEvent || cause > lastEvent)
-    fail("A decision cause must be an earlier event of its round.");
-  const resolve = step.resolve === undefined ? cause + 1 : count(step.resolve);
   candidateSet(step, valued);
   return {
     index,
     decision: true,
-    eventIndex: resolve,
-    causeEventIndex: cause,
+    eventIndex,
     actor,
     frame,
     set: step as unknown as CandidateSet,
@@ -217,15 +210,22 @@ function candidateSet(set: Fields, valued: boolean): void {
 
 function candidateRow(value: unknown, valued: boolean): void {
   const row = array(value);
-  const actionId = count(row[0]);
-  if (actionId > MAXIMUM_ACTION_ID) fail("A candidate has an invalid action.");
+  const type = actionType(count(row[0]));
   if (valued) loss(row[1]);
   else unit(row[1]);
-  const call = CALL_TYPES.has(actionOf(actionId).type);
+  const call = CALL_TYPES.has(type);
   if (row.length !== (call ? 3 : 2))
     fail("Only call candidates carry their tiles.");
   if (call && tileList(row[2]).length === 0)
     fail("A call candidate has no tiles.");
+}
+
+function actionType(actionId: number): ActionType {
+  try {
+    return actionOf(actionId).type;
+  } catch {
+    return fail("A candidate has an invalid action.");
+  }
 }
 
 function tableState(value: unknown, seats: number): TableState {

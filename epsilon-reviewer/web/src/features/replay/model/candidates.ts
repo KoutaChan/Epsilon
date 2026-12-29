@@ -1,5 +1,5 @@
+import { actionOf } from "@epsilon-reviewer/protocol/actions";
 import {
-  actionOf,
   candidateLosses,
   candidateProbabilities,
   candidateTiles,

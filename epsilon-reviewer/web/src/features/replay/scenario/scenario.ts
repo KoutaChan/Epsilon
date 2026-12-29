@@ -1,7 +1,7 @@
 import type {
   RiverEdit,
   ScenarioEdits,
-} from "@epsilon-reviewer/protocol/model";
+} from "@epsilon-reviewer/protocol/scenario";
 import {
   type RiverTile,
   type TableState,

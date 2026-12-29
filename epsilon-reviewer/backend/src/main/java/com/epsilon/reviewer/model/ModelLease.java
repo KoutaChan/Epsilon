@@ -7,11 +7,11 @@ import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.document.ModelInfo;
 import com.epsilon.reviewer.review.ReviewModel;
 
-/** 開いたモデルの貸し出し。評価は、モデルごとの公平なロックで 1 つずつ行う。閉じると、モデルをレジストリに返す。 */
+/** 開いたモデルの貸し出し。閉じると返す。 */
 public final class ModelLease implements ReviewModel, AutoCloseable {
   private final ModelRegistry registry;
   private final OpenModel model;
-  private boolean closed;
+  private boolean returned;
 
   ModelLease(ModelRegistry registry, OpenModel model) {
     this.registry = registry;
@@ -19,39 +19,27 @@ public final class ModelLease implements ReviewModel, AutoCloseable {
   }
 
   public ModelInfo info() {
-    return model.entry().info();
+    return model.registered.declared().info();
   }
 
-  /** モデルが学んだ最終順位の報酬。モデルが報酬を示していなければ null。 */
+  /** モデルが学んだ最終順位の報酬。分からなければ null。 */
   public RankReward reward() {
-    return model.entry().reward();
-  }
-
-  @Override
-  public boolean valued() {
-    return model.entry().valued();
-  }
-
-  /**
-   * 表示の確率を作る温度。models.json で上書きしていればその値を、無ければ方策の温度を返す。
-   *
-   * @throws IllegalStateException 上書きが無く、方策も温度を持たないとき（価値を出さない系列では呼ばない）
-   */
-  @Override
-  public double temperature() {
-    Double written = model.entry().temperature();
-    if (written != null) return written;
-    return model
-        .temperature()
-        .orElseThrow(
-            () ->
-                new IllegalStateException(
-                    "Model " + model.entry().key().modelId() + " has no display temperature."));
+    return model.registered.reward();
   }
 
   @Override
   public Variant variant() {
-    return model.entry().variant();
+    return model.registered.declared().variant();
+  }
+
+  @Override
+  public boolean valued() {
+    return model.registered.declared().valued();
+  }
+
+  @Override
+  public double temperature() {
+    return model.temperature();
   }
 
   @Override
@@ -61,8 +49,8 @@ public final class ModelLease implements ReviewModel, AutoCloseable {
 
   @Override
   public void close() {
-    if (closed) return;
-    closed = true;
+    if (returned) return;
+    returned = true;
     registry.release(model);
   }
 }

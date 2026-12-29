@@ -19,6 +19,10 @@ public enum JobStatus {
   CANCELLED;
 
   boolean finished() {
-    return this == COMPLETED || this == FAILED || this == CANCELLED;
+    return compareTo(COMPLETED) >= 0;
+  }
+
+  boolean cancellable() {
+    return compareTo(SAVING) < 0;
   }
 }

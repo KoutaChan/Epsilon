@@ -50,20 +50,11 @@ export function buildPlaybackPositions(
   };
   const positions = [current];
   let matchStep: EventStep | null = null;
-  let causeEventIndex = first.eventIndex;
-  const positionsByEvent = new Map<number, OpenPosition>([
-    [causeEventIndex, current],
-  ]);
   for (let index = 1; index < steps.length; index++) {
     const step = steps[index]!;
     if (step.decision) {
-      const target = positionsByEvent.get(step.causeEventIndex);
-      if (!target)
-        throw new ReviewFormatError(
-          "Decision references an unavailable replay event.",
-        );
-      if (target.decisions.length === 0) target.snapshot = step;
-      target.decisions.push(step);
+      if (current.decisions.length === 0) current.snapshot = step;
+      current.decisions.push(step);
       continue;
     }
     switch (step.eventType) {
@@ -89,21 +80,16 @@ export function buildPlaybackPositions(
         matchStep = step;
         continue;
       case "reach":
-      case "none":
         continue;
       case "reach_accepted":
       case "dora":
         // 今の位置にまだ判断が無ければ、立直の成立やドラの表示をその位置の局面に入れる。
         // 判断があれば新しい位置を作る。変わる前の選択率と、変わった後の局面を同じ画面に出さないため。
-        // 入れたイベントをきっかけにする判断（大明槓・加槓の後の打牌でめくったドラの次の応答）も、その位置に置く。
         if (current.decisions.length === 0) {
           current.snapshot = step;
-          positionsByEvent.set(step.eventIndex, current);
           continue;
         }
     }
-    if (step.eventType !== "dora" && step.eventType !== "reach_accepted")
-      causeEventIndex = step.eventIndex;
     current = {
       kind: "table",
       event: step,
@@ -112,8 +98,6 @@ export function buildPlaybackPositions(
       outcomeEvents: [],
     };
     positions.push(current);
-    positionsByEvent.set(causeEventIndex, current);
-    positionsByEvent.set(step.eventIndex, current);
   }
   if (
     includeMatchResult &&

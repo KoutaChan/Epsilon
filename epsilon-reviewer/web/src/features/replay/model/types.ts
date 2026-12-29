@@ -1,6 +1,6 @@
 import type { RecordSummary } from "@epsilon-reviewer/protocol/model";
+import type { ActionType } from "@epsilon-reviewer/protocol/actions";
 import type {
-  ActionType,
   CandidateSet,
   EventKind,
   PlayerState,
@@ -75,8 +75,6 @@ export interface DecisionStep extends StepBase {
   readonly decision: true;
   /** 判断の結果が出たイベントが、牌譜の中で何番目か。 */
   readonly eventIndex: number;
-  /** 判断のきっかけになったイベントが、牌譜の中で何番目か。 */
-  readonly causeEventIndex: number;
   /** 判断する席。 */
   readonly actor: number;
   readonly set: CandidateSet;

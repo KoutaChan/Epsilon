@@ -3,31 +3,16 @@ package com.epsilon.reviewer.api;
 import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.agent.settings.SettingsException;
 import com.epsilon.reviewer.analysis.AnalysisJobs;
-import com.epsilon.reviewer.analysis.AnalysisStarted;
-import com.epsilon.reviewer.analysis.JobSnapshot;
-import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.id.JobId;
-import com.epsilon.reviewer.id.OwnerId;
-import com.epsilon.reviewer.id.RecordId;
-import com.epsilon.reviewer.id.ResultId;
-import com.epsilon.reviewer.model.CatalogView;
 import com.epsilon.reviewer.model.ModelCatalog;
-import com.epsilon.reviewer.model.ModelKey;
 import com.epsilon.reviewer.model.ModelRegistry;
-import com.epsilon.reviewer.record.ImportedRecord;
-import com.epsilon.reviewer.record.PreparedRecord;
 import com.epsilon.reviewer.record.PreparedRecords;
 import com.epsilon.reviewer.record.RecordImporter;
 import com.epsilon.reviewer.record.TenhouFetcher;
-import com.epsilon.reviewer.scenario.ScenarioAnswer;
-import com.epsilon.reviewer.scenario.ScenarioQuery;
 import com.epsilon.reviewer.scenario.ScenarioService;
-import com.epsilon.reviewer.store.ResultMeta;
 import com.epsilon.reviewer.store.ResultStore;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -35,164 +20,69 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** 全てのサービスを作って持ち、閉じる順を決める。操作ごとにメソッドが 1 つあり、並びは {@link Command} と同じ。 */
+/** 全てのサービスを作って持ち、決まった間隔で掃除し、決まった順に閉じる。 */
 public final class Reviewer implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(Reviewer.class);
 
-  /** 使われていないモデルを閉じるまでの時間。 */
-  private static final Duration MODEL_IDLE = Duration.ofMinutes(10);
-
-  /** 掃除の間隔。最初の掃除も、起動からこの間隔だけ待ってから行う。 */
-  private static final Duration SWEEP_INTERVAL = Duration.ofMinutes(1);
-
-  private final ResultStore store;
-  private final ModelCatalog catalog;
-  private final ModelRegistry models;
   private final PreparedRecords records = new PreparedRecords();
   private final TenhouFetcher tenhou = new TenhouFetcher();
-  private final RecordImporter importer;
+  private final ResultStore store;
+  private final ModelRegistry models;
   private final AnalysisJobs analyses;
   private final ScenarioService scenarios;
+  private final Operations operations;
   private final ScheduledExecutorService sweeper =
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofPlatform().name("reviewer-sweep").daemon().factory());
 
-  private Reviewer(
-      ResultStore store, ModelCatalog catalog, ModelFamilies families, ReviewerSettings settings) {
+  private Reviewer(ResultStore store, ModelCatalog catalog, ReviewerSettings settings) {
     this.store = store;
-    this.catalog = catalog;
-    models = new ModelRegistry(catalog, families, settings.server().maxOpenModels(), MODEL_IDLE);
-    importer = new RecordImporter(records, tenhou, store);
+    models = new ModelRegistry(catalog, settings.server().maxOpenModels());
     analyses = new AnalysisJobs(records, models, store, settings.analysis());
-    scenarios = new ScenarioService(catalog, models, store);
-    long interval = SWEEP_INTERVAL.toMillis();
-    sweeper.scheduleWithFixedDelay(this::sweep, interval, interval, TimeUnit.MILLISECONDS);
+    scenarios = new ScenarioService(models);
+    var importer = new RecordImporter(records, tenhou);
+    operations = new Operations(catalog, records, importer, analyses, store, scenarios);
+    sweeper.scheduleWithFixedDelay(this::sweep, 1, 1, TimeUnit.MINUTES);
   }
 
   /**
-   * カタログを読み、保存先を開く。モデルはまだ開かない。
+   * モデルの一覧を読み、保存先を開く。モデルはまだ開かない。
    *
-   * @throws ReviewerException 保存先を別の Reviewer が使っていて、ロックを取れない（data_locked）
+   * @param data 解析結果の保存先
+   * @param modelsJson null ならモデルの無い一覧で始める
+   * @throws ReviewerException data_locked
    * @throws SettingsException models.json の書き方が誤っている
-   * @throws IOException models.json か保存先を読めない
    */
-  public static Reviewer open(ReviewerConfig config) throws IOException {
+  public static Reviewer open(
+      Path data, Path modelsJson, ModelFamilies families, ReviewerSettings settings)
+      throws IOException {
     ModelCatalog catalog =
-        config.models() == null
-            ? ModelCatalog.empty()
-            : ModelCatalog.load(config.models(), config.families());
-    ResultStore store = ResultStore.open(config.data());
-    return new Reviewer(store, catalog, config.families(), config.settings());
+        modelsJson == null ? ModelCatalog.empty() : ModelCatalog.load(modelsJson, families);
+    return new Reviewer(ResultStore.open(data), catalog, settings);
   }
 
-  public CatalogView models() {
-    return catalog.view();
+  public Operations operations() {
+    return operations;
   }
 
-  public HistoryList history(OwnerId owner) {
-    return new HistoryList(store.history(owner).stream().map(HistoryEntry::of).toList());
+  private void sweep() {
+    List<Runnable> tasks =
+        List.of(records::sweep, analyses::sweep, models::sweep, scenarios::sweep, store::sweep);
+    for (Runnable task : tasks)
+      try {
+        task.run();
+      } catch (RuntimeException failure) {
+        LOG.error("Could not sweep the reviewer state.", failure);
+      }
   }
 
-  public ImportedRecord importBytes(OwnerId owner, byte[] bytes) {
-    return importer.importBytes(owner, bytes);
-  }
-
-  public ImportedRecord importFile(OwnerId owner, Path path) {
-    return importer.importFile(owner, path);
-  }
-
-  public ImportedRecord importTenhou(OwnerId owner, String url) {
-    return importer.importTenhou(owner, url);
-  }
-
-  public ImportedRecord importStored(OwnerId owner, ResultId id) {
-    return importer.importStored(owner, id);
-  }
-
-  /** 解析を始めずに戻るとき、取り込んだ一時牌譜を手放す。保存済みの結果には触れない。 */
-  public void discardRecord(OwnerId owner, RecordId record) {
-    records.discard(owner, record);
-  }
-
-  /** 読み込んだ牌譜を取り出し、モデルがカタログにあるかを確かめてジョブにする。受け付けられなければ、牌譜を元に戻す。 */
-  public AnalysisStarted startAnalysis(OwnerId owner, RecordId record, ModelKey model) {
-    PreparedRecord prepared = records.take(owner, record);
-    try {
-      return analyses.submit(owner, prepared, catalog.require(model));
-    } catch (RuntimeException failure) {
-      records.restore(prepared);
-      throw failure;
-    }
-  }
-
-  public JobSnapshot job(OwnerId owner, JobId id) {
-    return analyses.snapshot(owner, id);
-  }
-
-  public JobSnapshot cancelJob(OwnerId owner, JobId id) {
-    return analyses.cancel(owner, id);
-  }
-
-  public StoredDocument result(OwnerId owner, ResultId id) {
-    return document(store.find(owner, id), id, ErrorCode.RESULT_NOT_FOUND);
-  }
-
-  /** 解析結果をインデックスから外して消す。もしもの評価のために持っている写しも捨てる。 */
-  public void deleteResult(OwnerId owner, ResultId id) {
-    store.delete(owner, id);
-    scenarios.forget(id);
-  }
-
-  public void exportResult(OwnerId owner, ResultId id, Path target) {
-    store.export(owner, id, target);
-  }
-
-  /** 結果のオーナーかを確かめるだけで、何も変えない。共有リンクの URL は HTTP の側で作る。 */
-  public ResultId shareable(OwnerId owner, ResultId id) {
-    store.find(owner, id);
-    return id;
-  }
-
-  public StoredDocument sharedResult(ResultId id) {
-    return document(store.findShared(id), id, ErrorCode.SHARE_NOT_FOUND);
-  }
-
-  public ScenarioAnswer scenario(OwnerId owner, ResultId id, ScenarioQuery query) {
-    return scenarios.evaluate(store.find(owner, id), query);
-  }
-
-  public ScenarioAnswer sharedScenario(ResultId id, ScenarioQuery query) {
-    return scenarios.evaluate(store.findShared(id), query);
-  }
-
-  /** 掃除（実行中の掃除が終わるのを待つ）→ 解析（取り消して待つ）→ モデル → 保存先（ロックを放す）→ 天鳳の取得の順に閉じる。 */
+  /** 使う側から順に閉じる。解析は取り消して、止まるのを待つ。 */
   @Override
   public void close() {
-    sweeper.shutdownNow();
-    try {
-      if (!sweeper.awaitTermination(10, TimeUnit.SECONDS))
-        LOG.warn("The sweep did not stop within 10 seconds.");
-    } catch (InterruptedException interrupted) {
-      Thread.currentThread().interrupt();
-    }
+    sweeper.close();
     analyses.close();
     models.close();
     store.close();
     tenhou.close();
-  }
-
-  private StoredDocument document(ResultMeta meta, ResultId id, ErrorCode missing) {
-    return new StoredDocument(id, () -> store.readDocument(meta, missing));
-  }
-
-  private void sweep() {
-    List<Runnable> steps =
-        List.of(records::sweep, analyses::sweep, models::sweep, scenarios::sweep, store::sweep);
-    for (Runnable step : steps)
-      try {
-        step.run();
-      } catch (RuntimeException failure) {
-        LOG.error("Could not sweep the reviewer state.", failure);
-      }
   }
 }

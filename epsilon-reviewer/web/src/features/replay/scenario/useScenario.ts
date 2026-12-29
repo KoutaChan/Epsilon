@@ -3,7 +3,7 @@ import type {
   ScenarioAnswer,
   ScenarioEdits,
   ScenarioQuery,
-} from "@epsilon-reviewer/protocol/model";
+} from "@epsilon-reviewer/protocol/scenario";
 import type { TableState } from "@epsilon-reviewer/protocol/result";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScenarioClient } from "../../../review-entry.ts";

@@ -452,7 +452,8 @@ final class NukiRewriter {
         throw invalidEdit(
             "edits.nuki["
                 + failSeat
-                + "]: cannot add a kita before the decision (seat has no legal draw).");
+                + "]: cannot insert kita without breaking the recorded play. Check for a prior draw"
+                + " and enough live tiles for subsequent calls, riichi and replacement draws.");
       }
       List<InsertResult> outcomes = new ArrayList<>(2);
       if (best[0] != null) outcomes.add(best[0]);

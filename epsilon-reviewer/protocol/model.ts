@@ -138,7 +138,7 @@ export interface ScenarioEdits {
   nuki?: readonly number[];
 }
 
-/** 北抜きの変更に伴って発生し得る盤面・局状態の副作用コード。 */
+/** 局面の変更に伴って発生し得る盤面・局状態の副作用コード。 */
 export const SCENARIO_WARNING_CODES = [
   "double_riichi_lost",
   "double_riichi_gained",
@@ -159,6 +159,7 @@ export type ScenarioWarningCode = (typeof SCENARIO_WARNING_CODES)[number];
 /** もしもの評価で生じた副作用。席ごとの副作用では seat が絶対席を指す。 */
 export interface ScenarioWarning {
   code: ScenarioWarningCode;
+  furiten?: "DISCARD" | "TEMPORARY" | "RIICHI" | "UNKNOWN";
   seat?: number;
 }
 
@@ -177,7 +178,7 @@ export interface ScenarioQuery {
 /** もしもの結果。table は鳴いた後の局面で、call のときだけ書く（それ以外は画面が変更から局面を作る）。 */
 export interface ScenarioAnswer extends CandidateSet {
   table?: TableState;
-  /** 北抜きの変更に伴って発生した副作用。無ければ省略される。 */
+  /** 局面の変更に伴って発生した副作用。無ければ省略される。 */
   warnings?: readonly ScenarioWarning[];
 }
 

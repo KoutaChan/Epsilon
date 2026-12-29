@@ -16,8 +16,24 @@ import java.util.Objects;
  *
  * @param code 副作用の種類
  * @param seat 対象の絶対席。局全体の副作用（振聴・第一巡・嶺上・海底・河底・槓ドラ位置）では null
+ * @param furiten 表示用の振聴の種類。探索の採点には使用しない
  */
-public record ScenarioWarning(Code code, Integer seat) {
+public record ScenarioWarning(Code code, Integer seat, Furiten furiten) {
+  public ScenarioWarning(Code code, Integer seat) {
+    this(code, seat, null);
+  }
+
+  public enum Furiten {
+    DISCARD, TEMPORARY, RIICHI, UNKNOWN
+  }
+
+  // 河と待ちが一致すれば、見逃しフラグがあっても見逃しとは断定しない。
+  static Furiten currentFuriten(SeatView view) {
+    if (discardFuriten(view)) return Furiten.DISCARD;
+    if (!view.furiten()) return null;
+    if (view.riichi(view.seat()) != RiichiState.NONE) return Furiten.RIICHI;
+    return view.waits() == 0 ? Furiten.UNKNOWN : Furiten.TEMPORARY;
+  }
 
   // WinLegality.claimable と同じく、見逃しのほか自分の河にある待ち牌も含める。
   static boolean isFuriten(SeatView view) {

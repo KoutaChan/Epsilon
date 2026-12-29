@@ -19,6 +19,7 @@ import com.epsilon.reviewer.engine.scenario.LocatedDecision.Kind;
 import com.epsilon.reviewer.engine.view.RecordTable;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -68,9 +69,11 @@ public final class ScenarioEngine {
     if (decisions.size() > 0 && Kind.of(decisions.kind(0)) != decision.kind())
       throw new IllegalStateException(
           "Seat " + seat + " reaches a " + decisions.kind(0) + " decision, not " + decision.kind());
+    // 鳴きの選択でロンを見逃した分は編集の効果に含めない。
+    var editedFuriten = ScenarioWarning.currentFuriten(table.view());
     if (call == null) {
       List<ScenarioWarning> warnings =
-          computeWarnings(record, decision, edits, round, table, false, ws);
+          computeWarnings(record, decision, edits, round, table, false, editedFuriten, ws);
       if (decisions.size() == 0) {
         if (decision.kind() != Kind.RESPONSE)
           throw new IllegalStateException("Seat " + seat + " has no turn at the decision");
@@ -90,7 +93,7 @@ public final class ScenarioEngine {
     table.call(seat, Legal.callMeld(table.view(), call));
     requireWritable(table.view());
     List<ScenarioWarning> warnings =
-        computeWarnings(record, decision, edits, round, table, true, ws);
+        computeWarnings(record, decision, edits, round, table, true, editedFuriten, ws);
     return new ScenarioAnswer(
         evaluate(table, model, -1), RecordTable.afterCall(table.view(), round.table()), warnings);
   }
@@ -102,17 +105,26 @@ public final class ScenarioEngine {
       RewrittenRound round,
       SeatTable rewritten,
       boolean afterCall,
+      ScenarioWarning.Furiten editedFuriten,
       RuleWorkspace ws) {
-    if (edits.nuki().isEmpty()) return List.of();
+    if (edits.empty()) return List.of();
     Variant variant = record.game().variant();
+    var unchanged = new ScenarioEdits(null, null, null, null, null, null);
     RewrittenRound originalRound =
-        RoundRewriter.apply(
-            record.rounds().get(decision.round()),
-            decision,
-            new ScenarioEdits(null, null, null, null, null, null, null));
+        RoundRewriter.apply(record.rounds().get(decision.round()), decision, unchanged);
     var original = new SeatTable(variant, decision.seat());
-    replay(original, originalRound, new ScenarioEdits(null, null, null, null, null, null, null), ws);
-    return NukiRewriter.warnings(original.view(), rewritten.view(), round.kanDoraShifted(), afterCall);
+    replay(original, originalRound, unchanged, ws);
+    var warnings = new ArrayList<ScenarioWarning>();
+    if (!edits.nuki().isEmpty()) {
+      warnings.addAll(NukiRewriter.nonFuritenWarnings(
+          original.view(), rewritten.view(), round.kanDoraShifted(), afterCall));
+    }
+    if (ScenarioWarning.currentFuriten(original.view()) != editedFuriten) {
+      warnings.add(editedFuriten == null
+          ? ScenarioWarning.table(ScenarioWarning.Code.FURITEN_LOST)
+          : new ScenarioWarning(ScenarioWarning.Code.FURITEN_GAINED, null, editedFuriten));
+    }
+    return List.copyOf(warnings);
   }
 
   /**

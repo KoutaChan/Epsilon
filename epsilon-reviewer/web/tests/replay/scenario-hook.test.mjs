@@ -119,7 +119,7 @@ test("analyse surfaces warnings and clears them when edits change or revert", as
   t.after(hook.unmount);
   await hook.act(() => hook.current.toggle());
   await hook.act(() => hook.current.setNuki(0, 1));
-  await hook.act(() => hook.current.analyse());
+  await hook.act(async () => hook.current.analyse());
   assert.deepEqual(hook.current.warnings, [
     { code: "first_turn_lost" },
     { code: "rinshan_gained" },
@@ -163,11 +163,11 @@ test("failed analyse clears stale warnings and revertAll restores state", async 
   t.after(hook.unmount);
   await hook.act(() => hook.current.toggle());
   await hook.act(() => hook.current.setNuki(0, 1));
-  await hook.act(() => hook.current.analyse());
+  await hook.act(async () => hook.current.analyse());
   assert.deepEqual(hook.current.warnings, [{ code: "ippatsu_lost", seat: 1 }]);
 
   await hook.act(() => hook.current.setNuki(0, 2));
-  await hook.act(() => hook.current.analyse());
+  await hook.act(async () => hook.current.analyse());
   assert.equal(hook.current.status, "error");
   assert.deepEqual(hook.current.warnings, []);
 
@@ -175,4 +175,27 @@ test("failed analyse clears stale warnings and revertAll restores state", async 
   assert.equal(hook.current.changes.length, 0);
   assert.deepEqual(hook.current.warnings, []);
   assert.equal(hook.current.edited.snapshot.players[0].nuki, 0);
+});
+
+test("river-only warnings follow the analysed edits and clear on reset", async (t) => {
+  const playback = position(40, { hand: HAND });
+  playback.snapshot.players[2].river = [{ tile: "9s", tsumogiri: true }];
+  const requests = [];
+  const client = {
+    evaluate: async ({ edits }) => {
+      requests.push(edits);
+      return { candidates: [], warnings: [{ code: "furiten_gained" }] };
+    },
+  };
+  const hook = await mountHook((value) => useScenario(value, client), playback);
+  t.after(hook.unmount);
+  await hook.act(() => hook.current.toggle());
+  await hook.act(() => hook.current.setRiver(2, 0, { tile: "6p" }));
+  await hook.act(async () => hook.current.analyse());
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].nuki, undefined);
+  assert.equal(requests[0].rivers[0].tile, "6p");
+  assert.deepEqual(hook.current.warnings, [{ code: "furiten_gained" }]);
+  await hook.act(() => hook.current.revertAll());
+  assert.deepEqual(hook.current.warnings, []);
 });

@@ -1,3 +1,4 @@
+import { SCENARIO_WARNING_CODES } from "@epsilon-reviewer/protocol/model";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -94,21 +95,19 @@ test("errors map to their message key and anything else to operation_failed", ()
     assert.equal(catalog.errorKey(error), "errors.operation_failed");
 });
 
-test("all nuki warning and disabled-reason keys resolve in en and ja", () => {
+test("scenario warning summaries, details and kita hints resolve in en and ja", () => {
   const keys = [
-    "scenario.warning.double_riichi_lost",
-    "scenario.warning.double_riichi_gained",
-    "scenario.warning.ippatsu_lost",
-    "scenario.warning.ippatsu_gained",
-    "scenario.warning.first_turn_lost",
-    "scenario.warning.first_turn_gained",
-    "scenario.warning.rinshan_gained",
-    "scenario.warning.rinshan_lost",
-    "scenario.warning.furiten_gained",
-    "scenario.warning.furiten_lost",
-    "scenario.warning.haitei_gained",
-    "scenario.warning.haitei_lost",
-    "scenario.warning.kan_dora_shifted",
+    ...SCENARIO_WARNING_CODES.flatMap((code) => [
+      `scenario.warning.${code}`,
+      `scenario.warningShort.${code}`,
+    ]),
+    ...["furiten_discard", "furiten_temporary", "furiten_riichi"].flatMap((code) => [
+      `scenario.warning.${code}`,
+      `scenario.warningShort.${code}`,
+    ]),
+    "scenario.warningsTitle",
+    "scenario.warningDetails",
+    "scenario.kitaEditFailed",
     "scenario.nukiReasonFull",
     "scenario.nukiReasonReserved",
     "scenario.nukiReasonWall",
@@ -118,7 +117,12 @@ test("all nuki warning and disabled-reason keys resolve in en and ja", () => {
   for (const lang of ["en", "ja"]) {
     const t = catalog.translator(lang);
     for (const key of keys) {
-      const text = t(key, { player: "A" });
+      const text = t(key, { name: "Alice", seat: "East" });
+      assert.doesNotMatch(text, /\{[^}]+\}/, `Unresolved ${key} for ${lang}`);
+      if (/^scenario\.warning\.(double_riichi|ippatsu)/.test(key)) {
+        assert.match(text, /Alice/);
+        assert.match(text, /East/);
+      }
       assert.ok(text && text !== key, `Missing key ${key} for ${lang}`);
     }
   }

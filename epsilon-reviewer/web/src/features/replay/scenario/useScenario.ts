@@ -94,6 +94,7 @@ export interface Scenario {
   readonly changes: readonly ScenarioChange[];
   readonly status: ScenarioStatus;
   readonly error: unknown;
+  readonly errorFromCall: boolean;
   analyse(): void;
   /** 鳴いた後の打牌を見ている間の、そのチー・ポンと解析の状態（読み込み中を含む）。見ていなければ null。 */
   readonly branch: ScenarioBranch | null;
@@ -351,6 +352,7 @@ export function useScenario(
     changes,
     status,
     error,
+    errorFromCall: draft.callError != null,
     analyse,
     branch: branched ? branch : null,
     branchTo: showEdited && !branched ? branchTo : null,

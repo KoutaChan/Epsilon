@@ -212,6 +212,13 @@ export function CandidateList({
   );
 }
 
+const furitenMessages = {
+  DISCARD: "furiten_discard",
+  TEMPORARY: "furiten_temporary",
+  RIICHI: "furiten_riichi",
+  UNKNOWN: "furiten_gained",
+} as const;
+
 function WarningSummary({
   warnings,
   round,
@@ -224,7 +231,8 @@ function WarningSummary({
   const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const title = t("scenario.warningsTitle");
-  const items = warnings.map(({ code, seat }, index) => {
+  const items = warnings.map(({ code, seat, furiten }, index) => {
+    const message = furiten ? furitenMessages[furiten] : code;
     const values =
       seat !== undefined && round && snapshot
         ? {
@@ -234,8 +242,8 @@ function WarningSummary({
         : undefined;
     return {
       key: `${code}:${seat ?? "table"}:${index}`,
-      summary: t(`scenario.warningShort.${code}`),
-      detail: t(`scenario.warning.${code}`, values),
+      summary: t(`scenario.warningShort.${message}`),
+      detail: t(`scenario.warning.${message}`, values),
       seat: values?.seat,
     };
   });

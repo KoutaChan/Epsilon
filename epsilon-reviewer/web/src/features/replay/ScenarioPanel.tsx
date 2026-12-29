@@ -44,11 +44,17 @@ export function ScenarioControls({
   const { decision, changes, status } = scenario;
   const viewer = seatName(playback.seat, playback.round, t);
   const error = decision !== null && scenario.error !== null;
+  const failure = errorKey(scenario.error);
+  const addingKita = changes.some(
+    (change) => change.kind === "nuki" && change.to > change.from,
+  );
   const state =
     decision === null
       ? t("scenario.noTurn", { seat: viewer })
       : error
-        ? t(errorKey(scenario.error))
+        ? t(failure === "errors.invalid_edit" && addingKita && !scenario.errorFromCall
+            ? "scenario.kitaEditFailed"
+            : failure)
         : changes.length === 0
           ? t("scenario.noChanges")
           : t("scenario.changeCount", { count: changes.length });

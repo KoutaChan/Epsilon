@@ -288,7 +288,9 @@ public class ScenarioNukiPlacementTest {
     ScenarioAnswer ans =
         ScenarioEngine.evaluate(rec, response, combined, null, new RecordingPolicy(SANMA));
     Assert.assertFalse(hasAction(ans, Action.code(Action.Type.RON_AGARI)));
-    Assert.assertEquals(ans.warnings(), List.of(ScenarioWarning.table(Code.FURITEN_GAINED)));
+    Assert.assertEquals(
+        ans.warnings(),
+        List.of(new ScenarioWarning(Code.FURITEN_GAINED, null, ScenarioWarning.Furiten.TEMPORARY)));
   }
 
   @Test

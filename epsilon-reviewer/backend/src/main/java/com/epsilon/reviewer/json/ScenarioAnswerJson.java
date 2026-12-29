@@ -28,6 +28,9 @@ final class ScenarioAnswerJson extends TypeAdapter<ScenarioAnswer> {
         for (ScenarioWarning warning : answer.warnings()) {
           out.beginObject();
           out.name("code").value(warning.code().wire());
+          if (warning.furiten() != null) {
+            out.name("furiten").value(warning.furiten().name());
+          }
           if (warning.seat() != null) {
             out.name("seat").value(warning.seat());
           }

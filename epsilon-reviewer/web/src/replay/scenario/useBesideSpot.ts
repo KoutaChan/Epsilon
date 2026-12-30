@@ -13,7 +13,8 @@ interface Place {
 
 /**
  * 吹き出しを、押した所のそばに、画面からはみ出さないように置く所。手牌は横一列に並ぶので上に、ほかは右に置き、右に
- * 入らなければ左に置く。位置が決まるまでは null。
+ * 入らなければ左に置く。編集すると押した所の形も変わるので、開いたときに 1 度だけ決め、開いている間は動かさない。
+ * 位置が決まるまでは null。
  */
 export function useBesideSpot(
   editor: { readonly current: HTMLElement | null },
@@ -21,7 +22,6 @@ export function useBesideSpot(
   floating: boolean,
 ): Place | null {
   const [place, setPlace] = useState<Place | null>(null);
-  // 中身が変わると吹き出しの大きさも変わるので、描くたびに測り直す。
   useLayoutEffect(() => {
     if (!floating) return;
     const {
@@ -31,15 +31,14 @@ export function useBesideSpot(
     } = editor.current!;
     const frame = offsetParent!.getBoundingClientRect();
     const target = offsetParent!
-      .querySelector(`[data-scenario-key="${spotKey(spot)}"]`)
-      ?.getBoundingClientRect();
-    if (!target) return;
+      .querySelector(`[data-scenario-key="${spotKey(spot)}"]`)!
+      .getBoundingClientRect();
     const within = (value: number, size: number, limit: number) =>
       Math.max(MARGIN, Math.min(limit - size - MARGIN, value));
     const x = target.left - frame.left;
     const y = target.top - frame.top;
     const right = x + target.width + GAP;
-    const next =
+    setPlace(
       spot.kind === "hand"
         ? {
             left: within(x + (target.width - width) / 2, width, frame.width),
@@ -51,8 +50,8 @@ export function useBesideSpot(
                 ? right
                 : Math.max(MARGIN, x - GAP - width),
             top: within(y + (target.height - height) / 2, height, frame.height),
-          };
-    if (place?.left !== next.left || place.top !== next.top) setPlace(next);
-  });
+          },
+    );
+  }, []);
   return place;
 }

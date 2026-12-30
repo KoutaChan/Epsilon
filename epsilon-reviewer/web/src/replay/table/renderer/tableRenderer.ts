@@ -28,6 +28,7 @@ import type {
   TableFrame,
   TableHost,
   TableRenderer,
+  TableTargets,
 } from "./types.ts";
 
 /** ツモ牌が届く動きの長さ（ms）。 */
@@ -86,7 +87,8 @@ export function createTableRenderer(
     arrival: { readonly move: Arrival; readonly start: number } | null = null,
     lost = false,
     scheduled = 0,
-    sentTargets = "null";
+    /** 最後に送ったもしもの当たり判定。 */
+    sent: TableTargets | null = null;
 
   /** 次の描画の機会に run を 1 回だけ動かす。前の予約は取り消す。 */
   function request(run: () => void) {
@@ -204,11 +206,14 @@ export function createTableRenderer(
   function sendTargets() {
     if (!frame || !views || !placed) return;
     const targets = frame.targets
-        ? tableTargets(views, placed, scene.display.screen, frame)
-        : null,
-      next = JSON.stringify(targets);
-    if (next === sentTargets) return;
-    sentTargets = next;
+      ? tableTargets(views, placed, scene.display.screen, frame)
+      : null;
+    if (
+      targets?.screen === sent?.screen &&
+      JSON.stringify(targets) === JSON.stringify(sent)
+    )
+      return;
+    sent = targets;
     events.onTargets(targets);
   }
 

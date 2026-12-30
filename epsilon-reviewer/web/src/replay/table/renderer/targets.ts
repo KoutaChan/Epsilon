@@ -143,6 +143,7 @@ export function tableTargets(
   }: Pick<TableFrame, "state" | "viewSeat" | "screen">,
 ): TableTargets {
   return {
+    screen,
     rivers: outlines(views.table, tiles.river),
     hands: outlines(views.hand, tiles.hand),
     scores: scoreTargets(views.table, display, state, viewSeat),

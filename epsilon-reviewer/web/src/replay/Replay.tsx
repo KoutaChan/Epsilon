@@ -78,8 +78,9 @@ export function Replay({
           {!sidebar && <PlaybackControls />}
           {(portrait || sidebar) && <ReviewDetail />}
           <TableOverlay targets={table.targets} />
-          {/* 編集の吹き出しは卓の外の層に浮かべ、手牌の上にある再生の操作より手前に出す。 */}
-          {stage === "table" && !portrait && selection && (
+          {/* 編集の吹き出しは卓の外の層に浮かべ、手牌の上にある再生の操作より手前に出す。画面の形が変わったら、卓を
+              描き直した後に、押した所のそばに開き直す。 */}
+          {stage === "table" && !portrait && table.targets && selection && (
             <ScenarioEditor key={spotKey(selection)} />
           )}
           {stage === "table" && portrait && <RotateHint />}

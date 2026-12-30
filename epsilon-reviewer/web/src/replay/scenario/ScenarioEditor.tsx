@@ -8,8 +8,8 @@ import { useBesideSpot } from "./useBesideSpot.ts";
 import { useEditing } from "./useEditing.ts";
 
 /**
- * 選んだ所を編集する欄。横長の画面では、押した所のそばに吹き出しで浮かべる。縦の画面では、候補の一覧の場所に置く。欄の
- * 外を押すか Esc を押すと閉じる。
+ * 選んだ所を編集する欄。横長の画面では、押した所のそばに吹き出しで浮かべる。縦の画面では、候補の一覧の場所に置く。
+ * どちらも、編集の間は位置も大きさも変えない。欄の外を押すか Esc を押すと閉じる。
  */
 export function ScenarioEditor() {
   const { screen } = useReplay();

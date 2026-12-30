@@ -449,14 +449,21 @@
     text-align: center;
   }
 }
-/* 残りの北の数と、増減できない理由。 */
+/* 残りの北の数と、増減できない理由。理由は全部を同じ所に重ねて場所を取り、今の理由だけを見せる。 */
 .em-scenario-hint {
   color: #b6c9d5;
   font-size: calc(12 * var(--u));
 
+  div {
+    display: grid;
+  }
   span {
-    display: block;
+    grid-area: 1 / 1;
     color: #f3c48f;
+
+    &[data-shown="false"] {
+      visibility: hidden;
+    }
   }
 }
 .em-scenario-restore {

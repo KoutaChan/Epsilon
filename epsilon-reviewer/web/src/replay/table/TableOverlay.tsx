@@ -13,7 +13,7 @@ import { TableNarration } from "./TableNarration";
  * 卓に重ねる DOM。描画は、この要素の位置と大きさを卓の枠として絵を描く。もしもの局面を出している間は、卓の上の文字もその
  * 局面に合わせる。
  *
- * @param targets もしもの当たり判定の形。求めていない間は null
+ * @param targets もしもの当たり判定の形。無い間は null
  */
 export function TableOverlay({ targets }: { targets: TableTargets | null }) {
   const { t } = useLanguage();

@@ -9,7 +9,8 @@ import { CandidateRow, useActionName } from "./CandidateRow";
 /**
  * 今の判断の候補の一覧。見出しの左に、もしもを始める・終えるボタンを置く。もしもの候補を出しているときは、元の局面の
  * 候補と比べて順位の動きを出し、鳴いた後の打牌では、その鳴きを見出しに出して、解析を待つ間も鳴く前へ戻れるようにする。
- * Sidebar では全部の候補を、ほかでは上位と実際の選択を並べる。縦の画面では、もしもの編集の欄を候補の代わりに出す。
+ * Sidebar では全部の候補を、ほかでは上位と実際の選択を並べる。縦の画面では、もしもの編集の欄を、警告と候補の代わりに
+ * 出す。
  */
 export function CandidateList() {
   const { t } = useLanguage();
@@ -68,28 +69,32 @@ export function CandidateList() {
           )
         )}
       </div>
-      <ScenarioWarnings />
       {screen.layout === "portrait" && editing?.selection ? (
         <ScenarioEditor />
-      ) : rows.length > 0 ? (
-        <ol className="em-review-list">
-          {rows.map((candidate) => (
-            <CandidateRow
-              key={candidate.actionId}
-              candidate={candidate}
-              rank={candidates.indexOf(candidate) + 1}
-              outside={candidate === outside}
-              yielding={candidate === yielding}
-              previous={
-                previous
-                  ? (previous.get(candidate.actionId) ?? null)
-                  : undefined
-              }
-            />
-          ))}
-        </ol>
       ) : (
-        all && <p className="em-review-empty">{t("replay.noCandidates")}</p>
+        <>
+          <ScenarioWarnings />
+          {rows.length > 0 ? (
+            <ol className="em-review-list">
+              {rows.map((candidate) => (
+                <CandidateRow
+                  key={candidate.actionId}
+                  candidate={candidate}
+                  rank={candidates.indexOf(candidate) + 1}
+                  outside={candidate === outside}
+                  yielding={candidate === yielding}
+                  previous={
+                    previous
+                      ? (previous.get(candidate.actionId) ?? null)
+                      : undefined
+                  }
+                />
+              ))}
+            </ol>
+          ) : (
+            all && <p className="em-review-empty">{t("replay.noCandidates")}</p>
+          )}
+        </>
       )}
     </>
   );

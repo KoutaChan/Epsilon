@@ -11,7 +11,7 @@ import type { TableRenderer, TableTargets } from "./renderer/types.ts";
 import type { TableElements } from "./tableElements.ts";
 
 export interface DrawnTable {
-  /** もしもの当たり判定の形。求めていない間は null。 */
+  /** もしもの当たり判定の形。求めていない間と、画面の形が変わってからそれに合わせて描き直すまでは null。 */
   readonly targets: TableTargets | null;
   /** 描画が失敗したか。 */
   readonly failed: boolean;
@@ -94,7 +94,7 @@ export function useTableRenderer(
     targeting,
   ]);
   return {
-    targets: targeting ? targets : null,
+    targets: targeting && targets?.screen === screen ? targets : null,
     failed,
     retry: () => {
       setFailed(false);

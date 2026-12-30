@@ -91,14 +91,23 @@ export function NumberEditor({ spot }: { spot: NumberSpot }) {
   );
 }
 
-/** 残りの北の数と、これより増やせないか減らせない理由。 */
+/**
+ * 残りの北の数と、これより増やせないか減らせない理由。増減するたびに欄の大きさが変わらないように、理由の場所は、無い
+ * ときもいちばん長い文の分だけ空けておく。
+ */
 function NukiHint({ table, seat }: { table: TableState; seat: number }) {
   const { t } = useLanguage();
   const { free, reason } = nukiRange(useEditing().base, table, seat);
   return (
     <div className="em-scenario-hint">
       {t("scenario.nukiRemaining", { count: free })}
-      {reason && <span>{t(NUKI_REASONS[reason])}</span>}
+      <div>
+        {Object.entries(NUKI_REASONS).map(([key, message]) => (
+          <span key={key} data-shown={key === reason}>
+            {t(message)}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

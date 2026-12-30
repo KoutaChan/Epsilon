@@ -38,6 +38,8 @@ interface TargetShape {
 
 /** もしもで押せる所の、画面上の多角形。席は絶対の席。 */
 export interface TableTargets {
+  /** 多角形を求めた画面の形。 */
+  readonly screen: Screen;
   /** 河の牌。奥から手前の順で、手前の牌が上に重なる。index は河の中の位置（鳴かれた牌も数える）。 */
   readonly rivers: readonly (TargetShape & {
     readonly seat: number;

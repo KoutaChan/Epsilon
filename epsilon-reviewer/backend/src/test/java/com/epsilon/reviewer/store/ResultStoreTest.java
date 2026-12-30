@@ -1,313 +1,221 @@
 package com.epsilon.reviewer.store;
 
-import com.epsilon.reviewer.TestFiles;
-import com.epsilon.reviewer.engine.format.ModelInfo;
-import com.epsilon.reviewer.engine.load.RecordSummary;
+import com.epsilon.reviewer.TestFolder;
+import com.epsilon.reviewer.TestRecords;
+import com.epsilon.reviewer.TestReviewer;
+import com.epsilon.reviewer.document.ResultMeta;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
-import com.epsilon.reviewer.json.Json;
-import com.google.gson.JsonParser;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.ResultId;
+import com.epsilon.reviewer.json.StrictRecords;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
-/**
- * 結果の保存先を確かめる。保存した結果は新しい順に並び、再起動の後も残り、オーナーごとに分かれる。削除した結果は
- * すぐ見えなくなり、ファイルも残らない。読めない meta は飛ばし、staging と trash の掃除では保存先が書いた物だけを消す。
- * ほかに、書き出し、捨てた下書き、同じフォルダーのロックも確かめる。
- */
 public class ResultStoreTest {
-  private static final OwnerId OWNER = OwnerId.fromCookieKey("A".repeat(43));
-  private static final OwnerId OTHER = OwnerId.fromCookieKey("B".repeat(43));
-  private Path directory;
+  private static final OwnerId OWNER = TestReviewer.OWNER;
+  private static final OwnerId OTHER = TestReviewer.OTHER;
+  private static final byte[] DOCUMENT = bytes("{\"format\":7}");
+  private static final byte[] RECORD = bytes("<mjloggm/>");
+  private static final String EARLY = "2026-09-15T12:00:00Z";
+  private static final String LATE = "2026-09-15T12:00:00.001Z";
+
+  private TestFolder folder;
+  private ResultStore store;
 
   @BeforeMethod
-  public void create() {
-    directory = TestFiles.directory("reviewer-store-");
+  public void create() throws IOException {
+    folder = TestFolder.create();
+    store = ResultStore.open(folder.path());
   }
 
   @AfterMethod(alwaysRun = true)
   public void delete() {
-    TestFiles.delete(directory);
+    store.close();
+    folder.close();
   }
 
   @Test
-  public void committedResultsAreIndexedNewestFirstAndSurviveARestart() throws IOException {
-    ResultId older;
-    ResultId newer;
-    try (ResultStore store = ResultStore.open(directory)) {
-      older = save(store, OWNER, "2026-11-04T00:00:00Z", bytes("plain record"));
-      newer = save(store, OWNER, "2026-11-04T00:00:00.500Z", gzip("gzip record"));
-      save(store, OTHER, "2026-11-04T00:00:01Z", bytes("other"));
-      assertHistory(store, newer, older);
-    }
-    try (ResultStore store = ResultStore.open(directory)) {
-      assertHistory(store, newer, older);
-      ResultMeta meta = store.find(OWNER, older);
-      Assert.assertEquals(text(store.readRecord(meta)), "plain record");
-      Assert.assertEquals(text(store.readRecord(store.find(OWNER, newer))), "gzip record");
-      Path record = directory.resolve(Path.of("results", older.value(), "record.gz"));
-      byte[] stored = Files.readAllBytes(record);
-      Assert.assertEquals(stored[0] & 0xff, 0x1f);
-      Assert.assertEquals(stored[1] & 0xff, 0x8b);
+  public void resultsAreKeptAcrossRestarts() throws IOException {
+    ResultId early = save(OWNER, EARLY, RECORD);
+    ResultId late = save(OWNER, LATE, TestRecords.gzip(RECORD));
+    save(OTHER, EARLY, RECORD);
+    for (int start = 0; start < 2; start++) {
       Assert.assertEquals(
-          Files.readAllBytes(directory.resolve(Path.of("results", newer.value(), "record.gz"))),
-          gzip("gzip record"));
-      Assert.assertEquals(
-          new String(gunzip(store.readDocument(meta)), StandardCharsets.UTF_8), "{\"format\":7}");
-      Assert.assertEquals(store.findShared(older), meta);
-      refused(() -> store.find(OTHER, older), ErrorCode.RESULT_NOT_FOUND);
-      refused(() -> store.findShared(ResultId.random()), ErrorCode.SHARE_NOT_FOUND);
-    }
-  }
-
-  @Test
-  public void invalidResultMetadataReportsTheMissingFieldToAuthorizedReaders() throws IOException {
-    ResultId id;
-    try (ResultStore store = ResultStore.open(directory)) {
-      id = save(store, OWNER, "2026-11-04T00:00:00Z", bytes("record"));
-    }
-    Path path = directory.resolve(Path.of("results", id.value(), "meta.json"));
-    var json = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-    json.getAsJsonObject("record").remove("finalScores");
-    Files.writeString(path, json.toString());
-    try (ResultStore store = ResultStore.open(directory)) {
-      for (var read :
-          List.<Assert.ThrowingRunnable>of(
-              () -> store.find(OWNER, id), () -> store.findShared(id))) {
-        var error = Assert.expectThrows(ReviewerException.class, read);
-        Assert.assertEquals(error.code(), ErrorCode.INVALID_RESULT);
-        Assert.assertTrue(error.getMessage().contains("record.finalScores"), error.getMessage());
+          store.history(OWNER).stream().map(ResultMeta::resultId).toList(),
+          List.of(late.value(), early.value()));
+      for (ResultId id : List.of(early, late)) {
+        StoredResult result = store.find(OWNER, id);
+        Assert.assertEquals(TestRecords.gunzip(result.document()), DOCUMENT);
+        Assert.assertEquals(result.record(), RECORD);
       }
-      refused(() -> store.find(OTHER, id), ErrorCode.RESULT_NOT_FOUND);
+      reopen();
     }
+  }
+
+  /** 保存した結果は、後のバージョンでも開けるように、同じ名前と形で置く。 */
+  @Test
+  public void theFilesHaveAFixedForm() throws IOException {
+    ResultId id = save(OWNER, EARLY, RECORD);
+    Assert.assertEquals(
+        folder.names("results/" + id.value()), List.of("meta.json", "record.gz", "result.json.gz"));
+    Assert.assertEquals(
+        Files.readString(folder.path().resolve("results/" + id.value() + "/meta.json")),
+        meta(id, OWNER, EARLY));
   }
 
   @Test
-  public void deletionHidesTheResultAtOnceAndLeavesNoFiles() throws IOException {
-    try (ResultStore store = ResultStore.open(directory)) {
-      ResultId id = save(store, OWNER, "2026-11-04T00:00:00Z", bytes("record"));
-      ResultMeta meta = store.find(OWNER, id);
-      refused(() -> store.delete(OTHER, id), ErrorCode.RESULT_NOT_FOUND);
-      store.delete(OWNER, id);
-      refused(() -> store.find(OWNER, id), ErrorCode.RESULT_NOT_FOUND);
-      refused(() -> store.findShared(id), ErrorCode.SHARE_NOT_FOUND);
-      Assert.expectThrows(NoSuchFileException.class, () -> store.readDocument(meta));
-      Assert.assertTrue(store.history(OWNER).isEmpty());
-      Assert.assertFalse(Files.exists(directory.resolve(Path.of("results", id.value()))));
-      try (var trash = Files.list(directory.resolve("trash"))) {
-        Assert.assertEquals(trash.count(), 0L);
-      }
-    }
+  public void aResultBelongsToItsOwnerButIsSharedById() {
+    ResultId id = save(OWNER, EARLY, RECORD);
+    TestReviewer.refused(ErrorCode.RESULT_NOT_FOUND, () -> store.find(OTHER, id));
+    TestReviewer.refused(ErrorCode.RESULT_NOT_FOUND, () -> store.delete(OTHER, id));
+    Assert.assertEquals(store.shared(id).meta(), store.find(OWNER, id).meta());
+  }
+
+  /** 開いていた結果も、消した後は読めない。 */
+  @Test
+  public void aDeletedResultIsGoneEverywhere() {
+    ResultId id = save(OWNER, EARLY, RECORD);
+    StoredResult opened = store.find(OWNER, id);
+    StoredResult shared = store.shared(id);
+    store.delete(OWNER, id);
+    Assert.assertEquals(store.history(OWNER), List.of());
+    TestReviewer.refused(ErrorCode.RESULT_NOT_FOUND, () -> store.find(OWNER, id));
+    TestReviewer.refused(ErrorCode.SHARE_NOT_FOUND, () -> store.shared(id));
+    TestReviewer.refused(ErrorCode.RESULT_NOT_FOUND, opened::document);
+    TestReviewer.refused(ErrorCode.SHARE_NOT_FOUND, shared::record);
+    Assert.assertEquals(folder.names("results"), List.of());
+    Assert.assertEquals(folder.names("trash"), List.of());
   }
 
   @Test
-  public void unreadableEntriesAreSkippedAndCleaningKeepsWhatTheStoreDidNotWrite()
-      throws IOException {
-    ResultId good;
-    try (ResultStore store = ResultStore.open(directory)) {
-      good = save(store, OWNER, "2026-11-04T00:00:00Z", bytes("record"));
+  public void anUncommittedDraftLeavesNothing() throws IOException {
+    try (ResultDraft draft = store.draft(ResultId.random())) {
+      draft.document().write(DOCUMENT);
     }
-    Path broken =
-        Files.createDirectories(directory.resolve(Path.of("results", ResultId.random().value())));
-    Files.writeString(broken.resolve("meta.json"), "{not json");
-    Path foreign = Files.createDirectories(directory.resolve(Path.of("results", "notes")));
-    Path staged = entry("staging", "result.json.gz");
-    Path trashed = entry("trash", "meta.json");
-    Path mixed = entry("trash", "record.gz");
-    Files.writeString(mixed.resolve("notes.txt"), "mine");
-    Path userFolder = Files.createDirectories(directory.resolve(Path.of("staging", "partial")));
-    Files.writeString(userFolder.resolve("result.json.gz"), "mine");
-    Path userFile = directory.resolve(Path.of("trash", ResultId.random().value()));
-    Files.writeString(userFile, "mine");
-    try (ResultStore store = ResultStore.open(directory)) {
-      Assert.assertEquals(store.history(OWNER).size(), 1);
-      Assert.assertEquals(store.find(OWNER, good).resultId(), good.value());
-      Assert.assertTrue(Files.exists(broken), "unreadable results stay on disk");
-      Assert.assertTrue(Files.exists(foreign));
-      Assert.assertFalse(Files.exists(staged));
-      Assert.assertFalse(Files.exists(trashed));
-      Assert.assertEquals(names(mixed), List.of("notes.txt"));
-      Assert.assertEquals(names(userFolder), List.of("result.json.gz"));
-      Assert.assertTrue(Files.isRegularFile(userFile));
-      Path late = entry("trash", "result.json.gz");
-      store.sweep();
-      Assert.assertFalse(Files.exists(late));
-      Assert.assertEquals(names(mixed), List.of("notes.txt"));
-    }
-  }
-
-  /**
-   * meta.json は、起動時にインデックスへ読める大きさまでしか保存しない。ちょうど上限の大きさの結果は再起動の後も残る。1 バイトでも超える
-   * 結果は確定で断り、フォルダーを残さない。
-   */
-  @Test
-  public void aMetaTooLargeToIndexIsRefusedAtCommit() throws IOException {
-    int limit = 64 * 1024;
-    ResultId kept = ResultId.random();
-    ResultId refused = ResultId.random();
-    String filling = "x".repeat(limit - Json.write(meta(kept, "")).length);
-    Assert.assertEquals(Json.write(meta(kept, filling)).length, limit);
-    try (ResultStore store = ResultStore.open(directory)) {
-      try (ResultDraft draft = draft(store, kept)) {
-        store.commit(draft, meta(kept, filling));
-      }
-      try (ResultDraft draft = draft(store, refused)) {
-        IOException failure =
-            Assert.expectThrows(
-                IOException.class, () -> store.commit(draft, meta(refused, filling + "x")));
-        Assert.assertEquals(failure.getMessage(), "meta.json is too large.");
-      }
-      refused(() -> store.find(OWNER, refused), ErrorCode.RESULT_NOT_FOUND);
-      assertHistory(store, kept);
-    }
-    Assert.assertEquals(names(directory.resolve("results")), List.of(kept.value()));
-    Assert.assertEquals(names(directory.resolve("staging")), List.of());
-    try (ResultStore store = ResultStore.open(directory)) {
-      assertHistory(store, kept);
-      Assert.assertEquals(store.find(OWNER, kept).record().names().getFirst(), filling);
-    }
+    Assert.assertEquals(folder.names("staging"), List.of());
+    Assert.assertEquals(folder.names("results"), List.of());
   }
 
   @Test
-  public void exportReplacesTheTargetAndDraftsAreDiscarded() throws IOException {
-    try (ResultStore store = ResultStore.open(directory)) {
-      ResultId id = save(store, OWNER, "2026-11-04T00:00:00Z", bytes("record"));
-      Path target = directory.resolve("export.epsilon-reviewer.json.gz");
-      Files.writeString(target, "old");
-      Path userTemporary = directory.resolve("export.epsilon-reviewer.json.gz.tmp");
-      Files.writeString(userTemporary, "mine");
-      store.export(OWNER, id, target);
-      Assert.assertEquals(Files.readAllBytes(target), store.readDocument(store.find(OWNER, id)));
-      Assert.assertEquals(Files.readString(userTemporary), "mine");
-      Assert.assertEquals(
-          names(directory),
-          List.of(
-              "export.epsilon-reviewer.json.gz",
-              "export.epsilon-reviewer.json.gz.tmp",
-              "results",
-              "reviewer.lock",
-              "staging",
-              "trash"));
-      Path relative = Path.of("relative.json.gz");
-      refused(() -> store.export(OWNER, id, relative), ErrorCode.INVALID_REQUEST);
-      refused(() -> store.export(OTHER, id, target), ErrorCode.RESULT_NOT_FOUND);
-      ResultId discarded = ResultId.random();
-      try (ResultDraft draft = store.draft(discarded)) {
-        draft.document().write(1);
-      }
-      Assert.assertFalse(Files.exists(directory.resolve(Path.of("staging", discarded.value()))));
-      refused(() -> store.find(OWNER, discarded), ErrorCode.RESULT_NOT_FOUND);
-    }
+  public void oneReviewerUsesTheFolderAtATime() throws IOException {
+    TestReviewer.refused(ErrorCode.DATA_LOCKED, () -> ResultStore.open(folder.path()));
+    store.close();
+    store = ResultStore.open(folder.path());
   }
 
+  /** 途中で終わったときの残りは消すが、ユーザーが置いた物は消さない。 */
   @Test
-  public void aSecondReviewerCannotOpenTheSameDirectory() throws IOException {
-    try (ResultStore store = ResultStore.open(directory)) {
-      refused(() -> ResultStore.open(directory), ErrorCode.DATA_LOCKED);
-    }
-    ResultStore.open(directory).close();
+  public void openingRemovesOnlyItsOwnLeftovers() throws IOException {
+    String id = ResultId.random().value();
+    String kept = ResultId.random().value();
+    folder.write("staging/" + id + "/result.json.gz", DOCUMENT);
+    folder.write("trash/" + id + "/meta.json", "{}");
+    folder.write("trash/" + kept + "/photo.jpg", "photo");
+    folder.write("staging/notes/meta.json", "{}");
+    folder.write("results/notes/meta.json", "{}");
+    reopen();
+    Assert.assertEquals(folder.names("staging"), List.of("notes"));
+    Assert.assertEquals(folder.names("trash"), List.of(kept));
+    Assert.assertEquals(folder.names("trash/" + kept), List.of("photo.jpg"));
+    Assert.assertEquals(folder.names("results/notes"), List.of("meta.json"));
   }
 
-  private static ResultId save(ResultStore store, OwnerId owner, String createdAt, byte[] record)
+  @DataProvider
+  public Object[][] misshapen() {
+    return new Object[][] {
+      {"\"format\":7", "\"format\":6", "Unsupported format 6."},
+      {EARLY, "yesterday", "yesterday"},
+      {"\"record\":{", "\"extra\":1,\"record\":{", "unknown field: extra"},
+      {"\"roundCount\":8", "\"roundCount\":\"8\"", "record.roundCount must be an integer."}
+    };
+  }
+
+  /** 形の合わない結果は、履歴に出さず、開こうとしたオーナーにだけ理由を伝える。 */
+  @Test(dataProvider = "misshapen")
+  public void aMisshapenResultTellsItsOwnerWhy(String text, String wrong, String reason)
       throws IOException {
     ResultId id = ResultId.random();
+    folder.write(
+        "results/" + id.value() + "/meta.json", meta(id, OWNER, EARLY).replace(text, wrong));
+    reopen();
+    Assert.assertEquals(store.history(OWNER), List.of());
+    ReviewerException refused =
+        TestReviewer.refused(ErrorCode.INVALID_RESULT, () -> store.find(OWNER, id));
+    Assert.assertTrue(refused.getMessage().contains(reason), refused.getMessage());
+    TestReviewer.refused(ErrorCode.RESULT_NOT_FOUND, () -> store.find(OTHER, id));
+  }
+
+  @DataProvider
+  public Object[][] unowned() {
+    ResultId id = ResultId.random();
+    String meta = meta(id, OWNER, EARLY);
+    return new Object[][] {
+      {id, "{"},
+      {id, meta.replace(id.value(), ResultId.random().value())},
+      {id, meta.replace("\"owner\"", "\"user\"")},
+      {id, meta.replace(OWNER.value(), "../" + OWNER.value())},
+      {id, " ".repeat(64 * 1024) + meta}
+    };
+  }
+
+  @Test(dataProvider = "unowned")
+  public void aResultWithoutAnOwnerIsSkippedButKept(ResultId id, String meta) throws IOException {
+    folder.write("results/" + id.value() + "/meta.json", meta);
+    reopen();
+    TestReviewer.refused(ErrorCode.SHARE_NOT_FOUND, () -> store.shared(id));
+    Assert.assertEquals(folder.names("results/" + id.value()), List.of("meta.json"));
+  }
+
+  @Test
+  public void exportReplacesTheFile() throws IOException {
+    StoredResult result = store.find(OWNER, save(OWNER, EARLY, RECORD));
+    Path target = folder.write("exports/result.json.gz", "before");
+    result.export(target);
+    Assert.assertEquals(Files.readAllBytes(target), result.document());
+    Assert.assertEquals(folder.names("exports"), List.of("result.json.gz"));
+    for (Path wrong : List.of(Path.of("result.json.gz"), folder.path().resolve("none/result.gz")))
+      TestReviewer.refused(ErrorCode.INVALID_REQUEST, () -> result.export(wrong));
+  }
+
+  private void reopen() throws IOException {
+    store.close();
+    store = ResultStore.open(folder.path());
+  }
+
+  private ResultId save(OwnerId owner, String createdAt, byte[] record) {
+    ResultId id = ResultId.random();
     try (ResultDraft draft = store.draft(id)) {
-      try (var document = draft.document()) {
-        document.write("{\"format\":7}".getBytes(StandardCharsets.UTF_8));
-      }
-      draft.record(record);
-      store.commit(
-          draft,
-          new ResultMeta(
-              7,
-              id.value(),
-              owner.value(),
-              createdAt,
-              new ModelInfo("fixture", "r1", "Fixture", "1"),
-              new RecordSummary(
-                  "tenhou", List.of("A", "B", "C", "D"), List.of(25000, 25000, 25000, 25000), 1)));
+      draft.document().write(DOCUMENT);
+      draft.commit(
+          StrictRecords.read(TestReviewer.json(meta(id, owner, createdAt)), ResultMeta.class),
+          record);
+    } catch (IOException failure) {
+      throw new UncheckedIOException(failure);
     }
     return id;
   }
 
-  /** 文書と牌譜を書き終えた下書き。 */
-  private static ResultDraft draft(ResultStore store, ResultId id) throws IOException {
-    ResultDraft draft = store.draft(id);
-    try (var document = draft.document()) {
-      document.write("{\"format\":7}".getBytes(StandardCharsets.UTF_8));
-    }
-    draft.record(bytes("record"));
-    return draft;
-  }
-
-  /** 1 人目の名前だけを変えた meta。 */
-  private static ResultMeta meta(ResultId id, String name) {
-    return new ResultMeta(
-        7,
-        id.value(),
-        OWNER.value(),
-        "2026-11-04T00:00:00Z",
-        new ModelInfo("fixture", "r1", "Fixture", "1"),
-        new RecordSummary(
-            "tenhou", List.of(name, "B", "C", "D"), List.of(25000, 25000, 25000, 25000), 1));
-  }
-
-  /** 保存先が作るのと同じ形の 1 件を置く。UUID の名前のフォルダーに、保存のファイルが 1 つ入る。 */
-  private Path entry(String folder, String file) throws IOException {
-    Path entry =
-        Files.createDirectories(directory.resolve(Path.of(folder, ResultId.random().value())));
-    Files.writeString(entry.resolve(file), "partial");
-    return entry;
-  }
-
-  private static List<String> names(Path folder) throws IOException {
-    try (var entries = Files.list(folder)) {
-      return entries.map(path -> path.getFileName().toString()).sorted().toList();
-    }
-  }
-
-  private static void assertHistory(ResultStore store, ResultId... expected) {
-    Assert.assertEquals(
-        store.history(OWNER).stream().map(ResultMeta::resultId).toList(),
-        List.of(expected).stream().map(ResultId::value).toList());
-  }
-
-  private static void refused(Assert.ThrowingRunnable action, ErrorCode code) {
-    ReviewerException failure = Assert.expectThrows(ReviewerException.class, action);
-    Assert.assertEquals(failure.code(), code);
-  }
-
-  private static byte[] gzip(String text) throws IOException {
-    var bytes = new ByteArrayOutputStream();
-    try (var out = new GZIPOutputStream(bytes)) {
-      out.write(text.getBytes(StandardCharsets.UTF_8));
-    }
-    return bytes.toByteArray();
+  private static String meta(ResultId id, OwnerId owner, String createdAt) {
+    return """
+    {"format":7,"resultId":"%s","owner":"%s","createdAt":"%s",\
+    "model":{"modelId":"four","revision":"r1","displayName":"Four","version":"1"},\
+    "record":{"source":"tenhou","names":["東","南","西","北"],\
+    "finalScores":[40000,30000,20000,10000],"roundCount":8}}\
+    """
+        .formatted(id.value(), owner.value(), createdAt);
   }
 
   private static byte[] bytes(String text) {
     return text.getBytes(StandardCharsets.UTF_8);
-  }
-
-  private static String text(byte[] bytes) {
-    return new String(bytes, StandardCharsets.UTF_8);
-  }
-
-  private static byte[] gunzip(byte[] gzip) throws IOException {
-    try (var in = new GZIPInputStream(new ByteArrayInputStream(gzip))) {
-      return in.readAllBytes();
-    }
   }
 }

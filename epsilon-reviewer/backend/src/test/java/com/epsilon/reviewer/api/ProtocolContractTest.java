@@ -1,138 +1,235 @@
 package com.epsilon.reviewer.api;
 
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.reviewer.engine.scenario.ScenarioWarning;
+import com.epsilon.mahjong.action.ActionSection;
+import com.epsilon.mahjong.rules.RankReward;
+import com.epsilon.mahjong.rules.RewardUnit;
+import com.epsilon.reviewer.analysis.JobSnapshot;
+import com.epsilon.reviewer.analysis.JobStatus;
+import com.epsilon.reviewer.document.ModelInfo;
+import com.epsilon.reviewer.document.RecordSummary;
+import com.epsilon.reviewer.document.ResultWriter;
+import com.epsilon.reviewer.error.ErrorBody;
 import com.epsilon.reviewer.error.ErrorCode;
+import com.epsilon.reviewer.json.Json;
+import com.epsilon.reviewer.model.CatalogView;
+import com.epsilon.reviewer.model.ModelKey;
+import com.epsilon.reviewer.record.ImportedRecord;
+import com.epsilon.reviewer.record.RecordImporter;
+import com.epsilon.reviewer.scenario.ScenarioEdits;
+import com.epsilon.reviewer.scenario.ScenarioQuery;
+import com.epsilon.reviewer.scenario.ScenarioWarning;
+import com.epsilon.reviewer.view.MeldView;
+import com.epsilon.reviewer.view.PlayerState;
+import com.epsilon.reviewer.view.RiverTile;
+import com.epsilon.reviewer.view.Step;
+import com.epsilon.reviewer.view.TableView;
+import com.epsilon.reviewer.view.WinView;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.testng.Assert;
+import org.testng.annotations.BeforeClass;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
-/**
- * protocol/commands.ts の COMMANDS、protocol/errors.ts の SERVER_ERROR_CODES、protocol/result.ts の
- * ACTION_TYPES、protocol/model.ts の SCENARIO_WARNING_CODES を読み、Java の各 enum と並びの順も中身も一致することを確かめる。
- */
+/** protocol/ の TypeScript の表と型が、Java の操作・enum・record と、並びの順まで同じ内容かを確かめる。 */
 public class ProtocolContractTest {
-  private static final Path PROTOCOL = Path.of("..", "protocol");
-  private static final Pattern BLOCK = Pattern.compile("^  (\\w+): \\{$");
-  private static final Pattern HTTP =
-      Pattern.compile("^    http: \\{ method: \"(\\w+)\", path: \"([^\"]+)\" },$");
-  private static final Pattern STDIO = Pattern.compile("^    stdio: (true|false),$");
-  private static final Pattern RENDERER = Pattern.compile("^    renderer: (true|false),$");
-  private static final Pattern ACCESS = Pattern.compile("^    access: \\[(.*)],$");
-  private static final Pattern REQUEST = Pattern.compile("^    request: \"(\\w+)\",$");
-  private static final Pattern RESPONSE = Pattern.compile("^    response: \"(\\w+)\",$");
-  private static final Pattern CODE = Pattern.compile("^  \"(\\w+)\",$");
+  private static final List<Operation<?>> OPERATIONS =
+      new Operations(null, null, null, null, null, null).all();
+
+  /** protocol/ の全てのファイルをつなげたもの。 */
+  private String protocol;
+
+  @BeforeClass
+  public void read() throws IOException {
+    var text = new StringBuilder();
+    try (Stream<Path> files = Files.list(Path.of("..", "protocol"))) {
+      for (Path file : files.filter(it -> it.toString().endsWith(".ts")).toList())
+        text.append(Files.readString(file).replace("\r\n", "\n"));
+    }
+    protocol = text.toString();
+  }
 
   @Test
-  public void commandsMatchTheProtocolTable() throws IOException {
-    List<Spec> specs = commands();
+  public void commandsAreTheOperations() {
+    var expected = new JsonObject();
+    for (Operation<?> operation : OPERATIONS) {
+      var spec = new JsonObject();
+      spec.add("http", http(operation.route()));
+      spec.addProperty("stdio", operation.stdio());
+      spec.addProperty("request", lower(operation.requestBody().name()));
+      spec.addProperty("response", lower(operation.replyType().getSimpleName()));
+      expected.add(operation.name(), spec);
+    }
+    JsonObject commands = constant("COMMANDS").getAsJsonObject();
+    for (JsonElement command : commands.asMap().values())
+      command.getAsJsonObject().remove("renderer");
+    Assert.assertEquals(commands.toString(), expected.toString());
+  }
+
+  private static JsonElement http(Operation.Route route) {
+    if (route == null) return JsonNull.INSTANCE;
+    var http = new JsonObject();
+    http.addProperty("method", route.method());
+    http.addProperty("path", route.path());
+    http.addProperty("audience", lower(route.audience().name()));
+    return http;
+  }
+
+  @Test
+  public void requestTypesAreTheRequestRecords() {
+    List<MatchResult> types =
+        Pattern.compile("(?m)^  (\\w+): \\{ request: (\\w+); response: \\w+ \\};$")
+            .matcher(protocol)
+            .results()
+            .toList();
     Assert.assertEquals(
-        specs.stream().map(Spec::name).toList(),
-        Arrays.stream(Command.values()).map(Command::wireName).toList());
-    for (Command command : Command.values()) {
-      Spec spec = specs.get(command.ordinal());
-      String where = command.wireName();
-      Assert.assertEquals(command.httpMethod(), spec.method(), where);
-      Assert.assertEquals(command.httpPath(), spec.path(), where);
-      Assert.assertEquals(command.stdio(), spec.stdio(), where);
+        types.stream().map(type -> type.group(1)).toList(),
+        OPERATIONS.stream().map(Operation::name).toList());
+    for (int i = 0; i < types.size(); i++) {
+      String request = types.get(i).group(2);
       Assert.assertEquals(
-          command.access().stream().map(access -> lower(access.name())).toList(),
-          spec.access(),
-          where);
-      Assert.assertEquals(lower(command.requestBody().name()), spec.request(), where);
-      Assert.assertEquals(lower(command.responseBody().name()), spec.response(), where);
+          request.equals("NoFields") ? List.of() : fields(request),
+          components(OPERATIONS.get(i).requestType()),
+          request);
     }
   }
 
-  @Test
-  public void errorCodesMatchTheServerErrorCodes() throws IOException {
-    var codes = strings("errors.ts", "SERVER_ERROR_CODES");
-    Assert.assertEquals(codes, Arrays.stream(ErrorCode.values()).map(ErrorCode::code).toList());
+  @DataProvider
+  public Object[][] types() {
+    return new Object[][] {
+      {"ErrorBody", ErrorBody.class},
+      {"ModelKey", ModelKey.class},
+      {"ModelInfo", ModelInfo.class},
+      {"RankReward", RankReward.class},
+      {"CatalogModel", CatalogView.Model.class},
+      {"ModelCatalog", CatalogView.class},
+      {"RecordSummary", RecordSummary.class},
+      {"ImportedRecord", ImportedRecord.class},
+      {"HistoryList", Operations.History.class},
+      {"HistoryEntry", Operations.History.Entry.class},
+      {"JobSnapshot", JobSnapshot.class},
+      {"ShareLink", Operations.ShareLink.class},
+      {"TableState", TableView.class},
+      {"PlayerState", PlayerState.class},
+      {"RiverTile", RiverTile.class},
+      {"Meld", MeldView.class},
+      {"WinDetails", WinView.Details.class},
+      {"Yaku", WinView.Yaku.class},
+      {"ScenarioQuery", ScenarioQuery.class},
+      {"ScenarioEdits", ScenarioEdits.class},
+      {"RiverEdit", ScenarioEdits.River.class},
+      {"DoraEdit", ScenarioEdits.Dora.class},
+      {"HandEdit", ScenarioEdits.Hand.class},
+      {"ScenarioWarning", ScenarioWarning.class}
+    };
   }
 
-  @Test
-  public void actionTypesMatchTheEngine() throws IOException {
+  @Test(dataProvider = "types")
+  public void interfacesHaveTheFieldsOfTheRecords(String type, Class<? extends Record> record) {
+    Assert.assertEquals(fields(type), components(record));
+  }
+
+  @DataProvider
+  public Object[][] lists() {
+    return new Object[][] {
+      {"SERVER_ERROR_CODES", names(ErrorCode.values(), ErrorCode::code)},
+      {"REWARD_UNITS", names(RewardUnit.values(), Enum::name)},
+      {"JOB_STATUSES", names(JobStatus.values(), ProtocolContractTest::json)},
+      {"EVENT_KINDS", names(Step.Kind.values(), Step.Kind::wireName)},
+      {"SCENARIO_WARNING_KINDS", names(ScenarioWarning.Kind.values(), ProtocolContractTest::json)},
+      {"FURITEN_KINDS", names(ScenarioWarning.Furiten.values(), ProtocolContractTest::json)}
+    };
+  }
+
+  @Test(dataProvider = "lists")
+  public void listsAreTheEnums(String name, List<String> values) {
     Assert.assertEquals(
-        strings("result.ts", "ACTION_TYPES"),
-        Arrays.stream(Action.Type.values()).map(Enum::name).toList());
+        constant(name).getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList(),
+        values);
   }
 
   @Test
-  public void scenarioWarningCodesMatchTheProtocol() throws IOException {
-    Assert.assertEquals(
-        strings("model.ts", "SCENARIO_WARNING_CODES"),
-        Arrays.stream(ScenarioWarning.Code.values()).map(ScenarioWarning.Code::wire).toList());
+  public void actionTypesStartAtTheSameNumbers() {
+    var expected = new JsonObject();
+    for (Action.Type type : Action.Type.values())
+      expected.addProperty(
+          type.name(),
+          Arrays.stream(ActionSection.values())
+              .filter(section -> section.type() == type)
+              .mapToInt(ActionSection::start)
+              .min()
+              .orElseThrow());
+    Assert.assertEquals(constant("FIRST_ACTION_ID").toString(), expected.toString());
   }
 
-  private static List<String> strings(String file, String name) throws IOException {
-    List<String> lines = Files.readAllLines(PROTOCOL.resolve(file));
-    int start = lines.indexOf("export const " + name + " = [");
-    Assert.assertTrue(start >= 0, name);
-    List<String> codes = new ArrayList<>();
-    for (int i = start + 1; !lines.get(i).equals("] as const;"); i++) {
-      Matcher code = CODE.matcher(lines.get(i));
-      Assert.assertTrue(code.matches(), lines.get(i));
-      codes.add(code.group(1));
-    }
-    return codes;
+  @Test
+  public void theFormatAndTheSizeLimitAreTheSame() {
+    Assert.assertEquals(product("RESULT_FORMAT"), ResultWriter.FORMAT);
+    Assert.assertEquals(product("RECORD_SIZE_LIMIT"), RecordImporter.RECORD_LIMIT);
   }
 
-  /** COMMANDS の表を読む。1 つのコマンドが 1 つのブロックで、ブロックの各行は決まった書き方に従う。知らない行があれば失敗にする。 */
-  private static List<Spec> commands() throws IOException {
-    List<String> lines = Files.readAllLines(PROTOCOL.resolve("commands.ts"));
-    int start = lines.indexOf("export const COMMANDS = {");
-    Assert.assertTrue(start >= 0, "COMMANDS is missing.");
-    List<Spec> specs = new ArrayList<>();
-    for (int i = start + 1; !lines.get(i).startsWith("} as const"); i++) {
-      Matcher block = BLOCK.matcher(lines.get(i));
-      Assert.assertTrue(block.matches(), lines.get(i));
-      String method = null;
-      String path = null;
-      Boolean stdio = null;
-      List<String> access = null;
-      String request = null;
-      String response = null;
-      for (i++; !lines.get(i).equals("  },"); i++) {
-        String line = lines.get(i);
-        Matcher matcher;
-        if ((matcher = HTTP.matcher(line)).matches()) {
-          method = matcher.group(1);
-          path = matcher.group(2);
-        } else if ((matcher = STDIO.matcher(line)).matches())
-          stdio = Boolean.parseBoolean(matcher.group(1));
-        else if ((matcher = ACCESS.matcher(line)).matches())
-          access =
-              Arrays.stream(matcher.group(1).split(","))
-                  .map(value -> value.trim().replace("\"", ""))
-                  .toList();
-        else if ((matcher = REQUEST.matcher(line)).matches()) request = matcher.group(1);
-        else if ((matcher = RESPONSE.matcher(line)).matches()) response = matcher.group(1);
-        else if (!line.equals("    http: null,") && !RENDERER.matcher(line).matches())
-          Assert.fail("Unexpected line in COMMANDS: " + line);
-      }
-      specs.add(new Spec(block.group(1), method, path, stdio, access, request, response));
-    }
-    return specs;
+  /** {@code const 名前 = … as const} の値を JSON として読む。 */
+  private JsonElement constant(String name) {
+    String literal = find("(?s)const " + name + " = (.*?) as const").group(1);
+    return JsonParser.parseString(literal.replaceAll(",(\\s*[}\\]])", "$1"));
+  }
+
+  /** {@code const 名前 = 数 * 数 …;} の値。 */
+  private int product(String name) {
+    return Pattern.compile("\\d+")
+        .matcher(find("const " + name + " = ([\\d *]+);").group(1))
+        .results()
+        .mapToInt(number -> Integer.parseInt(number.group()))
+        .reduce(1, Math::multiplyExact);
+  }
+
+  /** interface のフィールドの名前。extends した interface のフィールドが先に並ぶ。 */
+  private List<String> fields(String type) {
+    Matcher declaration =
+        find("(?s)export interface " + type + "(?: extends ([\\w, ]+?))? \\{(\\}|.*?\\n\\})");
+    Stream<String> parents =
+        declaration.group(1) == null ? Stream.empty() : Stream.of(declaration.group(1).split(", "));
+    Stream<String> own =
+        Pattern.compile("(?m)^  (\\w+)\\??:")
+            .matcher(declaration.group(2))
+            .results()
+            .map(field -> field.group(1));
+    return Stream.concat(parents.flatMap(parent -> fields(parent).stream()), own).toList();
+  }
+
+  private Matcher find(String pattern) {
+    Matcher matcher = Pattern.compile(pattern).matcher(protocol);
+    Assert.assertTrue(matcher.find(), pattern);
+    return matcher;
+  }
+
+  private static List<String> components(Class<? extends Record> type) {
+    return Arrays.stream(type.getRecordComponents()).map(field -> field.getName()).toList();
+  }
+
+  private static <T> List<String> names(T[] values, Function<T, String> name) {
+    return Arrays.stream(values).map(name).toList();
+  }
+
+  private static String json(Enum<?> value) {
+    return Json.GSON.toJsonTree(value).getAsString();
   }
 
   private static String lower(String name) {
     return name.toLowerCase(Locale.ROOT);
   }
-
-  private record Spec(
-      String name,
-      String method,
-      String path,
-      Boolean stdio,
-      List<String> access,
-      String request,
-      String response) {}
 }

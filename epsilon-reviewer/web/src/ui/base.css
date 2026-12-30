@@ -1,0 +1,141 @@
+/* 色の変数と、要素の基本の形。 */
+:root {
+  font-family: "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  color-scheme: light dark;
+  font-synthesis: none;
+  background: var(--bg);
+  color: var(--text);
+  /* 画面の高さの 1%。アドレスバーの出入りに合わせて変わる単位があれば、それを使う。 */
+  --vh: 1vh;
+
+  @supports (height: 1dvh) {
+    --vh: 1dvh;
+  }
+}
+/* 端末の設定によらずに、暗い色で出す部分。 */
+.always-dark {
+  color-scheme: dark;
+}
+:root,
+.always-dark {
+  --bg: #101218;
+  --panel: #1b1e27;
+  --text: #e6eaf4;
+  --muted: #b5bfd2;
+  --line: #444e64;
+  --accent: #adc7ff;
+  --on-accent: #092d65;
+  --soft: #293e63;
+  --field: #282e3c;
+  --danger: #ffb4ab;
+  --danger-soft: #482220;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f6fa;
+    --panel: #fff;
+    --text: #1d2331;
+    --muted: #5d677a;
+    --line: #c9cfdd;
+    --accent: #245cc1;
+    --on-accent: #fff;
+    --soft: #e0eaff;
+    --field: #eff2f8;
+    --danger: #b3261e;
+    --danger-soft: #ffdad6;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.45;
+
+  @media (max-width: 680px) {
+    font-size: 21px;
+  }
+}
+h3 {
+  font-size: 16px;
+  line-height: 1.6;
+}
+button,
+a,
+input,
+select,
+summary {
+  touch-action: manipulation;
+
+  &:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+}
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+}
+input,
+select {
+  min-width: 0;
+}
+input::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+summary {
+  list-style: none;
+  cursor: pointer;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+}
+svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+
+  :is(button, summary) & {
+    flex: none;
+  }
+}
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

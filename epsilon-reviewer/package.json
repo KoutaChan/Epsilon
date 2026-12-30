@@ -15,7 +15,7 @@
     "desktop": "npm run start --workspace desktop",
     "desktop:engine": "node desktop/scripts/stage-engine.mjs",
     "desktop:pack": "npm run build && npm run pack --workspace desktop",
-    "test:desktop": "npm run test --workspace desktop",
+    "test:desktop": "node --test \"desktop/tests/**/*.test.mjs\"",
     "vendor:tiles": "node tools/vendor-tiles.mjs",
     "check:language": "node tools/check-language.mjs",
     "test": "npm run check:language && npm run test:web && npm run test:desktop",

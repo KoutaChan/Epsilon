@@ -1,3 +1,6 @@
+import type { StdioCommandName } from "./commands.ts";
+import type { ErrorBody } from "./errors.ts";
+
 // Electron のメインプロセスと Java の子プロセス（1 つ）がやり取りするフレームの形。HTTP もポートも使わない。
 // 1 フレーム = [ヘッダーの長さ u32 BE][ヘッダー: UTF-8 の JSON][本文の長さ u32 BE][本文のバイト列]。
 // 本文が無いフレームは、本文の長さを 0 にする。
@@ -9,6 +12,23 @@ export const FRAME_HEADER_LIMIT = 16 * 1024 * 1024;
 
 /** 本文の上限（バイト）。牌譜は 16 MiB まで。 */
 export const FRAME_BODY_LIMIT = 32 * 1024 * 1024;
+
+/** 要求のヘッダー。本文は importBytes の牌譜。 */
+export interface EngineRequest {
+  id: number;
+  command: StdioCommandName;
+  request: unknown;
+}
+
+/**
+ * Java が送るヘッダー。最初に、起動できたか（ready）、できなかったか（failed）を 1 回だけ知らせる。後は要求への応答で、id は
+ * 要求の id。文書の応答は、response の代わりに本文を持つ。
+ */
+export type EngineMessage =
+  | { event: "ready" }
+  | { event: "failed"; error: ErrorBody }
+  | { id: number; ok: true; response?: unknown }
+  | { id: number; ok: false; error: ErrorBody };
 
 /**
  * 子プロセスへ渡す環境変数の名前。パスには日本語が入りうるので、パスはコマンドラインの引数ではなく環境変数で渡し、

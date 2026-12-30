@@ -1,21 +1,20 @@
 package com.epsilon.reviewer.analysis;
 
-import com.epsilon.reviewer.engine.review.JobControl;
 import com.epsilon.reviewer.error.ErrorBody;
-import com.epsilon.reviewer.store.OwnerId;
+import com.epsilon.reviewer.id.JobId;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.id.ResultId;
 import java.time.Instant;
+import java.util.concurrent.CancellationException;
 
-/**
- * 1 つの解析ジョブの状態。状態の遷移と取り消しは synchronized で 1 つずつ行う。進み具合と取り消しのフラグは、解析の途中にロックなしで読む。
- * 終わった後も設定の時間だけ覚えておくので、牌譜とモデルは持たない。それらを持つのは worker に渡すタスクだけで、実行が終われば解放する。
- */
-final class Job implements JobControl {
+/** 1 つの解析ジョブの状態。終わった後もしばらく覚えておくので、牌譜とモデルは持たない。 */
+final class Job implements Progress {
   final JobId id = JobId.random();
   final OwnerId owner;
-  private volatile boolean cancelRequested;
-  private volatile int progress;
   private JobStatus status = JobStatus.QUEUED;
-  private String resultId;
+  private boolean cancelRequested;
+  private int progress;
+  private ResultId result;
   private ErrorBody error;
   private Instant finishedAt;
 
@@ -23,45 +22,40 @@ final class Job implements JobControl {
     this.owner = owner;
   }
 
-  @Override
-  public boolean cancelled() {
-    return cancelRequested;
-  }
-
-  @Override
-  public void progress(int percent) {
-    progress = percent;
-  }
-
   synchronized JobSnapshot snapshot() {
-    return new JobSnapshot(id.value(), status, progress, resultId, error);
+    return new JobSnapshot(
+        id.value(), status, progress, result == null ? null : result.value(), error);
   }
 
   synchronized boolean finished() {
     return status.finished();
   }
 
-  synchronized Instant finishedAt() {
-    return finishedAt;
+  synchronized boolean finishedBefore(Instant limit) {
+    return finishedAt != null && finishedAt.isBefore(limit);
   }
 
-  /** 待ち中か実行中のジョブだけを取り消す。保存が始まった後は効かない。 */
+  /** 取り消しを頼む。保存が始まった後は効かない。 */
   synchronized void requestCancel() {
-    if (status == JobStatus.QUEUED || status == JobStatus.RUNNING) cancelRequested = true;
+    cancelRequested |= status.cancellable();
   }
 
-  /** @return 取り消しが要求されていれば false（状態を cancelled にする） */
-  synchronized boolean begin() {
-    return advance(JobStatus.RUNNING);
+  /** @throws CancellationException 取り消しを頼まれているか、スレッドが割り込まれた */
+  @Override
+  public synchronized void update(int percent) {
+    if (cancelRequested || Thread.currentThread().isInterrupted())
+      throw new CancellationException("Analysis was cancelled.");
+    progress = percent;
   }
 
-  /** @return 取り消しが要求されていれば false。状態を cancelled にし、呼び出し元は書きかけの文書を確定せずに捨てる */
-  synchronized boolean save() {
-    return advance(JobStatus.SAVING);
+  /** @throws CancellationException 取り消しを頼まれている */
+  synchronized void enter(JobStatus next) {
+    update(progress);
+    status = next;
   }
 
-  synchronized void complete(String resultId) {
-    this.resultId = resultId;
+  synchronized void complete(ResultId result) {
+    this.result = result;
     progress = 100;
     finish(JobStatus.COMPLETED);
   }
@@ -71,17 +65,8 @@ final class Job implements JobControl {
     finish(JobStatus.FAILED);
   }
 
-  synchronized void cancel() {
+  synchronized void cancelled() {
     finish(JobStatus.CANCELLED);
-  }
-
-  private boolean advance(JobStatus next) {
-    if (cancelRequested) {
-      finish(JobStatus.CANCELLED);
-      return false;
-    }
-    status = next;
-    return true;
   }
 
   private void finish(JobStatus finished) {

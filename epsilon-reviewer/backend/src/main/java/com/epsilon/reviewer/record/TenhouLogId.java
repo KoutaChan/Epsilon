@@ -76,9 +76,9 @@ public record TenhouLogId(String value) {
         + String.format("%04x%04x", a ^ b ^ KEYS[index], b ^ c ^ KEYS[index] ^ KEYS[index + 1]);
   }
 
-  /** 牌譜を取る URL（https://tenhou.net/0/log/?&lt;id&gt;）。 */
-  public URI downloadUri() {
-    return URI.create("https://tenhou.net/0/log/?" + value);
+  /** 牌譜を取る URL のパスとクエリ。 */
+  String path() {
+    return "/0/log/?" + value;
   }
 
   /** クエリから {@code name} の値を取り出す。名前と値は URL デコードしてから扱う。同じ名前が何度もあれば最後の値を返し、無ければ null。 */

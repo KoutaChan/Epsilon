@@ -1,0 +1,337 @@
+/* 始めの画面。左に牌譜を取り込むカード、右に解析の履歴を並べる。 */
+.home-layout {
+  display: grid;
+  grid-template-columns: clamp(340px, 27vw, 440px) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+
+  @media (max-width: 1050px) {
+    grid-template-columns: minmax(300px, 0.75fr) minmax(0, 1.25fr);
+    gap: 20px;
+  }
+  @media (max-width: 680px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+  }
+}
+.import-card {
+  padding: 28px;
+  border-radius: 28px;
+  background: var(--panel);
+  transition: box-shadow 0.15s;
+
+  &.dragging {
+    box-shadow: inset 0 0 0 3px var(--accent);
+  }
+  > p {
+    margin-top: 7px;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  form {
+    margin-top: 28px;
+
+    button {
+      width: 100%;
+      margin-top: 14px;
+    }
+  }
+  @media (max-width: 1050px) {
+    padding: 22px;
+  }
+  @media (max-width: 680px) {
+    padding: 23px 20px;
+    border-radius: 24px;
+
+    > p {
+      font-size: 12px;
+    }
+    form {
+      margin-top: 21px;
+    }
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    padding: 20px;
+
+    > p {
+      font-size: 12px;
+    }
+    form {
+      margin-top: 18px;
+    }
+  }
+}
+.file-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 20px;
+
+  small {
+    padding-left: 15px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  @media (max-width: 680px) {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 12px;
+
+    small {
+      padding-left: 0;
+    }
+    button {
+      padding: 10px 17px;
+      font-size: 13px;
+    }
+  }
+}
+
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 3px 0 20px;
+
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    > span {
+      padding: 3px 9px;
+      border-radius: 20px;
+      background: var(--field);
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 400;
+
+      &:empty {
+        display: none;
+      }
+    }
+  }
+  p {
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  @media (max-width: 680px) {
+    margin-top: 0;
+  }
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: 18px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 25px;
+  background: var(--panel);
+  color: var(--muted);
+
+  input {
+    flex: 1;
+    padding: 12px 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    font-size: 13px;
+  }
+}
+/* 読み込みの間と、失敗したときと、出す履歴が無いときの案内。 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  min-height: 240px;
+  padding: 32px;
+  border: 1px dashed var(--line);
+  border-radius: 24px;
+  color: var(--muted);
+  text-align: center;
+
+  > svg {
+    width: 30px;
+    height: 30px;
+    opacity: 0.65;
+  }
+  h3 {
+    color: var(--text);
+    font-weight: 500;
+  }
+  p {
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  @media (max-width: 680px) {
+    min-height: 200px;
+  }
+}
+
+.history-list {
+  display: grid;
+  gap: 15px;
+}
+.history-card {
+  padding: 22px 24px;
+  border-radius: 24px;
+  background: var(--panel);
+
+  @media (max-width: 1050px) {
+    padding: 18px;
+  }
+}
+.history-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+
+  strong {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  span,
+  p {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  span {
+    margin-left: 16px;
+    white-space: nowrap;
+  }
+  p {
+    margin-top: 8px;
+  }
+  @media (max-width: 680px) {
+    span,
+    p {
+      font-size: 11px;
+    }
+    span {
+      display: block;
+      margin: 7px 0 0;
+    }
+    p {
+      margin-top: 5px;
+    }
+  }
+}
+.history-card-bottom {
+  display: flex;
+  align-items: end;
+  gap: 20px;
+  margin-top: 21px;
+
+  @media (max-width: 1050px) {
+    gap: 10px;
+  }
+  @media (max-width: 680px) {
+    gap: 16px;
+    margin-top: 17px;
+  }
+}
+.history-scores {
+  flex: 1;
+  min-width: 0;
+
+  > span,
+  small {
+    color: var(--muted);
+    font-size: 11px;
+  }
+  small {
+    margin-left: 5px;
+    font-weight: 400;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+    margin: 8px 0 0;
+  }
+  dt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  dd {
+    margin: 5px 0 0;
+    font-size: 24px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.025em;
+    white-space: nowrap;
+  }
+  @media (max-width: 1050px) {
+    dl {
+      gap: 10px;
+    }
+    dd {
+      font-size: 21px;
+    }
+  }
+  @media (max-width: 680px) {
+    dl {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 20px;
+    }
+    dt {
+      font-size: 12px;
+    }
+    dd {
+      font-size: 24px;
+    }
+  }
+}
+.open-button {
+  min-width: 112px;
+
+  @media (max-width: 1050px) {
+    min-width: 48px;
+    padding: 12px;
+
+    span {
+      display: none;
+    }
+  }
+}
+.history-menu {
+  position: relative;
+}
+.floating-menu {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  z-index: 20;
+  width: 232px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 8px 30px #0002;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 10px;
+    border-radius: 9px;
+    font-size: 13px;
+    text-align: left;
+
+    &:hover {
+      background: var(--field);
+    }
+  }
+}

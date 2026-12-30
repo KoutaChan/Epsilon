@@ -1,53 +1,31 @@
 package com.epsilon.reviewer.http;
 
-import com.epsilon.reviewer.Reviewer;
-import com.epsilon.reviewer.api.Dispatcher;
+import com.epsilon.reviewer.api.Operations;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
-/** JDK の HTTP サーバ（リクエストを処理するスレッドは reviewer-http-&lt;n&gt; の 8 本、backlog は 64）。 */
+/** Reviewer の HTTP サーバ。 */
 public final class HttpReviewer implements AutoCloseable {
   private static final int THREADS = 8;
   private static final int BACKLOG = 64;
 
   private final HttpServer server;
-  private final ExecutorService requests;
+  private final ExecutorService requests =
+      Executors.newFixedThreadPool(
+          THREADS, Thread.ofPlatform().name("reviewer-http-", 1).factory());
 
-  private HttpReviewer(HttpServer server, ExecutorService requests) {
-    this.server = server;
-    this.requests = requests;
-  }
-
-  /** 静的ファイルのインデックスを作り、ポートにバインドして受け付けを始める。 */
-  public static HttpReviewer start(ServerConfig config, Reviewer reviewer) throws IOException {
-    StaticFiles files = StaticFiles.index(config.webDir());
-    HttpServer server =
-        HttpServer.create(new InetSocketAddress(config.host(), config.port()), BACKLOG);
-    int port = server.getAddress().getPort();
-    URI origin = config.origin();
-    String authority = origin.getRawAuthority();
-    if (authority.endsWith(":0")) authority = authority.substring(0, authority.length() - 1) + port;
-    var dispatcher = new Dispatcher(reviewer, URI.create(origin.getScheme() + "://" + authority));
-    var router =
-        new HttpRouter(
-            dispatcher,
-            new RequestGuard(origin.getScheme(), authority, port),
-            new OwnerCookie(origin.getScheme().equals("https")),
-            files);
-    var counter = new AtomicInteger();
-    ExecutorService requests =
-        Executors.newFixedThreadPool(
-            THREADS, task -> new Thread(task, "reviewer-http-" + counter.incrementAndGet()));
+  /** 画面のファイルを読み、受け付けを始める。 */
+  public HttpReviewer(ServerConfig config, Operations operations) throws IOException {
+    var files = new StaticFiles(config.webDir());
+    server = HttpServer.create(new InetSocketAddress(config.host(), config.port()), BACKLOG);
+    URI origin = config.publicOrigin(port());
+    server.createContext("/", new HttpRouter(origin, port(), operations, files));
     server.setExecutor(requests);
-    server.createContext("/", router);
     server.start();
-    return new HttpReviewer(server, requests);
   }
 
   /** バインドしたポート。 */
@@ -55,19 +33,10 @@ public final class HttpReviewer implements AutoCloseable {
     return server.getAddress().getPort();
   }
 
-  /** 受け付けを止め、処理中のリクエストが終わるのを待つ。 */
+  /** 受け付けを止め、処理中の要求が終わるのを待つ。 */
   @Override
   public void close() {
     server.stop(1);
-    requests.shutdown();
-    boolean interrupted = false;
-    while (!requests.isTerminated()) {
-      try {
-        requests.awaitTermination(1, TimeUnit.SECONDS);
-      } catch (InterruptedException failure) {
-        interrupted = true;
-      }
-    }
-    if (interrupted) Thread.currentThread().interrupt();
+    requests.close();
   }
 }

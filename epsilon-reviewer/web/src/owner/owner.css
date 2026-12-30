@@ -1,0 +1,162 @@
+/* アプリの枠。ヘッダーと、その下の送れる本文。 */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: calc(100 * var(--vh));
+}
+.app-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 40px 40px;
+  scrollbar-gutter: stable;
+
+  @media (max-width: 1050px) {
+    padding: 16px 24px 28px;
+  }
+  @media (max-width: 680px) {
+    padding: 8px 16px 28px;
+    scrollbar-gutter: auto;
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    padding-top: 10px;
+  }
+}
+.app-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 25px 40px 22px;
+
+  @media (max-width: 1050px) {
+    padding: 20px 24px;
+  }
+  @media (max-width: 680px) {
+    gap: 8px;
+    padding: 16px 20px;
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    padding: 12px 24px;
+  }
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+
+  h1 {
+    display: flex;
+    gap: 0.28em;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+  }
+  img {
+    padding: 2px;
+    border-radius: 4px;
+    background: #fffdf6;
+    box-shadow:
+      0 2px 0 #bcc3c5,
+      0 5px 0 #74bfda,
+      0 6px 5px #071e3024;
+  }
+  @media (max-width: 680px) {
+    gap: 11px;
+
+    h1 {
+      flex-direction: column;
+      gap: 2px;
+      font-size: 17px;
+    }
+    img {
+      width: 29px;
+      height: 39px;
+    }
+  }
+  @media (max-height: 500px) and (min-width: 681px) {
+    h1 {
+      font-size: 18px;
+    }
+    img {
+      width: 25px;
+      height: 34px;
+    }
+  }
+}
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  /* 狭い画面では、設定の欄の絵と、ボタンの文字を外す。 */
+  @media (max-width: 680px) {
+    gap: 4px;
+
+    .setting-select {
+      svg {
+        display: none;
+      }
+      select {
+        max-width: 80px;
+        padding-inline: 4px;
+      }
+    }
+    > button {
+      width: 36px;
+    }
+  }
+}
+.storage-button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 24px;
+  color: var(--muted);
+  font-size: 14px;
+
+  &:hover {
+    background: var(--field);
+  }
+  @media (max-width: 680px) {
+    justify-content: center;
+    padding: 6px;
+
+    span {
+      display: none;
+    }
+    svg {
+      width: 19px;
+    }
+  }
+}
+
+/* 保存の説明と、デスクトップ版の設定のダイアログ。 */
+.stored-fields {
+  margin: 0;
+
+  > div {
+    margin: 20px 0;
+  }
+  dt {
+    margin-bottom: 5px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  dd {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.9;
+  }
+}
+.path-copy {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--field);
+  overflow-wrap: anywhere;
+}

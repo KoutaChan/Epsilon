@@ -1,5 +1,4 @@
 import type { ErrorBody } from "./errors.ts";
-import type { CandidateSet, TableState } from "./result.ts";
 
 // 操作の要求と応答の中身。書く側は、値の無いフィールドを書かない（null も書かない）。
 
@@ -15,11 +14,29 @@ export interface ModelInfo extends ModelKey {
   version: string;
 }
 
+/** 最終順位の報酬を表す単位。TENHOU_PT は天鳳の段位 pt、RANK は順位（平均の順位より何位良いか）。 */
+export const REWARD_UNITS = ["TENHOU_PT", "RANK"] as const;
+export type RewardUnit = (typeof REWARD_UNITS)[number];
+
+/**
+ * モデルが学んだ最終順位の報酬。モデルの価値と、その差（損失）に scale を掛けると、unit の単位の数になる。
+ * 例: 天鳳の段位 pt で学んだ四人打ちのモデルは { unit: "TENHOU_PT", scale: 135, ranks: [90, 45, 0, -135] }。
+ */
+export interface RankReward {
+  unit: RewardUnit;
+  /** モデルの価値 1 が、この単位でいくつに当たるか（正の数）。 */
+  scale: number;
+  /** 1 位からの順位ごとの報酬（この単位での数）。人数と同じ数だけ並び、下の順位ほど小さいか同じ。 */
+  ranks: readonly number[];
+}
+
 /** カタログの 1 つのモデル。使えない理由は Java のログに残し、画面には送らない。 */
 export interface CatalogModel extends ModelInfo {
   /** モデルが読む牌譜の人数（4 人か 3 人）。 */
   seats: number;
   available: boolean;
+  /** モデルが学んだ報酬。モデルが報酬を示していなければ書かない（価値を推定しないモデルも書かない）。 */
+  reward?: RankReward;
 }
 
 export interface ModelCatalog {
@@ -60,11 +77,6 @@ export interface HistoryList {
   results: readonly HistoryEntry[];
 }
 
-export interface AnalysisStarted {
-  jobId: string;
-  model: ModelInfo;
-}
-
 export const JOB_STATUSES = [
   "queued",
   "running",
@@ -94,92 +106,6 @@ export interface JobSnapshot {
 
 export interface ShareLink {
   url: string;
-}
-
-/**
- * 河の 1 枚を変える。index は判断の局面での river[] の位置で、鳴かれた牌も数える。鳴かれた牌は変えられない。
- * 判断する席の河では牌だけを変え、tsumogiri は牌譜の値のまま送る。このとき、その牌が入った配牌かツモも同じ牌に替える。
- */
-export interface RiverEdit {
-  seat: number;
-  index: number;
-  tile: string;
-  tsumogiri: boolean;
-}
-
-/** めくれているドラ表示牌を変える。index 0 が局の始めの表示牌で、1 から後が槓ドラの表示牌。 */
-export interface DoraEdit {
-  index: number;
-  tile: string;
-}
-
-/**
- * 判断する席の手牌を 1 枚入れ替える。index は判断の局面での hand[] の位置で、hand.length ならツモ牌を指す。
- * 手牌の枚数は変わらない。リーチの後は使えない。
- */
-export interface HandEdit {
-  index: number;
-  tile: string;
-}
-
-/**
- * 判断の局面に加える変更。点数・本場・供託・抜いた北の数は、判断の局面で見えている値で書く。省いたフィールドは元のまま。
- * 画面は変えた所だけを送る。河は (席, 位置) の順に、ドラと手牌は位置の順に並べる。
- */
-export interface ScenarioEdits {
-  rivers?: readonly RiverEdit[];
-  dora?: readonly DoraEdit[];
-  hand?: readonly HandEdit[];
-  /** 全ての席の点数。 */
-  scores?: readonly number[];
-  honba?: number;
-  kyotaku?: number;
-  /** 三人打ちでの全ての席の抜いた北の数。 */
-  nuki?: readonly number[];
-}
-
-/** 局面の変更に伴って発生し得る盤面・局状態の副作用コード。 */
-export const SCENARIO_WARNING_CODES = [
-  "double_riichi_lost",
-  "double_riichi_gained",
-  "ippatsu_lost",
-  "ippatsu_gained",
-  "first_turn_lost",
-  "first_turn_gained",
-  "rinshan_gained",
-  "rinshan_lost",
-  "furiten_gained",
-  "furiten_lost",
-  "haitei_gained",
-  "haitei_lost",
-  "kan_dora_shifted",
-] as const;
-export type ScenarioWarningCode = (typeof SCENARIO_WARNING_CODES)[number];
-
-/** もしもの評価で生じた副作用。席ごとの副作用では seat が絶対席を指す。 */
-export interface ScenarioWarning {
-  code: ScenarioWarningCode;
-  furiten?: "DISCARD" | "TEMPORARY" | "RIICHI" | "UNKNOWN";
-  seat?: number;
-}
-
-/** もしもで評価する 1 つの判断。seat は判断する席（画面で見ている席）。 */
-export interface ScenarioQuery {
-  /** ResultDocument.rounds の中の位置。 */
-  round: number;
-  /** その判断の resolve（判断の結果として起きたイベントの位置）。 */
-  eventIndex: number;
-  seat: number;
-  edits: ScenarioEdits;
-  /** 他家の打牌にチーかポンをしたことにするときの、その候補の行動 ID。あれば、鳴いた後の打牌を評価する。 */
-  call?: number;
-}
-
-/** もしもの結果。table は鳴いた後の局面で、call のときだけ書く（それ以外は画面が変更から局面を作る）。 */
-export interface ScenarioAnswer extends CandidateSet {
-  table?: TableState;
-  /** 局面の変更に伴って発生した副作用。無ければ省略される。 */
-  warnings?: readonly ScenarioWarning[];
 }
 
 /** フィールドを持たない要求の型。 */

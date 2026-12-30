@@ -1,12 +1,13 @@
-import { api } from "./api/platform";
-import { OwnerApp } from "./app/OwnerApp";
-import { SharedReview } from "./features/sharing/SharedReview";
+import { client } from "./client/platform";
+import { useDocumentLanguage } from "./language/useLanguage";
+import { OwnerApp } from "./owner/OwnerApp";
+import { SharedReview } from "./sharing/SharedReview";
 
-/** Web 版では、URL に ?share= があれば共有された解析結果を表示する（値が空でも表示する）。デスクトップ版は ?share を見ない。 */
+/** 共有リンク（?share=<解析結果の id>）を開くのは Web 版だけ。 */
 export function App() {
-  const shared =
-    api.platform === "web"
-      ? new URLSearchParams(window.location.search).get("share")
-      : null;
+  useDocumentLanguage();
+  const shared = client.desktop
+    ? null
+    : new URLSearchParams(window.location.search).get("share");
   return shared === null ? <OwnerApp /> : <SharedReview resultId={shared} />;
 }

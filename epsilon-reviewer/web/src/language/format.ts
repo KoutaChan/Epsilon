@@ -1,73 +1,78 @@
-import type {
-  ModelInfo,
-  ModelKey,
-  RecordSource,
-} from "@epsilon-reviewer/protocol/model";
-import type { Translate } from "./catalog.ts";
+import type { ActionType } from "@epsilon-reviewer/protocol/actions";
+import { isErrorCode } from "@epsilon-reviewer/protocol/errors";
+import type { ModelInfo } from "@epsilon-reviewer/protocol/model";
+import { isFields } from "@epsilon-reviewer/protocol/values";
+import type { MessageKey, Translate } from "./catalog.ts";
 
 const WINDS = ["east", "south", "west", "north"] as const;
-const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-};
-const dateFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** モデルとリビジョンを区別するキー（select の値や比較に使う）。 */
-export function modelKey(model: ModelKey): string {
-  return JSON.stringify([model.modelId, model.revision]);
+/** 失敗を知らせる文。知らない失敗は operation_failed とし、開けない解析結果では合わない所の説明（英語）を添える。 */
+export function errorText(error: unknown, t: Translate): string {
+  const { code, message } = isFields(error) ? error : {};
+  const text = t(`errors.${isErrorCode(code) ? code : "operation_failed"}`);
+  return code === "invalid_result" ? `${text} ${message}` : text;
 }
 
-export function modelLabel(model: ModelInfo): string {
-  return `${model.displayName} ${model.version}`.trim();
+export function modelLabel({ displayName, version }: ModelInfo): string {
+  return `${displayName} ${version}`.trim();
 }
 
-export function sourceLabel(source: RecordSource, t: Translate): string {
-  return t(`source.${source}`);
-}
-
-/** 対局者名を返す。名前の無い席は「プレイヤー n」（n は席の番号 + 1）。 */
+/** 対局者の名前。名前の無い席は「プレイヤー n」と呼ぶ。 */
 export function playerName(name: string, seat: number, t: Translate): string {
   return name || t("common.player", { number: seat + 1 });
 }
 
-/** 風の名前。風の番号は 0 が東。 */
-export function windName(wind: number, t: Translate, short = false): string {
-  const name = WINDS[wind % 4]!;
-  return t(short ? `mahjong.${name}Short` : `mahjong.${name}`);
+/** 席の自風を決める、局の親と人数。 */
+interface Seating {
+  readonly dealer: number;
+  readonly seats: number;
 }
 
-/** 親から数えた席の風（東家〜北家。三人打ちは西家まで）。 */
-export function seatName(
+/** 席の自風（東〜北）。short なら 1 文字。 */
+export function seatWind(
   seat: number,
-  round: { dealer: number; seats: number },
+  { dealer, seats }: Seating,
   t: Translate,
+  short = false,
 ): string {
-  const wind = (seat - round.dealer + round.seats) % round.seats;
-  return t("mahjong.seat", { wind: windName(wind, t) });
+  return windName((seat - dealer + seats) % seats, t, short);
 }
 
-/** 局の名前。局の番号（`roundIndex`）は (場風) × 席の数 + (局 − 1)。 */
+/** 席の呼び名（東家〜北家）。 */
+export function seatName(seat: number, seating: Seating, t: Translate): string {
+  return t("mahjong.seat", { wind: seatWind(seat, seating, t) });
+}
+
+/** 局の呼び名。roundIndex は、場風の順番 × 人数 +（局 − 1）。 */
 export function roundName(
-  round: { roundIndex: number; seats: number },
+  {
+    roundIndex,
+    seats,
+  }: { readonly roundIndex: number; readonly seats: number },
   t: Translate,
   short = false,
 ): string {
   return t(short ? "mahjong.roundShort" : "mahjong.round", {
-    wind: windName(Math.floor(round.roundIndex / round.seats), t, short),
-    number: (round.roundIndex % round.seats) + 1,
+    wind: windName(Math.floor(roundIndex / seats), t, short),
+    number: (roundIndex % seats) + 1,
   });
 }
 
-/** 月日と時刻の表示。読めない日時は common.unknownDate の文言にする。書式はロケールごとに 1 つ作って使い回す。 */
-export function dateLabel(date: string, locale: string, t: Translate): string {
-  const value = new Date(date);
-  if (Number.isNaN(value.getTime())) return t("common.unknownDate");
-  let format = dateFormats.get(locale);
-  if (format === undefined) {
-    format = new Intl.DateTimeFormat(locale, DATE_OPTIONS);
-    dateFormats.set(locale, format);
-  }
-  return format.format(value);
+/** 行動の呼び名のキー。打牌とリーチは、ツモ切りを手出しと呼び分ける。 */
+export function actionKey(type: ActionType, tsumogiri: boolean): MessageKey {
+  return tsumogiri && (type === "DAHAI" || type === "RIICHI_DAHAI")
+    ? `action.tsumogiri.${type}`
+    : `action.${type}`;
+}
+
+/** 牌譜に書かれた役のコードの呼び名。文言の無いコードは「未対応の役」と呼ぶ。 */
+export function yakuName(code: string, t: Translate): string {
+  const key = `yaku.${code}`;
+  const name = t(key as MessageKey);
+  return name === key ? t("outcome.unknownYaku") : name;
+}
+
+function windName(wind: number, t: Translate, short: boolean): string {
+  const name = WINDS[wind]!;
+  return t(short ? `mahjong.${name}Short` : `mahjong.${name}`);
 }

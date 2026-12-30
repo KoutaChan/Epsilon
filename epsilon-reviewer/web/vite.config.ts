@@ -99,6 +99,8 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    // CSS の入れ子を、入れ子を読めないブラウザーのために展開する。
+    cssTarget: ["chrome107", "firefox110", "safari16"],
     rollupOptions: { output: { manualChunks: { three: ["three"] } } },
   },
 });

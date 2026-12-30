@@ -1,103 +1,77 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
-import path from "node:path";
 import type { DesktopSettings } from "@epsilon-reviewer/protocol/bridge";
 import { isFields } from "@epsilon-reviewer/protocol/values";
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeSync,
+} from "node:fs";
+import path from "node:path";
 
-/**
- * <userData>/settings.json に置くデスクトップ版の設定。ファイルが無ければ既定の値を使い、ファイルは書かない。
- * 読めないときや形が違うときは、既定の値でファイルを書き直す。
- * 変更は 1 つずつ順に行い、ファイルへの書き込みが済んでからメモリ上の値を替える。
- */
+/** デスクトップ版の設定。<userData>/settings.json に、変えたときだけ書く。 */
 export class SettingsStore {
   readonly #file: string;
   #value: DesktopSettings;
-  #tail: Promise<unknown> = Promise.resolve();
 
-  private constructor(file: string, value: DesktopSettings) {
-    this.#file = file;
-    this.#value = value;
-  }
-
-  /** @param isLanguage 言語の id が language/ の下のフォルダーにあるかを返す関数 */
-  static async open(
+  /**
+   * @param defaults ファイルに無い項目と、使えない項目の値
+   * @param isLanguage 言語の id が language/ の下のフォルダーにあるかを返す関数
+   */
+  constructor(
     file: string,
     defaults: DesktopSettings,
     isLanguage: (language: string) => boolean,
-  ): Promise<SettingsStore> {
-    const text = await readFile(file, "utf8").catch((error: unknown) =>
-      isMissing(error) ? null : "",
-    );
-    if (text === null) return new SettingsStore(file, defaults);
-    const saved = parseSettings(text, isLanguage);
-    if (saved !== null) return new SettingsStore(file, saved);
-    await writeJsonAtomically(file, defaults);
-    return new SettingsStore(file, defaults);
+  ) {
+    this.#file = file;
+    const { resultsDirectory, language } = readFields(file);
+    this.#value = {
+      resultsDirectory:
+        typeof resultsDirectory === "string" &&
+        path.isAbsolute(resultsDirectory)
+          ? resultsDirectory
+          : defaults.resultsDirectory,
+      language:
+        typeof language === "string" && isLanguage(language)
+          ? language
+          : defaults.language,
+    };
   }
 
   get value(): DesktopSettings {
     return this.#value;
   }
 
-  update(change: Partial<DesktopSettings>): Promise<DesktopSettings> {
-    const committed = this.#tail.then(async () => {
-      const next = { ...this.#value, ...change };
-      await writeJsonAtomically(this.#file, next);
-      this.#value = next;
-      return next;
-    });
-    this.#tail = committed.catch(() => undefined);
-    return committed;
+  /** 項目を変えて保存する。保存できなければ、値は変えずに例外を投げる。 */
+  update(change: Partial<DesktopSettings>): void {
+    const next = { ...this.#value, ...change };
+    replaceFile(this.#file, JSON.stringify(next) + "\n");
+    this.#value = next;
   }
 }
 
-/**
- * 設定の JSON を読む。形が正しければその値を、違えば null を返す。認める項目は resultsDirectory（絶対パス）と
- * language だけ。
- */
-function parseSettings(
-  text: string,
-  isLanguage: (language: string) => boolean,
-): DesktopSettings | null {
-  let value: unknown;
+/** ファイルの JSON のオブジェクト。ファイルが無いか、読めなければ空。 */
+function readFields(file: string): Record<string, unknown> {
   try {
-    value = JSON.parse(text);
+    const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return isFields(value) ? value : {};
   } catch {
-    return null;
+    return {};
   }
-  if (!isFields(value)) return null;
-  const { resultsDirectory, language, ...rest } = value;
-  return typeof resultsDirectory === "string" &&
-    path.isAbsolute(resultsDirectory) &&
-    typeof language === "string" &&
-    isLanguage(language) &&
-    Object.keys(rest).length === 0
-    ? { resultsDirectory, language }
-    : null;
 }
 
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException).code === "ENOENT";
-}
-
-/** 同じフォルダーの一時ファイルへ書いて fsync し、rename で元のファイルと置き換える。 */
-async function writeJsonAtomically(
-  file: string,
-  value: unknown,
-): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.${randomUUID()}.tmp`;
+/** 一時ファイルに書き終えてから置き換える。途中で止まっても、前の中身か新しい中身のどちらかが残る。 */
+function replaceFile(file: string, text: string): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.tmp`;
+  const handle = openSync(temporary, "w");
   try {
-    const handle = await open(temporary, "wx", 0o600);
-    try {
-      await handle.writeFile(JSON.stringify(value) + "\n");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await rename(temporary, file);
-  } catch (error) {
-    await unlink(temporary).catch(() => undefined);
-    throw error;
+    writeSync(handle, text);
+    fsyncSync(handle);
+  } finally {
+    closeSync(handle);
   }
+  renameSync(temporary, file);
 }

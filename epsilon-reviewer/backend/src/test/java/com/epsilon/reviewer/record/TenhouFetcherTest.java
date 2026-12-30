@@ -1,40 +1,48 @@
 package com.epsilon.reviewer.record;
 
+import com.epsilon.reviewer.TestRecords;
+import com.epsilon.reviewer.TestReviewer;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.zip.GZIPOutputStream;
 import org.testng.Assert;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
-/**
- * 手元で動かす HTTP のホストから牌譜を取るテスト。確かめるのは、ステータスからエラーコードへの対応、gzip の展開、リダイレクトの扱い、
- * 本文の上限、繋がらないホスト。
- */
+/** 手元の HTTP サーバを天鳳の代わりにして、応答ごとの扱いを確かめる。 */
 public class TenhouFetcherTest {
-  private static final String PREFIX = "2026091512gm-0089-0000-0000000";
-  private static final byte[] RECORD = "<mjloggm ver=\"2.3\"/>".getBytes(StandardCharsets.UTF_8);
+  private static final byte[] RECORD = "<mjloggm/>".getBytes(StandardCharsets.UTF_8);
+
   private HttpServer server;
   private TenhouFetcher fetcher;
+
+  /** 今の応答。 */
+  private Answer answer;
+
+  @FunctionalInterface
+  private interface Answer {
+    void send(HttpExchange exchange) throws IOException;
+  }
 
   @BeforeClass
   public void start() throws IOException {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/0/log/", this::answer);
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            answer.send(exchange);
+          }
+        });
     server.start();
-    URI origin = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-    fetcher = new TenhouFetcher(origin, false);
+    fetcher = new TenhouFetcher(origin(), false);
   }
 
   @AfterClass(alwaysRun = true)
@@ -44,73 +52,66 @@ public class TenhouFetcherTest {
   }
 
   @Test
-  public void bodiesArriveAsRecordsAndGzipIsInflated() {
-    Assert.assertEquals(fetcher.fetch(id(1)), RECORD);
-    Assert.assertEquals(fetcher.fetch(id(2)), RECORD);
-    Assert.assertEquals(fetcher.fetch(id(6)), RECORD, "a same-host redirect is followed");
+  public void aGzippedBodyIsInflated() {
+    answer =
+        exchange -> {
+          exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+          send(exchange, 200, TestRecords.gzip(RECORD));
+        };
+    Assert.assertEquals(fetch(fetcher), RECORD);
   }
 
   @Test
-  public void statusesAndRedirectsMapToStableCodes() {
-    refused(3, ErrorCode.RECORD_NOT_FOUND);
-    refused(4, ErrorCode.RECORD_ACCESS_DENIED);
-    refused(5, ErrorCode.FETCH_FAILED);
-    refused(7, ErrorCode.FETCH_FAILED);
-    refused(8, ErrorCode.FETCH_FAILED);
-    refused(9, ErrorCode.RECORD_TOO_LARGE);
-    refused(0, ErrorCode.FETCH_FAILED);
+  public void redirectsAreFollowedInsideTheHost() {
+    answer =
+        exchange -> {
+          if (exchange.getRequestURI().getPath().equals("/moved")) send(exchange, 200, RECORD);
+          else redirect(exchange, "/moved");
+        };
+    Assert.assertEquals(fetch(fetcher), RECORD);
+  }
+
+  @DataProvider
+  public Object[][] failures() {
+    return new Object[][] {
+      {status(404), ErrorCode.RECORD_NOT_FOUND},
+      {status(403), ErrorCode.RECORD_ACCESS_DENIED},
+      {status(500), ErrorCode.FETCH_FAILED},
+      {status(302), ErrorCode.FETCH_FAILED},
+      {(Answer) exchange -> redirect(exchange, "/again"), ErrorCode.FETCH_FAILED},
+      {(Answer) exchange -> redirect(exchange, "http://other.example/"), ErrorCode.FETCH_FAILED},
+      {
+        (Answer) exchange -> send(exchange, 200, new byte[RecordImporter.RECORD_LIMIT + 1]),
+        ErrorCode.RECORD_TOO_LARGE
+      }
+    };
+  }
+
+  @Test(dataProvider = "failures")
+  public void failuresHaveTheirOwnCodes(Answer answer, ErrorCode code) {
+    this.answer = answer;
+    TestReviewer.refused(code, () -> fetch(fetcher));
   }
 
   @Test
-  public void anUnreachableHostFailsToFetch() throws IOException {
-    int port;
-    try (var closed = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-      port = closed.getLocalPort();
-    }
-    try (var unreachable = new TenhouFetcher(URI.create("http://127.0.0.1:" + port), false)) {
-      ReviewerException failure =
-          Assert.expectThrows(ReviewerException.class, () -> unreachable.fetch(id(1)));
-      Assert.assertEquals(failure.code(), ErrorCode.FETCH_FAILED);
-    }
-    try (var tenhou = new TenhouFetcher(URI.create("http://127.0.0.1:" + port), true)) {
-      ReviewerException failure =
-          Assert.expectThrows(ReviewerException.class, () -> tenhou.fetch(id(1)));
-      Assert.assertEquals(failure.code(), ErrorCode.FETCH_FAILED, "loopback is not public");
+  public void aPrivateAddressIsNotTenhou() {
+    answer = status(200);
+    try (var tenhou = new TenhouFetcher(origin(), true)) {
+      ReviewerException refused = TestReviewer.refused(ErrorCode.FETCH_FAILED, () -> fetch(tenhou));
+      Assert.assertTrue(refused.getMessage().contains("disallowed address"), refused.getMessage());
     }
   }
 
-  /** 牌譜の id の最後の数字で、返す応答を選ぶ。 */
-  private void answer(HttpExchange exchange) throws IOException {
-    String query = exchange.getRequestURI().getRawQuery();
-    int kind = Character.digit(query.charAt(query.length() - 1), 16);
-    String self = "/0/log/?" + query;
-    switch (kind) {
-      case 1 -> send(exchange, 200, RECORD);
-      case 2 -> {
-        Assert.assertEquals(exchange.getRequestHeaders().getFirst("Accept-Encoding"), "gzip");
-        exchange.getResponseHeaders().set("Content-Encoding", "gzip");
-        send(exchange, 200, gzip(RECORD));
-      }
-      case 3 -> send(exchange, 404, new byte[0]);
-      case 4 -> send(exchange, 403, new byte[0]);
-      case 5 -> send(exchange, 500, new byte[0]);
-      case 6 -> redirect(exchange, "/0/log/?" + PREFIX + "1");
-      case 7 -> redirect(exchange, "http://other.example/0/log/?" + PREFIX + "1");
-      case 8 -> redirect(exchange, self);
-      case 9 -> {
-        exchange.sendResponseHeaders(200, 0);
-        try (OutputStream out = exchange.getResponseBody()) {
-          byte[] chunk = new byte[1024 * 1024];
-          for (int i = 0; i <= 16; i++) out.write(chunk);
-        } catch (IOException ignored) {
-          // 取得する側が上限に達した所で接続を切る。
-        }
-      }
-      default -> {
-        exchange.sendResponseHeaders(302, -1);
-        exchange.close();
-      }
-    }
+  private URI origin() {
+    return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+  }
+
+  private static byte[] fetch(TenhouFetcher fetcher) {
+    return fetcher.fetch(new TenhouLogId("2026091512gm-0089-0000-1a2b3c4d"));
+  }
+
+  private static Answer status(int status) {
+    return exchange -> send(exchange, status, new byte[0]);
   }
 
   private static void redirect(HttpExchange exchange, String location) throws IOException {
@@ -120,26 +121,6 @@ public class TenhouFetcherTest {
 
   private static void send(HttpExchange exchange, int status, byte[] body) throws IOException {
     exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
-    try (OutputStream out = exchange.getResponseBody()) {
-      out.write(body);
-    }
-  }
-
-  private static byte[] gzip(byte[] bytes) throws IOException {
-    var out = new ByteArrayOutputStream();
-    try (var gzip = new GZIPOutputStream(out)) {
-      gzip.write(bytes);
-    }
-    return out.toByteArray();
-  }
-
-  private static TenhouLogId id(int kind) {
-    return new TenhouLogId(PREFIX + Integer.toHexString(kind));
-  }
-
-  private void refused(int kind, ErrorCode code) {
-    ReviewerException failure =
-        Assert.expectThrows(ReviewerException.class, () -> fetcher.fetch(id(kind)));
-    Assert.assertEquals(failure.code(), code, "kind " + kind + ": " + failure.getMessage());
+    if (body.length > 0) exchange.getResponseBody().write(body);
   }
 }

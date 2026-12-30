@@ -1,25 +1,20 @@
 import type {
-  AnalysisStarted,
   HistoryList,
   ImportedRecord,
   JobSnapshot,
   ModelCatalog,
   NoFields,
-  ScenarioAnswer,
-  ScenarioQuery,
   ShareLink,
 } from "./model.ts";
 import type { ResultDocument } from "./result.ts";
+import type { ScenarioAnswer, ScenarioQuery } from "./scenario.ts";
 
-// 操作の一覧。名前、HTTP のパス、stdio や画面から呼べるか、呼べる相手は Java の Command と同じにする。
-// Web の HTTP もデスクトップ版の stdio も、この一覧に従って操作を送る。Java のテストがこのファイルを読んで
-// 突き合わせるので、1 つの操作は下と同じ書き方で 1 つのブロックに書く。
+// 操作の一覧。HTTP もデスクトップ版の stdio も、この表に従って送る。Java の Operations と同じ順に、同じ内容を書く。
 
 /**
- * 誰が呼べるか。public は Cookie を読まない公開の API、owner は Cookie で決まるオーナー、share は共有リンク
- * （id を知っていれば誰でも）、local はデスクトップ版の Java の子プロセス。
+ * HTTP で呼べる相手。public は誰でも、owner は Cookie で決まるオーナー、share は共有リンクの id を知っている人。
  */
-export type Access = "public" | "owner" | "share" | "local";
+export type Audience = "public" | "owner" | "share";
 
 /**
  * 要求の本文。none はパスに入る値だけで本文なし、json はパスに入る値を除いたフィールドの JSON、
@@ -38,16 +33,16 @@ export interface HttpRoute {
   method: "GET" | "POST" | "DELETE";
   /** {名前} の所には、要求の同じ名前のフィールドを encodeURIComponent して入れる。 */
   path: string;
+  audience: Audience;
 }
 
 export interface CommandSpec {
-  /** HTTP のメソッドとパス。デスクトップ版だけの操作では null。 */
+  /** HTTP での呼び方。デスクトップ版だけの操作では null。 */
   http: HttpRoute | null;
-  /** stdio で Java が受けるか。 */
+  /** デスクトップ版の Java の子プロセスが受けるか。 */
   stdio: boolean;
-  /** デスクトップ版の画面がブリッジから直接呼べるか（false ならメインプロセスだけが呼ぶ）。 */
+  /** デスクトップ版の画面がブリッジから呼べるか。false なら、メインプロセスだけが呼ぶ。 */
   renderer: boolean;
-  access: readonly Access[];
   request: RequestBody;
   response: ResponseBody;
 }
@@ -58,6 +53,9 @@ export interface ResultRef {
 export interface JobRef {
   jobId: string;
 }
+export interface RecordRef {
+  recordId: string;
+}
 export interface FileImportRequest {
   /** 牌譜のファイルの絶対パス。Java が 16 MiB まで読む。 */
   path: string;
@@ -65,8 +63,7 @@ export interface FileImportRequest {
 export interface TenhouImportRequest {
   url: string;
 }
-export interface AnalysisRequest {
-  recordId: string;
+export interface AnalysisRequest extends RecordRef {
   modelId: string;
   revision: string;
 }
@@ -75,7 +72,7 @@ export interface ExportRequest {
   /** 保存のダイアログで選んだ絶対パス。 */
   path: string;
 }
-export type ScenarioRequest = ResultRef & ScenarioQuery;
+export interface ScenarioRequest extends ResultRef, ScenarioQuery {}
 
 /** 操作ごとの要求と応答の型。 */
 export interface CommandTypes {
@@ -85,7 +82,8 @@ export interface CommandTypes {
   importFile: { request: FileImportRequest; response: ImportedRecord };
   importTenhou: { request: TenhouImportRequest; response: ImportedRecord };
   importStored: { request: ResultRef; response: ImportedRecord };
-  startAnalysis: { request: AnalysisRequest; response: AnalysisStarted };
+  discardRecord: { request: RecordRef; response: void };
+  startAnalysis: { request: AnalysisRequest; response: JobSnapshot };
   job: { request: JobRef; response: JobSnapshot };
   cancelJob: { request: JobRef; response: JobSnapshot };
   result: { request: ResultRef; response: ResultDocument };
@@ -105,26 +103,23 @@ export type CommandResponse<N extends CommandName> =
 
 export const COMMANDS = {
   models: {
-    http: { method: "GET", path: "/api/models" },
+    http: { method: "GET", path: "/api/models", audience: "public" },
     stdio: true,
     renderer: true,
-    access: ["public", "local"],
     request: "none",
     response: "json",
   },
   history: {
-    http: { method: "GET", path: "/api/history" },
+    http: { method: "GET", path: "/api/history", audience: "owner" },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "none",
     response: "json",
   },
   importBytes: {
-    http: { method: "POST", path: "/api/records" },
+    http: { method: "POST", path: "/api/records", audience: "owner" },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "binary",
     response: "json",
   },
@@ -132,71 +127,89 @@ export const COMMANDS = {
     http: null,
     stdio: true,
     renderer: true,
-    access: ["local"],
     request: "json",
     response: "json",
   },
   importTenhou: {
-    http: { method: "POST", path: "/api/records/tenhou" },
+    http: { method: "POST", path: "/api/records/tenhou", audience: "owner" },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "json",
     response: "json",
   },
   importStored: {
-    http: { method: "POST", path: "/api/results/{resultId}/record" },
+    http: {
+      method: "POST",
+      path: "/api/results/{resultId}/record",
+      audience: "owner",
+    },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "none",
     response: "json",
   },
-  startAnalysis: {
-    http: { method: "POST", path: "/api/analyses" },
+  discardRecord: {
+    http: {
+      method: "DELETE",
+      path: "/api/records/{recordId}",
+      audience: "owner",
+    },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
+    request: "none",
+    response: "empty",
+  },
+  startAnalysis: {
+    http: { method: "POST", path: "/api/analyses", audience: "owner" },
+    stdio: true,
+    renderer: true,
     request: "json",
     response: "json",
   },
   job: {
-    http: { method: "GET", path: "/api/jobs/{jobId}" },
+    http: { method: "GET", path: "/api/jobs/{jobId}", audience: "owner" },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "none",
     response: "json",
   },
   cancelJob: {
-    http: { method: "POST", path: "/api/jobs/{jobId}/cancel" },
+    http: {
+      method: "POST",
+      path: "/api/jobs/{jobId}/cancel",
+      audience: "owner",
+    },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "none",
     response: "json",
   },
   result: {
-    http: { method: "GET", path: "/api/results/{resultId}" },
+    http: { method: "GET", path: "/api/results/{resultId}", audience: "owner" },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "none",
     response: "document",
   },
   deleteResult: {
-    http: { method: "DELETE", path: "/api/results/{resultId}" },
+    http: {
+      method: "DELETE",
+      path: "/api/results/{resultId}",
+      audience: "owner",
+    },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "none",
     response: "empty",
   },
   downloadResult: {
-    http: { method: "GET", path: "/api/results/{resultId}/download" },
+    http: {
+      method: "GET",
+      path: "/api/results/{resultId}/download",
+      audience: "owner",
+    },
     stdio: false,
     renderer: false,
-    access: ["owner"],
     request: "none",
     response: "attachment",
   },
@@ -204,39 +217,46 @@ export const COMMANDS = {
     http: null,
     stdio: true,
     renderer: false,
-    access: ["local"],
     request: "json",
     response: "empty",
   },
   shareLink: {
-    http: { method: "GET", path: "/api/results/{resultId}/share" },
+    http: {
+      method: "GET",
+      path: "/api/results/{resultId}/share",
+      audience: "owner",
+    },
     stdio: false,
     renderer: false,
-    access: ["owner"],
     request: "none",
     response: "json",
   },
   sharedResult: {
-    http: { method: "GET", path: "/api/shares/{resultId}" },
+    http: { method: "GET", path: "/api/shares/{resultId}", audience: "share" },
     stdio: false,
     renderer: false,
-    access: ["share"],
     request: "none",
     response: "document",
   },
   scenario: {
-    http: { method: "POST", path: "/api/results/{resultId}/scenario" },
+    http: {
+      method: "POST",
+      path: "/api/results/{resultId}/scenario",
+      audience: "owner",
+    },
     stdio: true,
     renderer: true,
-    access: ["owner", "local"],
     request: "json",
     response: "json",
   },
   sharedScenario: {
-    http: { method: "POST", path: "/api/shares/{resultId}/scenario" },
+    http: {
+      method: "POST",
+      path: "/api/shares/{resultId}/scenario",
+      audience: "share",
+    },
     stdio: false,
     renderer: false,
-    access: ["share"],
     request: "json",
     response: "json",
   },

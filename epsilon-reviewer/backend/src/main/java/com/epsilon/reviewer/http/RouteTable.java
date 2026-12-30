@@ -1,56 +1,64 @@
 package com.epsilon.reviewer.http;
 
-import com.epsilon.reviewer.api.Command;
+import com.epsilon.reviewer.api.Operation;
+import com.epsilon.reviewer.api.Operations;
+import com.epsilon.reviewer.error.ErrorCode;
+import com.epsilon.reviewer.error.ReviewerException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** 起動時に、操作（{@link Command}）ごとの HTTP のパスを / で区切っておく。リクエストのメソッドとパスから、操作と、パスに埋めた引数を探す。 */
+/** 要求のメソッドとパスから、操作と、パスに書かれた値を探す。 */
 final class RouteTable {
-  private final List<Template> templates = new ArrayList<>();
+  private final List<Entry> entries;
 
-  RouteTable() {
-    for (Command command : Command.values())
-      if (command.httpPath() != null) {
-        String[] segments = command.httpPath().substring(1).split("/");
-        templates.add(new Template(command, command.httpMethod(), segments));
-      }
+  RouteTable(Operations operations) {
+    entries =
+        operations.all().stream()
+            .filter(operation -> operation.route() != null)
+            .map(operation -> new Entry(operation, operation.route().path().split("/")))
+            .toList();
   }
 
-  /** @param rawPath URL デコードする前のパス（デコードするのはパスに埋めた引数の値だけ） */
-  Optional<Route> match(String method, String rawPath) {
-    String[] segments = rawPath.substring(1).split("/", -1);
-    for (Template template : templates) {
-      if (!template.method().equals(method) || template.segments().length != segments.length)
-        continue;
+  /** @param parameters パスに書かれた、要求のフィールドの値 */
+  record Match(Operation<?> operation, Map<String, String> parameters) {}
+
+  /**
+   * @param rawPath URL デコードする前のパス
+   * @throws ReviewerException not_found
+   */
+  Match find(String method, String rawPath) {
+    String[] segments = rawPath.split("/", -1);
+    return entries.stream()
+        .flatMap(entry -> entry.match(method, segments).stream())
+        .findFirst()
+        .orElseThrow(() -> new ReviewerException(ErrorCode.NOT_FOUND));
+  }
+
+  private record Entry(Operation<?> operation, String[] template) {
+    Optional<Match> match(String method, String[] segments) {
+      if (!operation.route().method().equals(method) || template.length != segments.length)
+        return Optional.empty();
       Map<String, String> parameters = new HashMap<>();
-      boolean matches = true;
-      for (int i = 0; i < segments.length && matches; i++) {
-        String pattern = template.segments()[i];
-        if (pattern.startsWith("{"))
-          parameters.put(pattern.substring(1, pattern.length() - 1), decode(segments[i]));
-        else matches = pattern.equals(segments[i]);
+      for (int i = 0; i < segments.length; i++) {
+        String part = template[i];
+        if (part.startsWith("{"))
+          parameters.put(part.substring(1, part.length() - 1), decode(segments[i]));
+        else if (!part.equals(segments[i])) return Optional.empty();
       }
-      if (matches) return Optional.of(new Route(template.command(), parameters));
+      return Optional.of(new Match(operation, parameters));
     }
-    return Optional.empty();
   }
 
-  /** / で区切ったパスの 1 区間を URL デコードする（+ はそのまま残す）。デコードできなければそのまま返し、形の正しくない id として扱わせる。 */
+  /** デコードできない値はそのまま返す。形の正しくない id として、操作が断る。 */
   private static String decode(String segment) {
     try {
       return URLDecoder.decode(segment.replace("+", "%2B"), StandardCharsets.UTF_8);
-    } catch (IllegalArgumentException failure) {
+    } catch (IllegalArgumentException malformed) {
       return segment;
     }
   }
-
-  /** 見つけたルート。 */
-  record Route(Command command, Map<String, String> parameters) {}
-
-  private record Template(Command command, String method, String[] segments) {}
 }

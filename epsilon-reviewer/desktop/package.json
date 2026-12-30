@@ -6,13 +6,14 @@
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "esbuild src/main.ts src/preload.ts --bundle --platform=node --format=cjs --target=es2022 --external:electron --out-extension:.js=.cjs --outdir=dist",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.mjs",
     "start": "npm run build && electron .",
     "pack": "electron-builder --dir"
   },
-  "dependencies": {"@epsilon-reviewer/protocol": "0.1.0"},
+  "dependencies": {
+    "@epsilon-reviewer/protocol": "0.1.0"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "electron": "44.3.0",

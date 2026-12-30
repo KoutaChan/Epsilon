@@ -1,0 +1,7 @@
+/* 再生の画面の CSS の入口。 */
+@import "./base.css" layer(replay);
+@import "./table/table.css" layer(replay);
+@import "./playback/playback.css" layer(replay);
+@import "./review/review.css" layer(replay);
+@import "./outcome/outcome.css" layer(replay);
+@import "./scenario/scenario.css" layer(replay);

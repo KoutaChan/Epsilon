@@ -1,0 +1,8 @@
+/* アプリの CSS の入口。再生の画面の規則（replay.css）は、強さによらず殻の規則に勝つ。 */
+@layer shell, replay;
+@import "./ui/base.css" layer(shell);
+@import "./ui/ui.css" layer(shell);
+@import "./owner/owner.css" layer(shell);
+@import "./owner/home/home.css" layer(shell);
+@import "./owner/analysis/analysis.css" layer(shell);
+@import "./sharing/sharing.css" layer(shell);

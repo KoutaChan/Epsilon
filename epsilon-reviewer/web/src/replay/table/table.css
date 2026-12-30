@@ -1,0 +1,286 @@
+/* 卓の枠。Sidebar の横長の画面では、右の欄の左の残りに収める。 */
+.em-board {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+  overflow: hidden;
+
+  /* 横長の画面では、枠の外に余る画面にも部品を置く。画面からはみ出す分は、画面の端で切る。 */
+  .is-desktop & {
+    overflow: visible;
+  }
+  .is-desktop.is-sidebar & {
+    width: calc(100% - var(--em-sidebar) - var(--em-frame-gap));
+  }
+}
+/* 卓の絵は、卓の枠の外に余る画面まで続けて描く。位置と大きさは描画が決める。 */
+.em-physical-canvas {
+  position: absolute;
+  display: block;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ドラ表示牌・供託・本場。枠が画面より狭いときも、画面の左の端に寄せる。 */
+.em-dora-hud {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  left: calc(var(--em-hud-inset) - var(--em-frame-left));
+  top: var(--em-hud-top, 16px);
+  width: var(--em-dora-width);
+  color: #dfeaf0;
+}
+/* 牌の厚み・影・丸みと、牌の間・余白は、牌の幅に比例させて、小さい牌でも同じ形に見せる。 */
+.em-dora {
+  --u: var(--em-dora-unit);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: calc(3 * var(--u));
+  padding: calc(5 * var(--u)) calc(5 * var(--u)) calc(9 * var(--u));
+  border-radius: calc(3 * var(--u));
+  background: #081727a3;
+  box-shadow: 0 calc(2 * var(--u)) calc(4 * var(--u)) #0003;
+
+  .em-face {
+    width: var(--em-dora-tile);
+    border-radius: calc(3 * var(--u));
+    background: linear-gradient(115deg, #fffffa, #f4f0e4 70%, #dfd8c6);
+    box-shadow:
+      inset 1px 1px 0 #fffffff0,
+      inset -1px -1px 1px #aba99488,
+      0 calc(2 * var(--u)) 0 #dfd9c9,
+      0 calc(5 * var(--u)) 0 var(--em-backing),
+      0 calc(6 * var(--u)) 0 #1b5367,
+      0 calc(8 * var(--u)) calc(4 * var(--u)) #000a;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 1px 1px auto;
+      z-index: 1;
+      height: 18%;
+      border-radius: calc(2 * var(--u)) calc(2 * var(--u)) 0 0;
+      background: linear-gradient(#ffffff35, transparent);
+      pointer-events: none;
+    }
+    &.is-back {
+      background:
+        linear-gradient(125deg, #d5f4ff22, transparent 65%, #16435f18),
+        var(--em-backing);
+      box-shadow:
+        inset 1px 1px 0 #d2f2fbac,
+        inset -1px -1px 0 #327b9890,
+        0 calc(2 * var(--u)) 0 #f2f1e9,
+        0 calc(5 * var(--u)) 0 #c6cfc9,
+        0 calc(6 * var(--u)) 0 #8599a1,
+        0 calc(8 * var(--u)) calc(4 * var(--u)) #000a;
+    }
+    img {
+      inset: 7%;
+      z-index: 2;
+      width: 86%;
+      height: 86%;
+    }
+  }
+}
+.em-dora-count {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  padding: 8px 4px 0;
+  color: #b6c9d5;
+  font-size: calc(16 * var(--u));
+  line-height: calc(24 * var(--u));
+
+  .is-portrait & {
+    padding-top: 5px;
+    font-size: 11px;
+    line-height: 15px;
+  }
+  /* 横に持った電話の Sidebar では、卓の左上の狭い空きに収まるよう、棒の絵を外して言葉と数だけにする。 */
+  .is-sidebar.is-small & {
+    padding-top: 4px;
+
+    .em-point-stick {
+      display: none;
+    }
+  }
+}
+.em-dora-stat {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  white-space: nowrap;
+
+  strong {
+    color: #f3f5ee;
+    font-size: calc(20 * var(--u));
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 2px #000;
+  }
+  .is-portrait & {
+    gap: 4px;
+
+    strong {
+      font-size: 13px;
+    }
+  }
+}
+/* 点棒。本場の棒は 100 点棒の点を、供託の棒（is-riichi）は 1,000 点棒の赤い丸を描く。 */
+.em-point-stick {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: calc(24 * var(--u));
+  height: calc(6 * var(--u));
+  border-radius: 1px;
+  background: #eae8de;
+  transform: rotate(-12deg);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 0 #9fa7a3,
+    0 2px 2px #0009;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 1px 4px;
+    background:
+      radial-gradient(circle at 15% 25%, #26333d 0 0.7px, transparent 0.9px),
+      radial-gradient(circle at 50% 25%, #26333d 0 0.7px, transparent 0.9px),
+      radial-gradient(circle at 85% 25%, #26333d 0 0.7px, transparent 0.9px),
+      radial-gradient(circle at 15% 80%, #26333d 0 0.7px, transparent 0.9px),
+      radial-gradient(circle at 50% 80%, #26333d 0 0.7px, transparent 0.9px),
+      radial-gradient(circle at 85% 80%, #26333d 0 0.7px, transparent 0.9px);
+  }
+  &.is-riichi::before {
+    inset: 1px 6px;
+    border-radius: 50%;
+    background: #b7483e;
+  }
+  .is-portrait & {
+    width: 13px;
+    height: 5px;
+
+    &.is-riichi::before {
+      inset: 1px 5px;
+    }
+  }
+}
+
+/* 名札。位置と、名札が重なるときのずらしは描画が決める。長い名前は上限の幅で末尾を「…」にする。 */
+.em-player-label {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  pointer-events: none;
+
+  /* 三人打ちの空いた席の名札は、描画が位置を決めるために置いておくだけで、画面には出さない。 */
+  &[hidden] {
+    display: none;
+  }
+  .review-root:not([data-ready]) & {
+    visibility: hidden;
+  }
+}
+.em-player-wind {
+  flex: none;
+}
+.em-player-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+/* 立直した席は、名札の上に「リーチ」と書く。名札の幅は変えない。 */
+.em-player-riichi {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 1px;
+  color: #ff8a8a;
+  font-size: max(10px, calc(15 * var(--u)));
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 3px #000c;
+
+  .is-portrait & {
+    font-size: 11px;
+  }
+  /* 対面と自家の名札では、名札の左に、上下の真ん中に揃えて書く（卓の上と手牌の下に文字の高さを空けない）。席は
+     labels/rules.ts の riichi と同じ。 */
+  :is([data-player-label="north"], [data-player-label="south"]) > & {
+    top: 50%;
+    right: 100%;
+    bottom: auto;
+    left: auto;
+    transform: translateY(-50%);
+    margin: 0 0.4em 0 0;
+  }
+  /* 立直していない席の「リーチ」は、描画が幅を測るために置いておくだけで見せない。 */
+  &:not([data-shown]) {
+    visibility: hidden;
+  }
+}
+/* 横長の画面の名札は、風を色の付いた字で、細い区切りの線の右に名前を置く。手番の席は風の字と名前を明るくする。 */
+.is-desktop {
+  .em-player-label {
+    max-width: calc(240 * var(--u));
+    color: #d5e2eb;
+    font-size: calc(17 * var(--u));
+    line-height: 1.2;
+    text-shadow:
+      0 1px 2px #020a12e6,
+      0 0 8px #020a12b3;
+  }
+  .em-player-wind {
+    margin-right: calc(8 * var(--u));
+    padding-right: calc(8 * var(--u));
+    border-right: 1px solid #c9dbe84d;
+    color: #8fb2c7;
+    font-size: max(10px, calc(15 * var(--u)));
+    font-weight: 700;
+    line-height: 1;
+  }
+  [data-active="true"] {
+    .em-player-wind {
+      color: #6fdcff;
+    }
+    .em-player-name {
+      color: #fff;
+    }
+  }
+}
+/* 縦の画面の名札は、線を引かずに小さく書き、左右の席では縦書きにする。 */
+.is-portrait {
+  .em-player-label {
+    gap: 5px;
+    color: #e3edf5;
+    font-size: 12px;
+    text-shadow:
+      0 1px 3px #061221,
+      0 0 5px #061221;
+
+    &:is([data-player-label="west"], [data-player-label="east"]) {
+      writing-mode: vertical-rl;
+      gap: 6px;
+      line-height: 12px;
+    }
+  }
+  .em-player-wind {
+    color: #9db9cc;
+  }
+  [data-active="true"] > .em-player-wind {
+    color: #b4edfc;
+  }
+}

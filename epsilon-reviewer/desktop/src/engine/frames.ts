@@ -3,141 +3,106 @@ import {
   FRAME_HEADER_LIMIT,
 } from "@epsilon-reviewer/protocol/stdio";
 
-// フレームの形は [ヘッダーの長さ u32 BE][ヘッダー: UTF-8 の JSON][本文の長さ u32 BE][本文]（protocol/stdio.ts）。
-
-/** 長さのフィールドのバイト数。 */
 const LENGTH_BYTES = 4;
-
 const UTF8 = new TextDecoder();
 
-/** 読んだ 1 つのフレーム。body は本文と同じサイズの ArrayBuffer で、本文が無ければ null。 */
+/** protocol/stdio.ts のフレーム。本文が無ければ、body は長さ 0。 */
 export interface Frame {
-  header: unknown;
-  body: ArrayBuffer | null;
+  readonly header: unknown;
+  readonly body: ArrayBuffer;
 }
 
 /**
- * フレームを、書き出す順に並べたバイト列の配列にする。本文はコピーせず、配列の最後の要素としてそのまま渡す。
+ * フレームを、書き出す順に並べたバイト列にする。本文はコピーしない。空の本文は並べない。パイプに長さ 0 で書くと、読む側の
+ * Java には入力の終わりに見える。
  *
  * @throws RangeError ヘッダーか本文が上限を超えるとき
- * @throws TypeError ヘッダーを JSON にできないとき
  */
-export function encodeFrame(header: object, body?: ArrayBuffer): Uint8Array[] {
-  const json = JSON.stringify(header);
-  const headerLength = Buffer.byteLength(json);
-  const bodyLength = body?.byteLength ?? 0;
-  if (headerLength > FRAME_HEADER_LIMIT)
-    throw new RangeError(
-      `The frame header exceeds ${FRAME_HEADER_LIMIT} bytes.`,
-    );
-  if (bodyLength > FRAME_BODY_LIMIT)
-    throw new RangeError(`The frame body exceeds ${FRAME_BODY_LIMIT} bytes.`);
-  const prefix = Buffer.allocUnsafe(headerLength + 2 * LENGTH_BYTES);
-  prefix.writeUInt32BE(headerLength, 0);
-  prefix.write(json, LENGTH_BYTES, "utf8");
-  prefix.writeUInt32BE(bodyLength, LENGTH_BYTES + headerLength);
-  return body === undefined || bodyLength === 0
-    ? [prefix]
-    : [prefix, new Uint8Array(body)];
+export function encodeFrame(
+  header: object,
+  body = new ArrayBuffer(0),
+): Uint8Array[] {
+  const json = Buffer.from(JSON.stringify(header));
+  const head = Buffer.concat([
+    encodeLength(json.length, FRAME_HEADER_LIMIT),
+    json,
+    encodeLength(body.byteLength, FRAME_BODY_LIMIT),
+  ]);
+  return body.byteLength > 0 ? [head, new Uint8Array(body)] : [head];
 }
-
-type Part = "headerLength" | "header" | "bodyLength" | "body";
 
 /**
- * 子プロセスの出力のチャンクからフレームを組み立てる。チャンク同士は連結しない。1 つのチャンクに収まる長さと
- * ヘッダーはその場で読み、チャンクをまたぐ部分だけを、その部分のサイズのバッファへコピーする。本文は必ず、
- * 本文と同じサイズの ArrayBuffer へ 1 回だけコピーする（そのまま IPC へ渡せる）。
- * 壊れたフレームを受けると例外を投げ、その後は使えない。
+ * ストリームのフレームを順に読む。フレームの切れ目でストリームが終われば、そこで終わる。
+ *
+ * @throws Error フレームの途中で終わったか、長さが上限を超えたか、ヘッダーが JSON でないとき。この先のフレームは読めない
  */
-export class FrameDecoder {
-  #part: Part = "headerLength";
-  #size = LENGTH_BYTES;
-  #filled = 0;
-  /** チャンクをまたぐ部分を貯めるバッファ。 */
-  #pending: Uint8Array | null = null;
-  readonly #length = new Uint8Array(LENGTH_BYTES);
-  #header: unknown = null;
-  #body: ArrayBuffer | null = null;
-
-  /**
-   * チャンクを読み、そろったフレームを順に返す。
-   *
-   * @throws Error 長さが上限を超えるとき、またはヘッダーが JSON でないとき
-   */
-  push(chunk: Uint8Array): Frame[] {
-    const frames: Frame[] = [];
-    let offset = 0;
-    while (offset < chunk.length) {
-      const take = Math.min(this.#size - this.#filled, chunk.length - offset);
-      let bytes: Uint8Array;
-      if (this.#filled === 0 && take === this.#size && this.#part !== "body") {
-        bytes = chunk.subarray(offset, offset + take);
-      } else {
-        this.#pending ??=
-          this.#part === "header" ? new Uint8Array(this.#size) : this.#length;
-        this.#pending.set(chunk.subarray(offset, offset + take), this.#filled);
-        this.#filled += take;
-        if (this.#filled < this.#size) break;
-        bytes = this.#pending;
-      }
-      offset += take;
-      const frame = this.#complete(bytes);
-      if (frame !== null) frames.push(frame);
-    }
-    return frames;
-  }
-
-  /** そろった部分を読み、次の部分へ進む。フレームがそろえばそれを返し、まだなら null を返す。 */
-  #complete(bytes: Uint8Array): Frame | null {
-    this.#filled = 0;
-    this.#pending = null;
-    switch (this.#part) {
-      case "headerLength": {
-        const length = readLength(bytes);
-        if (length > FRAME_HEADER_LIMIT)
-          throw new Error(
-            `The frame header of ${length} bytes exceeds the limit.`,
-          );
-        this.#expect("header", length);
-        return null;
-      }
-      case "header":
-        this.#header = JSON.parse(UTF8.decode(bytes));
-        this.#expect("bodyLength", LENGTH_BYTES);
-        return null;
-      case "bodyLength": {
-        const length = readLength(bytes);
-        if (length > FRAME_BODY_LIMIT)
-          throw new Error(
-            `The frame body of ${length} bytes exceeds the limit.`,
-          );
-        if (length === 0) return this.#emit(null);
-        this.#body = new ArrayBuffer(length);
-        this.#pending = new Uint8Array(this.#body);
-        this.#expect("body", length);
-        return null;
-      }
-      case "body":
-        return this.#emit(this.#body);
-    }
-  }
-
-  #expect(part: Part, size: number): void {
-    this.#part = part;
-    this.#size = size;
-  }
-
-  #emit(body: ArrayBuffer | null): Frame {
-    const frame = { header: this.#header, body };
-    this.#header = null;
-    this.#body = null;
-    this.#expect("headerLength", LENGTH_BYTES);
-    return frame;
+export async function* readFrames(
+  stream: AsyncIterable<Uint8Array>,
+): AsyncGenerator<Frame> {
+  const bytes = new ByteReader(stream);
+  while (!(await bytes.ended())) {
+    const header = await readPart(bytes, FRAME_HEADER_LIMIT);
+    const body = await readPart(bytes, FRAME_BODY_LIMIT);
+    yield { header: JSON.parse(UTF8.decode(header)), body: body.buffer };
   }
 }
 
-function readLength(bytes: Uint8Array): number {
-  return new DataView(bytes.buffer, bytes.byteOffset, LENGTH_BYTES).getUint32(
-    0,
-  );
+function encodeLength(length: number, limit: number): Buffer {
+  checkLength(length, limit);
+  const bytes = Buffer.alloc(LENGTH_BYTES);
+  bytes.writeUInt32BE(length);
+  return bytes;
+}
+
+async function readPart(
+  bytes: ByteReader,
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const length = new DataView(
+    (await bytes.read(LENGTH_BYTES)).buffer,
+  ).getUint32(0);
+  checkLength(length, limit);
+  return bytes.read(length);
+}
+
+function checkLength(length: number, limit: number): void {
+  if (length > limit)
+    throw new RangeError(
+      `A frame part of ${length} bytes exceeds ${limit} bytes.`,
+    );
+}
+
+/** ストリームを、チャンクの切れ目に関わらず、決まったバイト数ずつ読む。 */
+class ByteReader {
+  readonly #chunks: AsyncIterator<Uint8Array>;
+  /** 受け取ったチャンクの、まだ読んでいない部分。 */
+  #rest: Uint8Array = new Uint8Array();
+
+  constructor(stream: AsyncIterable<Uint8Array>) {
+    this.#chunks = stream[Symbol.asyncIterator]();
+  }
+
+  /** 残りが無く、ストリームも終わったか。残りが無ければ、次のチャンクが来るまで待つ。 */
+  async ended(): Promise<boolean> {
+    while (this.#rest.length === 0) {
+      const { done, value } = await this.#chunks.next();
+      if (done) return true;
+      this.#rest = value;
+    }
+    return false;
+  }
+
+  /** 次の size バイトを、ちょうどその大きさのバッファに読む。 */
+  async read(size: number): Promise<Uint8Array<ArrayBuffer>> {
+    const bytes = new Uint8Array(size);
+    for (let filled = 0; filled < size; ) {
+      if (await this.ended())
+        throw new Error("The stream ended inside a frame.");
+      const part = this.#rest.subarray(0, size - filled);
+      bytes.set(part, filled);
+      filled += part.length;
+      this.#rest = this.#rest.subarray(part.length);
+    }
+    return bytes;
+  }
 }

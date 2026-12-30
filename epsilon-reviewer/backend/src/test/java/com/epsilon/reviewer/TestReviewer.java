@@ -1,131 +1,158 @@
 package com.epsilon.reviewer;
 
+import com.epsilon.agent.policy.ModelFamilies;
+import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.settings.Settings;
-import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.reviewer.analysis.AnalysisStarted;
-import com.epsilon.reviewer.analysis.JobId;
-import com.epsilon.reviewer.analysis.JobSnapshot;
-import com.epsilon.reviewer.analysis.JobStatus;
+import com.epsilon.reviewer.api.Operations;
+import com.epsilon.reviewer.api.Reply;
+import com.epsilon.reviewer.api.Reviewer;
+import com.epsilon.reviewer.api.ReviewerSettings;
+import com.epsilon.reviewer.error.ErrorCode;
+import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.id.OwnerId;
+import com.epsilon.reviewer.json.Json;
 import com.epsilon.reviewer.model.ModelKey;
 import com.epsilon.reviewer.record.ImportedRecord;
-import com.epsilon.reviewer.record.RecordId;
-import com.epsilon.reviewer.store.OwnerId;
-import com.epsilon.reviewer.store.ResultId;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Supplier;
+import org.testng.Assert;
 
-/** テスト用のモデル（FixtureFamily）のカタログと、一時的な保存先で開いた Reviewer。 */
+/** テスト用のモデルを載せた Reviewer。操作は、画面と同じ名前と JSON で呼ぶ。 */
 public final class TestReviewer implements AutoCloseable {
   public static final OwnerId OWNER = OwnerId.fromCookieKey("A".repeat(43));
   public static final OwnerId OTHER = OwnerId.fromCookieKey("B".repeat(43));
 
-  public static final ModelKey FIXTURE = new ModelKey("fixture", "r1");
+  /** 四人打ちのモデル。 */
+  public static final ModelKey FOUR = new ModelKey("four", "r1");
 
-  /** {@link FixtureFamily#release} が開くまで、評価の途中で待つモデル。 */
-  public static final ModelKey HELD = new ModelKey("fixture-hold", "r1");
+  /** 三人打ちのモデル。 */
+  public static final ModelKey THREE = new ModelKey("three", "r1");
 
-  /** 開けないモデル。 */
-  public static final ModelKey BROKEN = new ModelKey("fixture-broken", "r1");
-
-  /** 全体の設定の既定値（同時に開くモデルは 2 つ、解析の worker は 1 つで、待てるのは 16 件）。 */
   public static final ReviewerSettings SETTINGS =
       Settings.bind(ReviewerSettings.class, List.of()).value();
 
-  private static final Set<JobStatus> FINISHED =
-      Set.of(JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED);
+  private static final String MODELS =
+      """
+      {
+        "models": [
+          {
+            "modelId": "four", "revision": "r1", "displayName": "Four", "version": "1",
+            "series": "epsilon-prism", "variant": "TENHOU_4P", "checkpoint": "checkpoint"
+          },
+          {
+            "modelId": "three", "revision": "r1", "displayName": "Three", "version": "1",
+            "series": "epsilon-prism", "variant": "TENHOU_3P", "checkpoint": "checkpoint"
+          }
+        ],
+        "defaultModels": [{"modelId": "four", "revision": "r1"}]
+      }
+      """;
 
-  public final Path directory;
-  public final Reviewer reviewer;
+  public final TestFolder folder = TestFolder.create();
+  public final FixtureFamily family = new FixtureFamily(Series.PRISM);
+  public final Path models = folder.write("models.json", MODELS);
+  private final Reviewer reviewer;
 
-  private TestReviewer(Path directory, Reviewer reviewer) {
-    this.directory = directory;
-    this.reviewer = reviewer;
-  }
-
-  public static TestReviewer open() {
-    Path directory = TestFiles.directory("reviewer-test-");
+  public TestReviewer() {
+    folder.write("checkpoint/weights.bin", "weights");
     try {
-      return new TestReviewer(directory, Reviewer.open(config(directory)));
+      reviewer =
+          Reviewer.open(
+              folder.path().resolve("data"), models, ModelFamilies.of(List.of(family)), SETTINGS);
     } catch (IOException failure) {
-      TestFiles.delete(directory);
       throw new UncheckedIOException(failure);
     }
   }
 
-  /**
-   * 保存先を {@code directory} の下の data にし、テスト用のカタログを書いて設定を作る。カタログは models.json と 3 つのチェックポイントで、
-   * チェックポイントの振る舞いは印のファイルで決める。
-   */
-  public static ReviewerConfig config(Path directory) throws IOException {
-    checkpoint(directory, "checkpoint", null);
-    checkpoint(directory, "checkpoint-hold", FixtureFamily.HOLD);
-    checkpoint(directory, "checkpoint-broken", FixtureFamily.BROKEN);
-    Path models = directory.resolve("models.json");
-    Files.writeString(
-        models,
-        """
-        {"models":[
-        {"modelId":"fixture","revision":"r1","displayName":"Fixture","version":"1",
-         "series":"%1$s","variant":"TENHOU_4P","checkpoint":"checkpoint"},
-        {"modelId":"fixture-hold","revision":"r1","displayName":"Fixture","version":"1",
-         "series":"%1$s","variant":"TENHOU_4P","checkpoint":"checkpoint-hold"},
-        {"modelId":"fixture-broken","revision":"r1","displayName":"Fixture","version":"1",
-         "series":"%1$s","variant":"TENHOU_4P","checkpoint":"checkpoint-broken"}],
-         "defaultModels":[{"modelId":"fixture","revision":"r1"}]}
-        """
-            .formatted(FixtureFamily.SERIES.id()));
-    return new ReviewerConfig(
-        directory.resolve("data"), models, SETTINGS, FixtureFamily.families());
-  }
-
-  private static void checkpoint(Path directory, String name, String marker) throws IOException {
-    Path checkpoint = Files.createDirectories(directory.resolve(name));
-    Files.writeString(checkpoint.resolve("weights.bin"), "fixture");
-    if (marker != null) Files.writeString(checkpoint.resolve(marker), "");
-  }
-
-  /** エンジンで打った四人打ちの半荘（{@link TestFiles#played} の種 0）を取り込んで解析し、保存した結果の id を返す。 */
-  public ResultId analyze(OwnerId owner, ModelKey model) {
-    return analyze(reviewer, owner, model);
+  public Operations operations() {
+    return reviewer.operations();
   }
 
   /**
-   * エンジンで打った四人打ちの半荘（{@link TestFiles#played} の種 0）を取り込んで解析し、終わるまで待って、保存した結果の id を返す。
-   * 解析が完了しなければ AssertionError を投げる。
+   * 操作を呼び、応答の JSON を読む。
+   *
+   * @param request 要求の JSON。文字列は ' で囲んでもよい
+   * @return 応答の無い操作なら null
    */
-  public static ResultId analyze(Reviewer reviewer, OwnerId owner, ModelKey model) {
-    ImportedRecord imported = reviewer.importBytes(owner, TestFiles.played(Variant.TENHOU_4P, 0));
-    AnalysisStarted started =
-        reviewer.startAnalysis(owner, RecordId.parse(imported.recordId()), model);
-    JobSnapshot job = await(reviewer, owner, JobId.parse(started.jobId()));
-    if (job.status() != JobStatus.COMPLETED) throw new AssertionError("Analysis failed: " + job);
-    return new ResultId(job.resultId());
+  public JsonObject call(OwnerId owner, String operation, String request) {
+    return switch (run(owner, operation, request, null)) {
+      case Reply.Json(Object value) -> json(Json.write(value));
+      case Reply.Empty() -> null;
+      case Reply reply -> throw new AssertionError(operation + " replied " + reply);
+    };
   }
 
-  /** ジョブが終わるまで待つ。30 秒で終わらなければ AssertionError を投げる。 */
-  public static JobSnapshot await(Reviewer reviewer, OwnerId owner, JobId id) {
+  public Reply run(OwnerId owner, String operation, String request, byte[] body) {
+    return operations().all().stream()
+        .filter(candidate -> candidate.name().equals(operation))
+        .findFirst()
+        .orElseThrow()
+        .run(owner, json(request), body, URI.create("http://reviewer.test"));
+  }
+
+  /** 牌譜を取り込み、解析が終わるのを待って、結果の id を返す。 */
+  public String analyze(OwnerId owner, byte[] record, ModelKey model) {
+    if (!(run(owner, "importBytes", "{}", record) instanceof Reply.Json(ImportedRecord imported)))
+      throw new AssertionError("importBytes replied without a record.");
+    String started =
+        call(
+                owner,
+                "startAnalysis",
+                "{'recordId':'%s','modelId':'%s','revision':'%s'}"
+                    .formatted(imported.recordId(), model.modelId(), model.revision()))
+            .get("jobId")
+            .getAsString();
+    JsonObject job = await(() -> call(owner, "job", "{'jobId':'%s'}".formatted(started)));
+    if (!job.get("status").getAsString().equals("completed"))
+      throw new AssertionError("The analysis failed: " + job);
+    return job.get("resultId").getAsString();
+  }
+
+  /**
+   * ジョブが終わるまで聞き続ける。
+   *
+   * @param poll ジョブの状態（JobSnapshot）を聞く
+   */
+  public static JsonObject await(Supplier<JsonObject> poll) {
     long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
     while (System.nanoTime() < deadline) {
-      JobSnapshot job = reviewer.job(owner, id);
-      if (FINISHED.contains(job.status())) return job;
-      try {
-        Thread.sleep(10);
-      } catch (InterruptedException failure) {
-        Thread.currentThread().interrupt();
-        throw new AssertionError(failure);
-      }
+      JsonObject job = poll.get();
+      if (Set.of("completed", "failed", "cancelled").contains(job.get("status").getAsString()))
+        return job;
+      LockSupport.parkNanos(Duration.ofMillis(5).toNanos());
     }
-    throw new AssertionError("The analysis job did not finish before the deadline.");
+    throw new AssertionError("The analysis did not finish.");
+  }
+
+  /** ' で囲んだ文字列も読む。 */
+  public static JsonObject json(String text) {
+    return JsonParser.parseString(text).getAsJsonObject();
+  }
+
+  public static JsonObject json(byte[] utf8) {
+    return json(new String(utf8, StandardCharsets.UTF_8));
+  }
+
+  /** {@code action} が、このコードで断られることを確かめる。 */
+  public static ReviewerException refused(ErrorCode code, Assert.ThrowingRunnable action) {
+    ReviewerException refused = Assert.expectThrows(ReviewerException.class, action);
+    Assert.assertEquals(refused.code(), code, refused.getMessage());
+    return refused;
   }
 
   @Override
   public void close() {
     reviewer.close();
-    TestFiles.delete(directory);
+    folder.close();
   }
 }

@@ -65,6 +65,7 @@
 /* 候補と直近の行動の一覧。解析の結果を待つ間は元の候補を薄くして、古い数字と取り違えないようにする。 */
 .em-review-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -77,7 +78,7 @@
   display: grid;
   grid-template-columns: calc(16 * var(--u)) minmax(0, 1fr) auto;
   align-items: center;
-  gap: calc(14 * var(--u));
+  column-gap: calc(14 * var(--u));
   min-height: calc(76 * var(--u));
   border-bottom: 1px solid var(--em-row-line);
 
@@ -184,9 +185,9 @@
     color: #f1b2b2;
   }
 }
-/* もしもの局面の、元の局面での値と順位の変化。1 行に並べ、順位の変化を右端に置く。 */
+/* もしもの局面の、元の局面での値と順位の変化。候補の下の 1 行に、値の列の幅も使って並べ、順位の変化を右端に置く。 */
 .em-scenario-compare {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -345,6 +346,9 @@
     line-height: 1.3;
     white-space: normal;
   }
+  .em-scenario-compare {
+    font-size: max(10px, calc(10.5 * var(--u)));
+  }
 }
 
 /* 卓の外の、解析の欄。横長の画面では卓の右に、縦の画面では卓の下に置く。 */
@@ -438,7 +442,8 @@
   --u: 0.75px;
 }
 
-/* この局と対局全体の、AI 一致率・悪手率・平均損失の表。列の幅は言語によらず決め、数字の列は同じ幅にそろえる。 */
+/* この局と対局全体の、AI 一致率・悪手率・平均損失の表。列の幅は値の長さによらず決めて、局を移っても動かさない。2 つの率は
+   同じ幅にそろえ、単位の付く平均損失を広く取る。 */
 .em-decision-summary {
   width: 100%;
   table-layout: fixed;
@@ -453,6 +458,9 @@
     text-align: right;
 
     &:first-child {
+      width: 26%;
+    }
+    &:nth-child(4) {
       width: 31%;
     }
   }
@@ -475,7 +483,7 @@
   }
   td {
     color: #eff8fc;
-    font-size: calc(19 * var(--u));
+    font-size: calc(17 * var(--u));
     font-weight: 500;
     line-height: 1.4;
     white-space: nowrap;
@@ -492,7 +500,7 @@
   }
   .em-review-row {
     grid-template-columns: 14px minmax(0, 1fr) auto;
-    gap: 11px;
+    column-gap: 11px;
     min-height: 56px;
     border-bottom: 0;
   }

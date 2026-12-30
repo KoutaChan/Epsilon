@@ -130,11 +130,9 @@ export function CandidateRow({
           </div>
         )}
         {markBelow && chosenMark}
-        {previous !== undefined && (
-          <Comparison previous={previous} rank={rank} />
-        )}
       </div>
       {!overlay && figure}
+      {previous !== undefined && <Comparison previous={previous} rank={rank} />}
     </li>
   );
 }

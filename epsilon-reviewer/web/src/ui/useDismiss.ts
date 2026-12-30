@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 /** 開いているメニューの外を押すか、フォーカスが外へ移るか、Escape を押したときに閉じる。 */
 export function useDismiss(
@@ -7,7 +7,8 @@ export function useDismiss(
   outside: () => void,
   escape?: () => void,
 ) {
-  useEffect(() => {
+  // メニューが画面から消える更新の中で外す。残っていると、次の画面へのフォーカスの移動で、もう無い要素を調べる。
+  useLayoutEffect(() => {
     if (!open) return;
     const leave = ({ target }: Event) => {
       if (!(target instanceof Element) || !contains(target)) outside();

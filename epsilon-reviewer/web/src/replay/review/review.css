@@ -358,22 +358,11 @@
   background: var(--em-panel);
   color: #edf3f8;
 
+  /* 画面が枠より縦に長くても、画面の上の端から使う。 */
   .is-desktop & {
-    inset: 0 0 0 auto;
+    inset: calc(-1 * var(--em-frame-top)) 0 0 auto;
     width: var(--em-sidebar);
     border-left: 1px solid var(--em-panel-line);
-
-    /* 画面が枠より縦に長いとき、欄の上に余る所も欄の色で埋める。 */
-    &::before {
-      content: "";
-      position: absolute;
-      right: 0;
-      bottom: 100%;
-      left: -1px;
-      height: var(--em-frame-top);
-      border-left: inherit;
-      background: inherit;
-    }
   }
   .is-portrait & {
     inset: var(--em-review-top, 550px) 0 0;

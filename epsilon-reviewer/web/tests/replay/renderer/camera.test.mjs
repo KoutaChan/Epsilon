@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { framingOf } from "../../../src/replay/table/renderer/camera/framing.ts";
 import {
   LYING_TILE,
   rowBox,
@@ -48,7 +49,7 @@ for (const view of SCREENS)
   test(`the table, the hand and the bar share the screen without overlapping: ${view.name}`, () => {
     const { composition, table, playbackHeight } = compose(view),
       { width, height } = view,
-      { layout, style } = view.screen,
+      { layout, style, scale, frame } = view.screen,
       { hand, hud, slots, playbackTop } = composition,
       { opponents } = DIMENSIONS[layout];
     for (const melds of [MELD_ROWS[0], MELD_ROWS[4]])
@@ -60,6 +61,12 @@ for (const view of SCREENS)
     assert.ok(hand.x >= 0 && hand.x + hand.w <= width + 0.5);
     assert.ok(hand.y + hand.h <= height);
     assert.ok(hand.start > hand.x);
+    if (layout === "desktop")
+      assert.equal(
+        hud.y + frame.top,
+        framingOf(view.screen).hudTop * scale,
+        "the dora stays at the top of the screen",
+      );
     if (layout === "desktop" && style === "modern") {
       assert.ok(playbackTop >= hand.y + hand.h);
       assert.ok(playbackTop + playbackHeight <= height);

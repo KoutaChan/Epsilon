@@ -47,7 +47,7 @@ export interface Screen {
   readonly sidebar: number;
   /** ドラ表示の牌の幅（px）。 */
   readonly doraTile: number;
-  /** ドラ表示を枠の端から離す長さ（px）。 */
+  /** ドラ表示を画面の左の端から離す長さ（px）。 */
   readonly hudInset: number;
   readonly scenario: ScenarioPlace;
   /** もしもの操作の欄と、編集の欄の縮尺。 */
@@ -156,7 +156,7 @@ export function layoutScreen(viewport: Viewport, style: TableStyle): Screen {
 
 /**
  * 画面に収まるいちばん大きい 16:9 の枠を、画面の下の端に付けて左右の真ん中に置く。画面の縦横の比が変わっても、枠の
- * 中の並びは変わらない。
+ * 中の卓と手牌の並びは変わらない。枠の外に余る所には卓の絵を続け、ドラ表示・もしもの操作・右の欄は画面の端に寄せる。
  */
 function desktopFrame(viewport: Viewport): Frame {
   const width = Math.min(

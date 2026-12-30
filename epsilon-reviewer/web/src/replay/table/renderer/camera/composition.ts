@@ -45,6 +45,7 @@ export interface Composition {
   readonly playbackTop: number;
   /** 縦の画面の、卓の下の一覧の上の端。 */
   readonly reviewTop: number;
+  /** ドラ表示の上の端。画面が枠より縦に長い分だけ、枠より上（負の値）に出る。 */
   readonly hudTop: number;
   /** ドラ表示の矩形。見えていなければ null。 */
   readonly hud: ScreenRect | null;
@@ -141,13 +142,12 @@ function compose(
     return { image, row, total, free, tableTop };
   }
 
-  const hudTopOf = (tableTop: number) =>
-    Math.max(
-      framing.hudTop * scale,
-      framing.hudAboveTable === null
-        ? 0
-        : tableTop - framing.hudAboveTable * scale,
-    );
+  const hudTopOf = (tableTop: number) => {
+    const highest = framing.hudTop * scale - frame.top;
+    return framing.hudAboveTable === null
+      ? highest
+      : Math.max(highest, tableTop - framing.hudAboveTable * scale);
+  };
   /** 牌を入れないドラ表示の矩形。 */
   const keepOut = (tableTop: number): KeepOut | null =>
     hud && {

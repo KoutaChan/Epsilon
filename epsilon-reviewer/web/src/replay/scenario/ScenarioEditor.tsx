@@ -16,8 +16,7 @@ export function ScenarioEditor() {
   const { selection, select } = useEditing();
   const spot = selection!;
   const element = useRef<HTMLElement>(null);
-  const floating = screen.layout === "desktop";
-  const place = useBesideSpot(element, spot, floating);
+  const place = useBesideSpot(element, spot, screen);
   const close = () => select(null);
   useDismiss(
     true,
@@ -31,7 +30,11 @@ export function ScenarioEditor() {
     <section
       ref={element}
       className="em-scenario-editor"
-      style={floating ? (place ?? { visibility: "hidden" }) : undefined}
+      style={
+        screen.layout === "desktop"
+          ? (place ?? { visibility: "hidden" })
+          : undefined
+      }
     >
       {isTileSpot(spot) ? (
         <TileEditor spot={spot} />

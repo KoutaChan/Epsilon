@@ -18,6 +18,9 @@ export const SCREENS = [
   [360, 640, "sidebar"],
   [390, 844, "modern"],
   [360, 640, "modern"],
+  // 枠の上に余る高さのある、縦に長めの画面。
+  [1440, 1000, "sidebar"],
+  [1440, 1000, "modern"],
 ].map(([width, height, style]) => {
   const screen = layoutScreen({ width, height }, style),
     { layout, frame, sidebar } = screen;

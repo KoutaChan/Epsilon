@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
  * 混ぜることはしない。貪欲な手が同値な打牌なら、組の中で切る方の手（{@link TwinDiscard}）を打つ。
  *
  * <p>受付の区分は 1 つだけ。まとめた推論は、バージョンのネットワークの方策（{@link NetworkPolicy}）にそのまま渡す。1 判断の評価
- * （{@link #evaluate}）は、1 行のバッチを排他制御の中で 1 判断ずつ通し、受付が満杯なら空くまで待つ。価値は s、確率は表示用の温度での
+ * （{@link #evaluate}）は、1 行のバッチにして通し、受付が満杯なら空くまで待つ。同時に呼んでよい。価値は s、確率は表示用の温度での
  * softmax(s/τ)。貪欲な手は、まとめた推論と同じ手で、s が最大の手（同点なら p0 の大きい手、それも同じなら番号の小さい手）を、切る方の手に
  * 替えたもの。
  */
@@ -32,17 +32,12 @@ public final class PrismPolicy implements BatchedPolicy {
   /** 確率を表示する温度 τ（効用の単位）。 */
   public static final double DISPLAY_TEMPERATURE = 0.002;
 
-  /** 1 判断のバッチが初めに確保する {@code long} の数。 */
-  private static final int SINGLE_LONGS = 64;
-
   private final NetworkPolicy network;
   private final Variant variant;
   private final String label;
   private final NetworkRuntime owned;
   private final TwinDiscard twinDiscard;
   private final ThreadLocal<Observation> readers;
-  private final ObservationBatch single;
-  private final Observation singleReader;
 
   /**
    * @param network バージョンのネットワークの方策（所有権を受け取る）
@@ -72,8 +67,6 @@ public final class PrismPolicy implements BatchedPolicy {
     this.owned = owned;
     this.twinDiscard = Objects.requireNonNull(twinDiscard, "twinDiscard");
     readers = ThreadLocal.withInitial(() -> new Observation(variant));
-    single = new ObservationBatch(variant, SINGLE_LONGS);
-    singleReader = new Observation(variant);
   }
 
   /** 開いた方策が実際に使う計算方法を返す。 */
@@ -150,7 +143,7 @@ public final class PrismPolicy implements BatchedPolicy {
   }
 
   @Override
-  public synchronized Evaluation evaluate(Observation observation) {
+  public Evaluation evaluate(Observation observation) {
     if (observation.variant() != variant) {
       throw new IllegalArgumentException(
           "Variant mismatch: expected " + variant + " but found " + observation.variant());
@@ -159,11 +152,11 @@ public final class PrismPolicy implements BatchedPolicy {
     if (n == 1) {
       return new Evaluation(new float[] {1}, new float[] {0}, 0);
     }
-    single.clear();
+    var single = new ObservationBatch(variant, observation.longs());
     int index = single.add(observation);
     var request =
         new PolicyRequest(
-            this, 0, 0, null, null, false, 0, single, index, singleReader.bind(single, index));
+            this, 0, 0, null, null, false, 0, single, index, readers.get().bind(single, index));
     while (true) {
       var attempt = network.tryAcquireIngress(0);
       if (attempt.acquired()) {

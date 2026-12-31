@@ -1,6 +1,8 @@
 /* 色の変数と、要素の基本の形。 */
 :root {
-  font-family: "Noto Sans JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
+  /* 画面の文に使う字体。どれも無い端末のために、使う所で system-ui や sans-serif を続ける。 */
+  --font: "Noto Sans JP", "Yu Gothic UI", Meiryo;
+  font-family: var(--font), system-ui, sans-serif;
   color-scheme: light dark;
   font-synthesis: none;
   background: var(--bg);
@@ -11,6 +13,10 @@
   @supports (height: 1dvh) {
     --vh: 1dvh;
   }
+}
+/* 日本語の字体に無い簡体字だけがほかの字体になり、字の太さがそろわなくなるので、中国語の字体を使う。 */
+:root:lang(zh) {
+  --font: "Noto Sans SC", "Microsoft YaHei UI";
 }
 /* 端末の設定によらずに、暗い色で出す部分。 */
 .always-dark {

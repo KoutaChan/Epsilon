@@ -27,9 +27,7 @@
   background: #0b203e;
   color: #edf4f9;
   font:
-    14px/20px "Noto Sans JP",
-    "Yu Gothic UI",
-    Meiryo,
+    14px/20px var(--font),
     sans-serif;
 }
 /* 要素の基本の形。部品の class の規則が勝つように、強さを上げずに書く。 */

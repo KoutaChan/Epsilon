@@ -237,7 +237,9 @@
     margin-top: 17px;
   }
 }
+/* 最終の点数。字の大きさと 1 行に並べる人数を、この欄の幅に合わせる。 */
 .history-scores {
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
 
@@ -253,7 +255,7 @@
   dl {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 20px;
+    gap: 16px 12px;
     margin: 8px 0 0;
   }
   dt {
@@ -265,30 +267,23 @@
   }
   dd {
     margin: 5px 0 0;
-    font-size: 24px;
+    font-size: min(24px, 5.4cqw);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.025em;
     white-space: nowrap;
   }
-  @media (max-width: 1050px) {
+  @container (max-width: 340px) {
     dl {
-      gap: 10px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     dd {
-      font-size: 21px;
+      font-size: min(24px, 11cqw);
     }
   }
   @media (max-width: 680px) {
-    dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px 20px;
-    }
     dt {
       font-size: 12px;
-    }
-    dd {
-      font-size: 24px;
     }
   }
 }

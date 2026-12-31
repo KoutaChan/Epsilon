@@ -35,7 +35,7 @@
   }
   @media (max-width: 680px) {
     gap: 8px;
-    padding: 16px 20px;
+    padding: 16px;
   }
   @media (max-height: 500px) and (min-width: 681px) {
     padding: 12px 24px;
@@ -43,6 +43,7 @@
 }
 .brand {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 13px;
 
@@ -90,18 +91,38 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 
-  /* 狭い画面では、設定の欄の絵と、ボタンの文字を外す。 */
+  /* 狭い画面では、卓の表示の名前が切れないように、その欄の絵を外し、言語の欄は絵だけにする。 */
   @media (max-width: 680px) {
     gap: 4px;
 
-    .setting-select {
+    > .setting-select {
+      min-width: 0;
+
       svg {
         display: none;
       }
       select {
-        max-width: 80px;
         padding-inline: 4px;
+      }
+    }
+    .language-control .setting-select {
+      position: relative;
+
+      svg {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        pointer-events: none;
+      }
+      select {
+        width: 40px;
+        appearance: none;
+        color: transparent;
+      }
+      option {
+        color: var(--muted);
       }
     }
     > button {
@@ -122,13 +143,16 @@
   &:hover {
     background: var(--field);
   }
+  /* 題名と設定の名前が 1 行に収まらない幅では、先にこの文字を外す。 */
+  @media (max-width: 860px) {
+    span {
+      display: none;
+    }
+  }
   @media (max-width: 680px) {
     justify-content: center;
     padding: 6px;
 
-    span {
-      display: none;
-    }
     svg {
       width: 19px;
     }

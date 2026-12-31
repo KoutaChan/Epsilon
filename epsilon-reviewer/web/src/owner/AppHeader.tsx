@@ -45,6 +45,7 @@ export function AppHeader({
           )}
           <button
             className="storage-button"
+            aria-label={t("storage.title")}
             onClick={() => setDialog("storage")}
           >
             <Info />

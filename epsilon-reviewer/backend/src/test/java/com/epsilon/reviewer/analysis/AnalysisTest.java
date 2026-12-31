@@ -20,12 +20,16 @@ import com.epsilon.reviewer.view.Step;
 import com.google.gson.stream.JsonWriter;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.testng.Assert;
@@ -171,23 +175,62 @@ public class AnalysisTest {
   }
 
   @Test
-  public void progressRisesToTheEndAndCanStopTheAnalysis() throws IOException {
+  public void progressRisesToTheEnd() {
     LoadedRecord record = TestRecords.load(Variant.TENHOU_4P, 0);
     List<Integer> reports = new ArrayList<>();
-    ReadDocument.analyze(record, new InputRecorder(record.variant()), reports::add);
+    ReadDocument.analyze(record, new InputRecorder(record.variant()), Runnable::run, reports::add);
     Assert.assertEquals(reports, reports.stream().sorted().toList());
     Assert.assertEquals(reports.getLast(), 99);
+  }
+
+  /** 取り消した後は、頼んであっても、まだ始まっていない判断を評価しない。 */
+  @Test
+  public void aStoppedAnalysisLeavesTheRestUnevaluated() {
+    LoadedRecord record = TestRecords.load(Variant.TENHOU_4P, 0);
     var model = new InputRecorder(record.variant());
+    Queue<Runnable> requested = new ArrayDeque<>();
     Assert.expectThrows(
         CancellationException.class,
         () ->
             ReadDocument.analyze(
                 record,
                 model,
+                requested::add,
                 percent -> {
-                  if (model.inputs.size() == 3) throw new CancellationException();
+                  requested.remove().run();
+                  if (model.inputs.size() == 6) throw new CancellationException();
                 }));
-    Assert.assertEquals(model.inputs.size(), 3);
+    Assert.assertFalse(requested.isEmpty());
+    requested.forEach(Runnable::run);
+    Assert.assertEquals(model.inputs.size(), 6);
+  }
+
+  /** 評価が届くのを待っている間も、取り消せる。 */
+  @Test(timeOut = 30_000)
+  public void anAnalysisCanBeStoppedWhileItWaits() {
+    var reports = new AtomicInteger();
+    Assert.expectThrows(
+        CancellationException.class,
+        () ->
+            ReadDocument.analyze(
+                TestRecords.load(Variant.TENHOU_4P, 0),
+                new InputRecorder(Variant.TENHOU_4P),
+                evaluation -> {},
+                percent -> {
+                  if (reports.incrementAndGet() == 10) throw new CancellationException();
+                }));
+  }
+
+  @Test
+  public void theDocumentDoesNotDependOnTheThreads() {
+    LoadedRecord record = TestRecords.load(Variant.TENHOU_4P, 0);
+    ReadDocument expected = ReadDocument.analyze(record, new InputRecorder(record.variant()));
+    var model = new InputRecorder(record.variant());
+    try (var threads = Executors.newFixedThreadPool(4)) {
+      ReadDocument document = ReadDocument.analyze(record, model, threads, percent -> {});
+      Assert.assertEquals(document.json(), expected.json());
+      Assert.assertEquals(model.inputs.size(), expected.decisions().size());
+    }
   }
 
   private static void assertTable(ReadDocument.Step step, String event, RecordTable table)

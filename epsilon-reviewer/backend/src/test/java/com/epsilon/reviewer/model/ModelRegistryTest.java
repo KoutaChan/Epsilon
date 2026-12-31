@@ -1,11 +1,20 @@
 package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.checkpoint.CheckpointFiles;
+import com.epsilon.agent.observe.Observation;
+import com.epsilon.agent.observe.ObservationBatch;
+import com.epsilon.agent.observe.ObservationWriter;
+import com.epsilon.agent.policy.Evaluation;
 import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.agent.policy.Series;
+import com.epsilon.mahjong.engine.Decisions;
+import com.epsilon.mahjong.engine.RuleWorkspace;
+import com.epsilon.mahjong.record.ReplayDriver;
+import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.reviewer.FixtureFamily;
 import com.epsilon.reviewer.Gate;
 import com.epsilon.reviewer.TestFolder;
+import com.epsilon.reviewer.TestRecords;
 import com.epsilon.reviewer.TestReviewer;
 import com.epsilon.reviewer.error.ErrorCode;
 import java.io.IOException;
@@ -15,6 +24,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.testng.Assert;
@@ -108,6 +119,41 @@ public class ModelRegistryTest {
     Assert.assertEquals(family.open.get(), 1);
     registry.acquire(B).close();
     Assert.assertEquals(family.open.get(), 1);
+  }
+
+  /** 返すのは、進んでいる評価が終わってから。返した後は評価しない。 */
+  @Test
+  public void aLeaseIsReturnedAfterItsEvaluations() throws Exception {
+    Observation decision = firstDecision();
+    var evaluating = new Gate();
+    family.evaluating = evaluating;
+    ModelLease lease = registry.acquire(A);
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      Future<Evaluation> evaluation = threads.submit(() -> lease.evaluate(decision));
+      evaluating.awaitArrival();
+      Future<?> returning = threads.submit(lease::close);
+      Assert.expectThrows(TimeoutException.class, () -> returning.get(100, TimeUnit.MILLISECONDS));
+      registry.closeIdle(-1);
+      Assert.assertEquals(family.open.get(), 1);
+      evaluating.open();
+      Assert.assertEquals(evaluation.get().probabilities().length, decision.legalActions());
+      returning.get();
+    }
+    registry.closeIdle(-1);
+    Assert.assertEquals(family.open.get(), 0);
+    Assert.expectThrows(IllegalStateException.class, () -> lease.evaluate(decision));
+  }
+
+  private static Observation firstDecision() {
+    var driver = new ReplayDriver(Variant.TENHOU_4P);
+    driver.start(
+        TestRecords.load(Variant.TENHOU_4P, 0).rounds().getFirst(),
+        new RuleWorkspace(Variant.TENHOU_4P));
+    Decisions decisions = driver.engine().decisions();
+    var batch = new ObservationBatch(Variant.TENHOU_4P, 256);
+    new ObservationWriter(Variant.TENHOU_4P)
+        .capture(driver.engine().view(decisions.seat(0)), decisions, 0, batch);
+    return new Observation(Variant.TENHOU_4P).bind(batch, 0);
   }
 
   @Test

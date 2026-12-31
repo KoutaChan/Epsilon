@@ -6,19 +6,18 @@ import com.epsilon.agent.policy.Evaluation;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /** 渡された O を覚えておくテスト用のモデル。手の価値は O の中身だけで決めるので、同じ O には同じ評価を返す。 */
 public final class InputRecorder implements ReviewModel {
   /** 渡された O の中身（呼ばれた順）。 */
-  public final List<long[]> inputs = new ArrayList<>();
+  public final List<long[]> inputs = Collections.synchronizedList(new ArrayList<>());
 
   private final Variant variant;
-  private final ObservationBatch batch;
 
   public InputRecorder(Variant variant) {
     this.variant = variant;
-    batch = new ObservationBatch(variant, 256);
   }
 
   /** 最後に渡された O。 */
@@ -28,10 +27,9 @@ public final class InputRecorder implements ReviewModel {
 
   @Override
   public Evaluation evaluate(Observation observation) {
-    batch.clear();
-    int row = batch.add(observation);
-    int start = batch.start(row);
-    long[] input = Arrays.copyOfRange(batch.words(), start, start + batch.longs(row));
+    var copy = new ObservationBatch(variant, observation.longs());
+    copy.add(observation);
+    long[] input = Arrays.copyOf(copy.words(), copy.longs(0));
     inputs.add(input);
     int count = observation.legalActions();
     float[] values = new float[count];

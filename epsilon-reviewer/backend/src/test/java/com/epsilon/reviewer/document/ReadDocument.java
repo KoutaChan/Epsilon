@@ -15,6 +15,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
 /**
  * 差分を順に当てて読んだ、解析結果の文書。
@@ -74,13 +75,15 @@ public record ReadDocument(JsonObject json, List<Step> steps) {
 
   /** 牌譜を解析して、できた文書を読む。 */
   public static ReadDocument analyze(LoadedRecord record, ReviewModel model) {
-    return analyze(record, model, percent -> {});
+    return analyze(record, model, Runnable::run, percent -> {});
   }
 
-  public static ReadDocument analyze(LoadedRecord record, ReviewModel model, Progress progress) {
+  /** @param evaluators 判断を評価するスレッド。{@code Runnable::run} なら、頼んだ所で判断の順に評価する */
+  public static ReadDocument analyze(
+      LoadedRecord record, ReviewModel model, Executor evaluators, Progress progress) {
     var out = new ByteArrayOutputStream();
     try (var writer = new ResultWriter(out, META, null, model.temperature())) {
-      Analysis.run(record, model, progress, writer);
+      Analysis.run(record, model, evaluators, progress, writer);
     } catch (IOException failure) {
       throw new UncheckedIOException(failure);
     }

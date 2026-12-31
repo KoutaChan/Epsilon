@@ -11,16 +11,16 @@ export const SCREENS = [
   [1920, 1080, "sidebar"],
   [1366, 768, "sidebar"],
   [844, 390, "sidebar"],
-  [1920, 1080, "modern"],
-  [1366, 768, "modern"],
-  [844, 390, "modern"],
+  [1920, 1080, "overlay"],
+  [1366, 768, "overlay"],
+  [844, 390, "overlay"],
   [390, 844, "sidebar"],
   [360, 640, "sidebar"],
-  [390, 844, "modern"],
-  [360, 640, "modern"],
+  [390, 844, "overlay"],
+  [360, 640, "overlay"],
   // 枠の上に余る高さのある、縦に長めの画面。
   [1440, 1000, "sidebar"],
-  [1440, 1000, "modern"],
+  [1440, 1000, "overlay"],
 ].map(([width, height, style]) => {
   const screen = layoutScreen({ width, height }, style),
     { layout, frame, sidebar } = screen;

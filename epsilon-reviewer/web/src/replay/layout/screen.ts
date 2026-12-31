@@ -31,9 +31,9 @@ export type ScenarioPlace = "table" | "tableSmall" | "bar" | "head";
  * 再生の画面の形。部品の並べ方は、配置と卓の見せ方の組で決まる。
  *
  * - desktop の sidebar: 卓の右の欄に、AI の候補・解析の指標・再生の操作を並べる。
- * - desktop の modern: 卓を画面いっぱいに映し、AI の候補を卓の左に重ね、操作バーを手前の手牌の下に置く。
+ * - desktop の overlay: 卓を画面いっぱいに映し、AI の候補を卓の左に重ね、操作バーを手前の手牌の下に置く。
  * - portrait の sidebar: 卓の下に、desktop の右の欄と同じ欄を並べる。
- * - portrait の modern: 卓の右上に再生の操作を重ね、卓の下に AI の候補か直近の行動の一覧を並べる。
+ * - portrait の overlay: 卓の右上に再生の操作を重ね、卓の下に AI の候補か直近の行動の一覧を並べる。
  */
 export interface Screen {
   readonly layout: Layout;
@@ -72,13 +72,13 @@ const SMALLEST_HEIGHT = Math.round(SMALLEST_WIDTH / DESKTOP_ASPECT);
 /** 縦の配置にする画面の幅の上限（px）。 */
 const PORTRAIT_WIDTH = 680;
 
-/** Modern の候補欄の右端（縮尺が 1 のときの px。review.css の .em-action-candidates の left と width の和）。 */
+/** Overlay の候補欄の右端（縮尺が 1 のときの px。review.css の .em-action-candidates の left と width の和）。 */
 const CANDIDATE_COLUMN_RIGHT = 204;
 /**
- * Modern で、卓の左右それぞれに空ける幅（縮尺が 1 のときの px）。左は候補欄と、その右の間。右も同じだけ空けて、卓と
+ * Overlay で、卓の左右それぞれに空ける幅（縮尺が 1 のときの px）。左は候補欄と、その右の間。右も同じだけ空けて、卓と
  * 操作バーを枠の真ん中に置く。
  */
-export const MODERN_SIDE = CANDIDATE_COLUMN_RIGHT + 12;
+export const OVERLAY_SIDE = CANDIDATE_COLUMN_RIGHT + 12;
 
 /**
  * もしもの操作と編集の欄の縮尺の下限と、右の欄の 1 行と小さい欄の縮尺。小さい画面でも、ボタンを指で押せる大きさを
@@ -177,7 +177,7 @@ function desktopFrame(viewport: Viewport): Frame {
 /**
  * 横長の画面で、もしもの操作を出す所。卓の右上の欄は、中の縮尺が下限より小さくならないので、枠が小さいほど卓に対して
  * 大きくなり、対面の手牌や下家の副露に掛かる。Sidebar では卓の右上の空きが狭いので、縮尺が下限になる枠では右の欄の中の
- * 1 行にする。Modern では卓の左右に空きがあるので、小さい枠でだけ、小さい欄にする。
+ * 1 行にする。Overlay では卓の左右に空きがあるので、小さい枠でだけ、小さい欄にする。
  */
 function desktopScenario(style: TableStyle, scale: number, small: boolean) {
   if (style === "sidebar")

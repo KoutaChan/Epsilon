@@ -67,7 +67,7 @@ export function LanguageSelect() {
 
 const STYLE_NAMES = {
   sidebar: "replay.tableStyleSidebar",
-  modern: "replay.tableStyleModern",
+  overlay: "replay.tableStyleOverlay",
 } as const satisfies Record<TableStyle, string>;
 
 /** PC の画面の卓の見せ方を選ぶ。 */

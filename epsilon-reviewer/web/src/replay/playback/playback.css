@@ -1,6 +1,6 @@
 /*
  * 再生の操作。--control はボタンの 1 辺、--glyph は絵の大きさ、--row・--body・--note はメニューの行の高さ・本文の文字・注の文字の
- * 大きさ。横長の Modern では、手前の手牌の下に横一列に並べる。
+ * 大きさ。横長の Overlay では、手前の手牌の下に横一列に並べる。
  */
 .em-playback {
   --control: calc(62 * var(--u));
@@ -322,9 +322,9 @@
   }
 }
 
-/* 横長の Modern の操作が、卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにする。 */
+/* 横長の Overlay の操作が、卓の左右に空ける幅の間に収まらない画面では、「戻る」「進む」の文字を外して矢印だけにする。 */
 @media (max-width: 669px) {
-  .is-desktop.is-modern .em-icon[data-step] {
+  .is-desktop.is-overlay .em-icon[data-step] {
     width: var(--control);
 
     .em-action-label {
@@ -430,8 +430,8 @@
   }
 }
 
-/* 縦の Modern では、画面の右上に 2 段に置き、メニューを下へ開く。局と視点だけの左下は空け、地を描かない。 */
-.is-portrait.is-modern .em-playback {
+/* 縦の Overlay では、画面の右上に 2 段に置き、メニューを下へ開く。局と視点だけの左下は空け、地を描かない。 */
+.is-portrait.is-overlay .em-playback {
   --control: 44px;
   --glyph: 24px;
   --row: 44px;

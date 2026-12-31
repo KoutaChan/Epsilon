@@ -1,6 +1,6 @@
 /*
  * 再生の画面の土台。画面の形は .em-device の class で分ける: 配置の is-desktop・is-portrait、卓の見せ方の
- * is-modern・is-sidebar、横に持った電話の is-small。部品の寸法は、画面の縮尺を掛けた長さ --u（縮尺が 1 のとき 1px）の
+ * is-overlay・is-sidebar、横に持った電話の is-small。部品の寸法は、画面の縮尺を掛けた長さ --u（縮尺が 1 のとき 1px）の
  * 倍数で書く。卓の上の座標は描画（renderer）が決め、変数で渡す。
  */
 .review-root {

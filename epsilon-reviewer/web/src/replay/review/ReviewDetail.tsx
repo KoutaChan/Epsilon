@@ -8,7 +8,7 @@ import { RecentEvents } from "./Events";
 import { StatisticsTable } from "./Statistics";
 
 /**
- * 卓の外に解析の内容を並べる欄。横長の画面では卓の右に、縦の画面では卓の下に置く。Modern の見せ方では、欄は結果の画面
+ * 卓の外に解析の内容を並べる欄。横長の画面では卓の右に、縦の画面では卓の下に置く。Overlay の見せ方では、欄は結果の画面
  * の間は隠れるので、押せなくする。
  */
 export function ReviewDetail() {
@@ -54,7 +54,7 @@ function Panel() {
   );
 }
 
-/** 縦の Modern の見せ方の一覧。もしもの間でなく、候補も無い位置では、直近の行動を出す。 */
+/** 縦の Overlay の見せ方の一覧。もしもの間でなく、候補も無い位置では、直近の行動を出す。 */
 function List() {
   const { active, candidates } = useReplay().scenario;
   if (!active && candidates.length === 0) return <RecentEvents />;

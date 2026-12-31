@@ -42,7 +42,7 @@
   "replay.nextMismatch": "Next mismatch",
   "replay.tableStyle": "Table style",
   "replay.tableStyleSidebar": "Sidebar",
-  "replay.tableStyleModern": "Modern",
+  "replay.tableStyleOverlay": "Overlay",
   "replay.hideNames": "Hide player names",
   "replay.position": "Replay position",
   "replay.positionValue": "{current} / {total}",

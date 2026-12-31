@@ -1,11 +1,11 @@
 import { deviceSetting } from "./deviceSetting.ts";
 
 /**
- * PC の画面の卓の見せ方。sidebar は卓の右の欄に AI の候補・解析の指標・再生の操作を並べ、modern は卓を画面
+ * PC の画面の卓の見せ方。sidebar は卓の右の欄に AI の候補・解析の指標・再生の操作を並べ、overlay は卓を画面
  * いっぱいに映して AI の候補を卓に重ねる。
  */
-export type TableStyle = "sidebar" | "modern";
-export const TABLE_STYLES: readonly TableStyle[] = ["sidebar", "modern"];
+export type TableStyle = "sidebar" | "overlay";
+export const TABLE_STYLES: readonly TableStyle[] = ["sidebar", "overlay"];
 export const tableStyle = deviceSetting("tableStyle", TABLE_STYLES, "sidebar");
 
 /** 損失の出し方。reward はモデルが学んだ報酬の単位、raw はモデルの出力の値のまま。 */

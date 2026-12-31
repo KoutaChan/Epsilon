@@ -246,7 +246,7 @@
 }
 
 /*
- * 横長の Modern で、卓の左に重ねる候補の欄。枠が画面の左右の真ん中にあっても、画面の左の端に寄せる。幅は、牌 4 枚と損失、
+ * 横長の Overlay で、卓の左に重ねる候補の欄。枠が画面の左右の真ん中にあっても、画面の左の端に寄せる。幅は、牌 4 枚と損失、
  * 「打牌（ツモ切り）」を 1 行に収める。
  */
 .em-action-candidates {
@@ -479,8 +479,8 @@
   }
 }
 
-/* 縦の Modern の一覧。候補の代わりに直近の行動を出すこともある。 */
-.is-portrait.is-modern .em-review-detail {
+/* 縦の Overlay の一覧。候補の代わりに直近の行動を出すこともある。 */
+.is-portrait.is-overlay .em-review-detail {
   overflow-y: auto;
   padding: 17px 20px 20px;
 

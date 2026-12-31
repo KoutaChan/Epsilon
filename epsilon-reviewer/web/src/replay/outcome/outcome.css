@@ -5,8 +5,8 @@
 .review-root:not([data-stage="table"]) {
   .em-dora-hud,
   .em-player-label,
-  .is-modern .em-playback,
-  .is-modern .em-review-detail {
+  .is-overlay .em-playback,
+  .is-overlay .em-review-detail {
     visibility: hidden;
   }
   .is-sidebar .em-review-detail:has(details[open]) {

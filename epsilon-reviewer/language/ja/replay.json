@@ -42,7 +42,7 @@
   "replay.nextMismatch": "次の不一致",
   "replay.tableStyle": "卓の表示",
   "replay.tableStyleSidebar": "サイドバー",
-  "replay.tableStyleModern": "モダン",
+  "replay.tableStyleOverlay": "オーバーレイ",
   "replay.hideNames": "プレイヤー名を隠す",
   "replay.position": "再生位置",
   "replay.positionValue": "{current} / {total}",

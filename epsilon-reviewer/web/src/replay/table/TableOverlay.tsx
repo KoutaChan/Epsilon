@@ -28,7 +28,7 @@ export function TableOverlay({ targets }: { targets: TableTargets | null }) {
       <DoraHud />
       {scenario.editing && targets && <ScenarioTargets targets={targets} />}
       <PlayerLabels />
-      {screen.layout === "desktop" && screen.style === "modern" && (
+      {screen.layout === "desktop" && screen.style === "overlay" && (
         <CandidateColumn />
       )}
       {scenario.active && screen.scenarioPanel && <ScenarioPanel />}

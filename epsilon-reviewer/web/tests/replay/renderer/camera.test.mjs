@@ -67,7 +67,7 @@ for (const view of SCREENS)
         framingOf(view.screen).hudTop * scale,
         "the dora stays at the top of the screen",
       );
-    if (layout === "desktop" && style === "modern") {
+    if (layout === "desktop" && style === "overlay") {
       assert.ok(playbackTop >= hand.y + hand.h);
       assert.ok(playbackTop + playbackHeight <= height);
     }

@@ -1,6 +1,6 @@
 import type { TableStyle } from "../../../../settings/settings.ts";
 import {
-  MODERN_SIDE,
+  OVERLAY_SIDE,
   type Layout,
   type Screen,
 } from "../../../layout/screen.ts";
@@ -117,14 +117,14 @@ const FRAMINGS: Readonly<
       bar: { below: "hand", gap: 0, reserved: false },
       surface: { framed: true, felt: null, weave: [3, 3], fill: true },
     },
-    modern: {
+    overlay: {
       ...DESKTOP,
       underHand: 0,
       // 上家の牌を候補欄に入れず、右も同じだけ空けて卓を真ん中に置く。手前の手牌の列は、候補欄に入るときだけ右へ
       // ずらし、画面の右の端の手前までに収める。
-      side: MODERN_SIDE,
-      handWidth: (width) => width - MODERN_SIDE - width * 0.05,
-      handInset: MODERN_SIDE,
+      side: OVERLAY_SIDE,
+      handWidth: (width) => width - OVERLAY_SIDE - width * 0.05,
+      handInset: OVERLAY_SIDE,
       bar: { below: "hand", gap: 7.5, reserved: true },
       // 牌の大きさが画面の高さで決まる横に長い画面で、卓が牌に比べて大きく映りすぎないよう、下の角までは広げない。
       surface: { framed: true, felt: null, weave: [3, 3], fill: false },
@@ -138,7 +138,7 @@ const FRAMINGS: Readonly<
       bottom: PORTRAIT_PANEL_HEIGHT,
       spare: 0,
     },
-    modern: PORTRAIT,
+    overlay: PORTRAIT,
   },
 };
 

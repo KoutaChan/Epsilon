@@ -42,7 +42,7 @@
   "replay.nextMismatch": "下一处不一致",
   "replay.tableStyle": "牌桌样式",
   "replay.tableStyleSidebar": "侧边栏",
-  "replay.tableStyleModern": "现代",
+  "replay.tableStyleOverlay": "叠加显示",
   "replay.hideNames": "隐藏玩家名称",
   "replay.position": "回放位置",
   "replay.positionValue": "{current} / {total}",

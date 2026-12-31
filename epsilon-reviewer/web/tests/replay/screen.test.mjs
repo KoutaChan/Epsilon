@@ -6,7 +6,7 @@ const screen = (width, height, style) => layoutScreen({ width, height }, style);
 
 test("only a tall narrow screen is laid out in portrait, and a phone held sideways is a small desktop", () => {
   const form = (width, height) => {
-    const { layout, small } = screen(width, height, "modern");
+    const { layout, small } = screen(width, height, "overlay");
     return small ? `small ${layout}` : layout;
   };
   assert.deepEqual(
@@ -30,7 +30,7 @@ test("only a tall narrow screen is laid out in portrait, and a phone held sidewa
 });
 
 test("the frame is the largest 16:9 box at the bottom of the screen, and a low screen keeps its width", () => {
-  const frame = (width, height) => screen(width, height, "modern").frame;
+  const frame = (width, height) => screen(width, height, "overlay").frame;
   assert.deepEqual(frame(1920, 1080), {
     width: 1920,
     height: 1080,
@@ -71,7 +71,7 @@ test("the frame is the largest 16:9 box at the bottom of the screen, and a low s
 
 test("the Sidebar column scales with the frame and leaves a phone's table wider than it is tall", () => {
   assert.equal(screen(1440, 810, "sidebar").sidebar, 340);
-  assert.equal(screen(1440, 810, "modern").sidebar, 0);
+  assert.equal(screen(1440, 810, "overlay").sidebar, 0);
   assert.equal(screen(390, 844, "sidebar").sidebar, 0);
   for (const [width, height] of [
     [844, 390],
@@ -96,7 +96,7 @@ test("the what-if controls open over the table while there is room and move besi
       [844, 390],
       [390, 844],
     ].flatMap((size) =>
-      ["sidebar", "modern"].map((style) => place(...size, style)),
+      ["sidebar", "overlay"].map((style) => place(...size, style)),
     ),
     ["table", "table", "bar", "table", "bar", "tableSmall", "head", "head"],
   );

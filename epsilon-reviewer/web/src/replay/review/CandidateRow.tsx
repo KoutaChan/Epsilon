@@ -83,7 +83,7 @@ export function CandidateRow({
   // 大明槓の後は嶺上のツモが分からないので、鳴いた後の打牌へ進めるのはチーとポンだけ。
   const follow = type === "CHI" || type === "PON" ? scenario.branchTo : null;
   const next = t("scenario.callNext", { action });
-  const overlay = screen.layout === "desktop" && screen.style === "modern";
+  const overlay = screen.layout === "desktop" && screen.style === "overlay";
   const figure = (
     <span className="em-choice-value" data-grade={grade}>
       {grade ? lossText(loss!) : rate}

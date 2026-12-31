@@ -274,7 +274,12 @@ public final class NetworkPolicy implements PolicyService {
         runtime,
         maxBatch,
         new BatchEncoder(
-            format, tokenBudget, BatchEncoder.Memory.DIRECT, false, params.agariOrder()),
+            format,
+            BatchPlan.Capacity.standard(format).limitRows(format, maxBatch),
+            tokenBudget,
+            BatchEncoder.Memory.DIRECT,
+            false,
+            params.agariOrder()),
         device -> EagerInference.load(model, device, precision));
   }
 
@@ -408,7 +413,7 @@ public final class NetworkPolicy implements PolicyService {
   }
 
   /**
-   * 全ての行を 1 つの区分で受け付ける。バッチは区分に依らず {@link BatchPlan.Capacity#standard} の容量で取り、行のイベント・遷移・手の
+   * 全ての行を 1 つの区分で受け付ける。バッチは区分に依らず同じ容量（{@link BatchPlan.Capacity}）で取り、行のイベント・遷移・手の
    * 実際の数で分ける。そのため鳴きの行を混ぜてよい（鳴きの行だけの小さな受付と、その待ちを作らない）。
    */
   @Override

@@ -1,0 +1,6 @@
+{
+  "desktop.exportTitle": "将解析结果保存到文件",
+  "desktop.exportFilter": "Epsilon 解析结果",
+  "desktop.directoryTitle": "选择解析结果的保存文件夹",
+  "desktop.startupFailure": "无法启动应用。"
+}

@@ -68,10 +68,14 @@ test("the system locale picks the closest language that is shipped", () => {
     ["en-US", "en"],
     ["en", "en"],
     ["ja-JP", "ja"],
+    ["zh-CN", "zh"],
+    ["zh", "zh"],
     ["fr-FR", "ja"],
     ["", "ja"],
   ])
     assert.equal(matchLanguage(locale, LANGUAGES), language, locale);
   assert.equal(LANGUAGES.get("en")["app.title"], "Epsilon AI Reviewer");
   assert.ok(LANGUAGES.get("en")["desktop.exportTitle"]);
+  assert.equal(LANGUAGES.get("zh")["app.title"], "Epsilon AI 复盘器");
+  assert.ok(LANGUAGES.get("zh")["desktop.exportTitle"]);
 });

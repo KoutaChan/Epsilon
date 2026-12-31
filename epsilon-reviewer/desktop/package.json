@@ -33,7 +33,8 @@
     ],
     "electronLanguages": [
       "ja",
-      "en-US"
+      "en-US",
+      "zh-CN"
     ],
     "extraResources": [
       {

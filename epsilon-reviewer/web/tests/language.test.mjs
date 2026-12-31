@@ -21,6 +21,7 @@ const { module: catalog } = await runnerImport("/src/language/catalog.ts", {
 });
 const ja = catalog.translator("ja");
 const en = catalog.translator("en");
+const zh = catalog.translator("zh");
 const read = async (path) =>
   JSON.parse(
     await readFile(new URL(`../../language/${path}`, import.meta.url), "utf8"),
@@ -30,11 +31,16 @@ test("the languages are the folders, and their messages are the screens' files",
   assert.deepEqual(catalog.languages, [
     { id: "en", name: "English" },
     { id: "ja", name: "日本語" },
+    { id: "zh", name: "简体中文" },
   ]);
   assert.throws(() => catalog.translator("fr"), RangeError);
   for (const file of ["shell", "replay", "mahjong", "errors"])
     for (const [key, message] of Object.entries(await read(`ja/${file}.json`)))
       assert.equal(ja(key), message);
+  assert.equal(zh("language.name"), "简体中文");
+  for (const file of ["shell", "replay", "mahjong", "errors"])
+    for (const [key, message] of Object.entries(await read(`zh/${file}.json`)))
+      assert.equal(zh(key), message);
   const [desktop] = Object.keys(await read("ja/desktop.json"));
   assert.equal(ja(desktop), desktop);
 });

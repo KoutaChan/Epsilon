@@ -1,6 +1,6 @@
 package com.epsilon.mahjong.engine;
 
-import com.epsilon.mahjong.rules.RoundStart;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.TileSet;
 import com.epsilon.mahjong.tile.Tiles;
@@ -46,7 +46,7 @@ public class ChanceLogTest {
       TileSet set = variant.tiles();
       RandomRound round = new RandomRound(variant);
       round.start(
-          RoundStart.first(variant),
+          RoundFixtures.first(variant),
           random.nextLong(),
           1,
           random.nextBoolean() ? DrawOrder.SEAT_STREAMS : DrawOrder.WALL_ORDER);
@@ -74,7 +74,7 @@ public class ChanceLogTest {
         Assert.assertEquals(
             total + round.chance.size() + Variant.HAND * variant.seats() + 1, set.size());
         Assert.assertEquals(round.wall.liveLeft(), 0);
-        round.deal(RoundStart.first(variant));
+        round.deal(RoundFixtures.first(variant));
       }
     }
   }

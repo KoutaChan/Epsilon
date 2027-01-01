@@ -1,7 +1,7 @@
 package com.epsilon.mahjong.engine;
 
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.mahjong.rules.RoundStart;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.Tiles;
 import java.util.Random;
@@ -16,7 +16,7 @@ public class SeatReaderTest {
     Random random = new Random(55);
     for (Variant variant : Variant.values()) {
       RandomRound round = new RandomRound(variant);
-      round.start(RoundStart.first(variant), random.nextLong(), 1, DrawOrder.SEAT_STREAMS);
+      round.start(RoundFixtures.first(variant), random.nextLong(), 1, DrawOrder.SEAT_STREAMS);
       for (int turn = 0; turn < 12 && round.turn(random); turn++) {
         for (int seat = 0; seat < variant.seats(); seat++) {
           assertView(round, new SeatReader(round.state, round.hands, round.decisions, seat));
@@ -28,7 +28,7 @@ public class SeatReaderTest {
   @Test
   public void anotherSeatsDrawIsShownWithoutItsTile() {
     RandomRound round = new RandomRound(Variant.TENHOU_4P);
-    round.start(RoundStart.first(Variant.TENHOU_4P), 9, 1, DrawOrder.WALL_ORDER);
+    round.start(RoundFixtures.first(Variant.TENHOU_4P), 9, 1, DrawOrder.WALL_ORDER);
     int drawn = round.wall.draw(0);
     round.hands[0].add(drawn);
     round.state.draw(0, drawn, false);
@@ -52,7 +52,7 @@ public class SeatReaderTest {
   @Test
   public void theDecisionKindComesFromTheSeatsSlot() {
     RandomRound round = new RandomRound(Variant.TENHOU_3P);
-    round.start(RoundStart.first(Variant.TENHOU_3P), 2, 1, DrawOrder.WALL_ORDER);
+    round.start(RoundFixtures.first(Variant.TENHOU_3P), 2, 1, DrawOrder.WALL_ORDER);
     round.decisions.open(2, EngineDecisionKind.NUKI_RESPONSE);
     round.decisions.add(Action.code(Action.Type.RON_AGARI));
     round.decisions.close(1);

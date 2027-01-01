@@ -1,6 +1,7 @@
 package com.epsilon.mahjong.engine;
 
 import com.epsilon.mahjong.action.Action;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.ArrayList;
@@ -32,7 +33,7 @@ final class EngineScene {
 
   /** 東 1 局から、全員が配給原点で始める。 */
   static EngineScene first(Variant variant) {
-    return new EngineScene(RoundStart.first(variant));
+    return new EngineScene(RoundFixtures.first(variant));
   }
 
   static EngineScene at(Variant variant, int round, int honba, int kyotaku, int... scores) {

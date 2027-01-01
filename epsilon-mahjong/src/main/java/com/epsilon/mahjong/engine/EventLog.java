@@ -40,6 +40,10 @@ public final class EventLog {
   private final byte[] river;
 
   private final byte[] riverSize;
+
+  /** 席ごとの、鳴き・暗槓・加槓・抜きの数。 */
+  private final byte[] calls;
+
   private int size;
   private int dahai;
   private int interruptions;
@@ -58,6 +62,7 @@ public final class EventLog {
     riichi = new boolean[capacity];
     river = new byte[variant.seats() * riverCapacity];
     riverSize = new byte[variant.seats()];
+    calls = new byte[variant.seats()];
   }
 
   /** イベントの数。次に足すイベントの番号でもある。 */
@@ -112,6 +117,11 @@ public final class EventLog {
     return interruptions;
   }
 
+  /** 指定した席の、鳴き・暗槓・加槓・抜きの数。 */
+  public int calls(int seat) {
+    return calls[seat];
+  }
+
   public int riverSize(int seat) {
     return riverSize[seat];
   }
@@ -131,6 +141,7 @@ public final class EventLog {
     dahai = 0;
     interruptions = 0;
     Arrays.fill(riverSize, (byte) 0);
+    Arrays.fill(calls, (byte) 0);
   }
 
   int appendDiscard(
@@ -170,6 +181,7 @@ public final class EventLog {
     }
     int event = next(EventKind.MELD, author);
     meld[event] = (short) meldId;
+    calls[author]++;
     interruptions++;
     return event;
   }
@@ -184,6 +196,7 @@ public final class EventLog {
     requirePon(author, kakan);
     int event = next(EventKind.KAKAN, author);
     meld[event] = (short) meldId;
+    calls[author]++;
     interruptions++;
     return event;
   }
@@ -194,6 +207,7 @@ public final class EventLog {
     }
     int event = next(EventKind.NUKI, author);
     tile[event] = Tiles.PEI;
+    calls[author]++;
     interruptions++;
     return event;
   }
@@ -213,6 +227,7 @@ public final class EventLog {
     System.arraycopy(other.riichi, 0, riichi, 0, riichi.length);
     System.arraycopy(other.river, 0, river, 0, river.length);
     System.arraycopy(other.riverSize, 0, riverSize, 0, riverSize.length);
+    System.arraycopy(other.calls, 0, calls, 0, calls.length);
     size = other.size;
     dahai = other.dahai;
     interruptions = other.interruptions;

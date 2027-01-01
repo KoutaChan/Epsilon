@@ -3,6 +3,7 @@ package com.epsilon.mahjong.engine;
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.action.Meld.AkaSource;
 import com.epsilon.mahjong.action.Meld.RelativeSource;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.mahjong.rules.Variant;
@@ -37,7 +38,7 @@ public class PublicStateTest {
     Assert.assertEquals(state.last().kind(), TurnEvent.Kind.NONE);
     Assert.assertThrows(
         IllegalArgumentException.class,
-        () -> state.start(table(RoundStart.first(Variant.TENHOU_4P))));
+        () -> state.start(table(RoundFixtures.first(Variant.TENHOU_4P))));
   }
 
   @Test
@@ -167,13 +168,13 @@ public class PublicStateTest {
     Random random = new Random(41);
     for (Variant variant : Variant.values()) {
       RandomRound round = new RandomRound(variant);
-      round.start(RoundStart.first(variant), random.nextLong(), 1, DrawOrder.WALL_ORDER);
+      round.start(RoundFixtures.first(variant), random.nextLong(), 1, DrawOrder.WALL_ORDER);
       for (int game = 0; game < 20; game++) {
         do {
           assertRecount(round.state);
           Assert.assertEquals(round.state.liveLeft(), round.wall.liveLeft());
         } while (round.turn(random));
-        round.deal(RoundStart.first(variant));
+        round.deal(RoundFixtures.first(variant));
       }
     }
   }
@@ -200,7 +201,7 @@ public class PublicStateTest {
 
   private static PublicState started(Variant variant) {
     PublicState state = new PublicState(variant);
-    state.start(table(RoundStart.first(variant)));
+    state.start(table(RoundFixtures.first(variant)));
     return state;
   }
 

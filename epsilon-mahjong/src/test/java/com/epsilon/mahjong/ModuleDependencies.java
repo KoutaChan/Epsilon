@@ -32,7 +32,7 @@ public final class ModuleDependencies {
         }
       }
     }
-    Assert.assertEquals(violations, List.of());
+    Assert.assertEquals(String.join("\n", violations), "");
   }
 
   public static void absentArtifacts(Set<String> forbidden) throws IOException {

@@ -40,6 +40,7 @@ public class EventLogTest {
     Assert.assertEquals(log.meld(1), pon, "the pon event keeps the pon after the kakan");
     Assert.assertEquals(log.dahai(), 3);
     Assert.assertEquals(log.interruptions(), 3);
+    assertCalls(log, 0, 2, 1, 0);
     Assert.assertThrows(IndexOutOfBoundsException.class, () -> log.kind(6));
   }
 
@@ -88,12 +89,14 @@ public class EventLogTest {
     Assert.assertEquals(log.tile(4), Tiles.PEI);
     Assert.assertEquals(log.dahai(), 4);
     Assert.assertEquals(log.interruptions(), 2);
+    assertCalls(log, 1, 0, 1);
     Assert.assertThrows(IndexOutOfBoundsException.class, () -> log.river(1, 1));
     log.clear();
     Assert.assertEquals(log.size(), 0);
     Assert.assertEquals(log.riverSize(0), 0);
     Assert.assertEquals(log.dahai(), 0);
     Assert.assertEquals(log.interruptions(), 0);
+    assertCalls(log, 0, 0, 0);
   }
 
   @Test
@@ -158,6 +161,12 @@ public class EventLogTest {
     Assert.assertEquals(log.riverSize(3), 0);
     Assert.assertThrows(
         IllegalArgumentException.class, () -> copy.copyFrom(new EventLog(Variant.TENHOU_3P)));
+  }
+
+  private static void assertCalls(EventLog log, int... calls) {
+    for (int seat = 0; seat < calls.length; seat++) {
+      Assert.assertEquals(log.calls(seat), calls[seat], "calls of seat " + seat);
+    }
   }
 
   private static void assertEvent(

@@ -50,6 +50,9 @@ final class Steps {
   /** いまの打牌に誰もロンしなかったら起きる途中流局。無ければ null。 */
   private AbortiveDraw abort;
 
+  /** 席ごとの最初の打牌の種類。{@link #abortIfPassed} が、途切れていない第一巡の終わりにだけ書く。 */
+  private final int[] firstDiscards;
+
   /** 鳴きで手から面子へ移す牌。{@link #calledTiles} がここに書く。 */
   private final int[] taken = new int[Tiles.COPIES];
 
@@ -65,6 +68,7 @@ final class Steps {
     }
     decisions = new Decisions(variant);
     window = new Window(variant);
+    firstDiscards = new int[seats];
   }
 
   PublicState state() {
@@ -381,6 +385,7 @@ final class Steps {
     decisions.copyFrom(other.decisions);
     window.copyFrom(other.window);
     System.arraycopy(other.taken, 0, taken, 0, taken.length);
+    System.arraycopy(other.firstDiscards, 0, firstDiscards, 0, firstDiscards.length);
     drawn = other.drawn;
     abort = other.abort;
   }
@@ -454,40 +459,25 @@ final class Steps {
    */
   private AbortiveDraw abortIfPassed() {
     EventLog events = state.events();
-    if (variant.aborts(AbortiveDraw.FOUR_WINDS) && sameWindRound(events)) {
-      return AbortiveDraw.FOUR_WINDS;
-    }
-    if (variant.aborts(AbortiveDraw.FOUR_RIICHI)
-        && events.riichi(events.size() - 1)
-        && Integer.bitCount(state.riichiMask()) == seats - 1) {
-      return AbortiveDraw.FOUR_RIICHI;
-    }
-    if (variant.aborts(AbortiveDraw.FOUR_KANS)
-        && state.kans() == Variant.MAX_KANS
-        && !oneSeatHoldsEveryKan()) {
-      return AbortiveDraw.FOUR_KANS;
-    }
-    return null;
-  }
-
-  /** 鳴き・槓の無いまま全員が 1 枚ずつ打ち、どれも同じ風なら true。 */
-  private boolean sameWindRound(EventLog events) {
-    if (events.interruptions() > 0 || events.dahai() != seats) {
-      return false;
-    }
-    int wind = events.tile(events.river(0, 0));
-    if (Tiles.Group.of(wind) != Tiles.Group.WIND) {
-      return false;
-    }
-    for (int seat = 1; seat < seats; seat++) {
-      if (events.tile(events.river(seat, 0)) != wind) {
-        return false;
+    if (events.interruptions() == 0 && events.dahai() == seats) {
+      for (int seat = 0; seat < seats; seat++) {
+        firstDiscards[seat] = events.tile(events.river(seat, 0));
       }
     }
-    return true;
+    return AbortiveDraw.afterDiscard(
+        variant,
+        events.interruptions(),
+        events.dahai(),
+        firstDiscards,
+        events.riichi(events.size() - 1),
+        Integer.bitCount(state.riichiMask()),
+        state.kans(),
+        state.kans() == Variant.MAX_KANS ? mostKans() : 0);
   }
 
-  private boolean oneSeatHoldsEveryKan() {
+  /** 1 つの席が持つ槓の数の最大。 */
+  private int mostKans() {
+    int most = 0;
     for (Hand hand : hands) {
       int kans = 0;
       for (int index = 0; index < hand.meldCount(); index++) {
@@ -495,11 +485,9 @@ final class Steps {
           kans++;
         }
       }
-      if (kans == state.kans()) {
-        return true;
-      }
+      most = Math.max(most, kans);
     }
-    return false;
+    return most;
   }
 
   /**

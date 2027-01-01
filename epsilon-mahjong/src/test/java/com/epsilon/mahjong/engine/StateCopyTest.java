@@ -1,5 +1,6 @@
 package com.epsilon.mahjong.engine;
 
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.Tiles;
@@ -21,7 +22,7 @@ public class StateCopyTest {
       for (int trial = 0; trial < 30; trial++) {
         RandomRound original = new RandomRound(variant);
         original.start(
-            RoundStart.first(variant),
+            RoundFixtures.first(variant),
             random.nextLong(),
             1 + trial,
             trial % 2 == 0 ? DrawOrder.SEAT_STREAMS : DrawOrder.WALL_ORDER);
@@ -59,7 +60,7 @@ public class StateCopyTest {
   private static void playIntoTheNextRound(RandomRound round, Random random) {
     round.finish(random);
     round.revealUra();
-    round.deal(RoundStart.first(round.variant));
+    round.deal(RoundFixtures.first(round.variant));
     for (int turn = 0; turn < 5; turn++) {
       round.turn(random);
     }
@@ -90,7 +91,7 @@ public class StateCopyTest {
     Workload(Variant variant) {
       round = new RandomRound(variant);
       copy = new RandomRound(variant);
-      start = RoundStart.first(variant);
+      start = RoundFixtures.first(variant);
       round.start(start, 17, 1, DrawOrder.SEAT_STREAMS);
       views = new SeatView[variant.seats()];
       for (int seat = 0; seat < views.length; seat++) {

@@ -27,6 +27,9 @@ public final class ShapeAnalyzer {
   private static final long HONOR_KINDS = Tiles.range(Tiles.TON, Tiles.CHUN);
   private static final long TERMINAL_MAN_KINDS = Tiles.bit(Tiles.M1) | Tiles.bit(Tiles.M9);
 
+  /** コードからキーを引く表の数（{@link #keyTable}）。 */
+  static final int KEY_TABLES = 3;
+
   /** 順子の先頭になれる種類（各色の 1〜7）。 */
   private static final long RUN_STARTS = runStarts();
 
@@ -116,16 +119,30 @@ public final class ShapeAnalyzer {
     int kokushi = kokushiDistance(hand);
     int best = Math.min(standard, Math.min(chiitoitsu, kokushi));
     if (out != null) {
-      out.shanten = best - 1;
-      out.standard = standard - 1;
-      out.chiitoitsu = chiitoitsu - 1;
-      out.kokushi = kokushi - 1;
-      out.concealed = hand.melds() == 0;
+      out.distances(standard, chiitoitsu, kokushi, hand.melds() == 0);
     }
     if (tenpaiOnly && best != 1) {
       return 0;
     }
-    long drawable = kinds & ~hand.full();
+    long drawable = drawable(hand);
+    long improving = specialImproving(hand, best, chiitoitsu, kokushi);
+    if (standard == best) {
+      long candidates = drawable & ~improving;
+      if (best == 1) {
+        candidates &= completions(hand.kinds());
+      }
+      improving |= standardImproving(hand, candidates, best, melds, man, pin, sou, honor);
+    }
+    return improving & drawable;
+  }
+
+  /** 引ける種類。ルールで使わない種類と、手に 4 枚ある種類を除く。 */
+  long drawable(HandShape hand) {
+    return kinds & ~hand.full();
+  }
+
+  /** 引くと、七対子か国士無双の足りない枚数が {@code best} 未満になる種類。引けない種類も含む。 */
+  static long specialImproving(HandShape hand, int best, int chiitoitsu, int kokushi) {
     long improving = 0;
     if (chiitoitsu == best) {
       improving |= hand.kinds() & ~hand.pairs();
@@ -137,14 +154,7 @@ public final class ShapeAnalyzer {
       boolean pair = (hand.pairs() & Tiles.TERMINALS_AND_HONORS) != 0;
       improving |= pair ? Tiles.TERMINALS_AND_HONORS & ~hand.kinds() : Tiles.TERMINALS_AND_HONORS;
     }
-    if (standard == best) {
-      long candidates = drawable & ~improving;
-      if (best == 1) {
-        candidates &= completions(hand.kinds());
-      }
-      improving |= standardImproving(hand, candidates, best, melds, man, pin, sou, honor);
-    }
-    return improving & drawable;
+    return improving;
   }
 
   /**
@@ -243,8 +253,24 @@ public final class ShapeAnalyzer {
     return terminalMan ? ShapeTables.terminalManKey(code) : ShapeTables.suitKey(code);
   }
 
+  /** ブロックのコードから、形の表を引くキーを返す。 */
+  int key(Block block, int code) {
+    if (block == Block.HONOR) {
+      return ShapeTables.honorKey(code);
+    }
+    return block == Block.MAN ? manKey(code) : ShapeTables.suitKey(code);
+  }
+
+  /** {@link #key} がキーを引く表の番号。番号とコードが同じなら、キーも同じになる。 */
+  int keyTable(Block block) {
+    if (block == Block.HONOR) {
+      return 1;
+    }
+    return block == Block.MAN && terminalMan ? 2 : 0;
+  }
+
   /** 七対子に足りない枚数。1 枚だけの種類には 1 枚ずつ足し、種類が 7 つに満たなければ新しい種類を 2 枚ずつ足す。 */
-  private static int chiitoitsuDistance(HandShape hand) {
+  static int chiitoitsuDistance(HandShape hand) {
     if (hand.melds() > 0) {
       return IMPOSSIBLE;
     }
@@ -252,7 +278,7 @@ public final class ShapeAnalyzer {
     return HandShape.SEVEN_PAIRS - Long.bitCount(hand.pairs()) + missingKinds;
   }
 
-  private static int kokushiDistance(HandShape hand) {
+  static int kokushiDistance(HandShape hand) {
     if (hand.melds() > 0) {
       return IMPOSSIBLE;
     }
@@ -261,7 +287,7 @@ public final class ShapeAnalyzer {
     return HandShape.MAX_SIZE - orphans - pair;
   }
 
-  private static void requireDrawable(HandShape hand) {
+  static void requireDrawable(HandShape hand) {
     if (hand.size() >= HandShape.MAX_SIZE) {
       throw new IllegalArgumentException("A hand of 14 tiles cannot draw: " + hand);
     }
@@ -300,7 +326,16 @@ public final class ShapeAnalyzer {
     private int chiitoitsu;
     private int kokushi;
     private boolean concealed;
-    private long improving;
+    long improving;
+
+    /** 3 つの形それぞれの足りない枚数から、向聴を書く。 */
+    void distances(int standard, int chiitoitsu, int kokushi, boolean concealed) {
+      shanten = Math.min(standard, Math.min(chiitoitsu, kokushi)) - 1;
+      this.standard = standard - 1;
+      this.chiitoitsu = chiitoitsu - 1;
+      this.kokushi = kokushi - 1;
+      this.concealed = concealed;
+    }
 
     /** 3 つの形のうち、最も小さい向聴。 */
     public int shanten() {
@@ -334,40 +369,5 @@ public final class ShapeAnalyzer {
             "A hand with melds has no seven pairs or thirteen orphans shape");
       }
     }
-
-    /**
-     * 結果を {@code long} 1 つに詰める（{@link ShapeCache} が覚える値）。下位 34 ビットが有効牌、その上に 4 ビットずつ通常の形・七対子・
-     * 国士無双の足りない枚数。面子のある手では七対子と国士無双の桁を 0 にする（作れないことは手の面子の数で分かる）。
-     */
-    long pack() {
-      long packed = improving | (long) (standard + 1) << STANDARD_SHIFT;
-      if (concealed) {
-        packed |=
-            (long) (chiitoitsu + 1) << CHIITOITSU_SHIFT | (long) (kokushi + 1) << KOKUSHI_SHIFT;
-      }
-      return packed;
-    }
-
-    /** {@link #pack} した値から、{@link ShapeAnalyzer#analyze} と同じ結果に戻す。 */
-    void unpack(long packed, boolean concealed) {
-      improving = packed & IMPROVING_MASK;
-      standard = (int) (packed >>> STANDARD_SHIFT & DISTANCE_MASK) - 1;
-      this.concealed = concealed;
-      if (concealed) {
-        chiitoitsu = (int) (packed >>> CHIITOITSU_SHIFT & DISTANCE_MASK) - 1;
-        kokushi = (int) (packed >>> KOKUSHI_SHIFT & DISTANCE_MASK) - 1;
-        shanten = Math.min(standard, Math.min(chiitoitsu, kokushi));
-      } else {
-        chiitoitsu = IMPOSSIBLE - 1;
-        kokushi = IMPOSSIBLE - 1;
-        shanten = standard;
-      }
-    }
-
-    private static final long IMPROVING_MASK = (1L << Tiles.KINDS) - 1;
-    private static final int STANDARD_SHIFT = Tiles.KINDS;
-    private static final int CHIITOITSU_SHIFT = STANDARD_SHIFT + 4;
-    private static final int KOKUSHI_SHIFT = CHIITOITSU_SHIFT + 4;
-    private static final long DISTANCE_MASK = 0xF;
   }
 }

@@ -2,10 +2,19 @@ package com.epsilon.mahjong.rules;
 
 import static com.epsilon.mahjong.rules.RoundOutcome.NO_SEAT;
 
+import java.util.Arrays;
+
 /** テスト用のヘルパー。卓と局の結果を作り、精算から次の局へ進めるまでを 1 回の呼び出しで行う。 */
-final class RoundFixtures {
+public final class RoundFixtures {
 
   private RoundFixtures() {}
+
+  /** 半荘の始め（東 1 局 0 本場、供託なし、全員が配給点）。 */
+  public static RoundStart first(Variant variant) {
+    int[] scores = new int[variant.seats()];
+    Arrays.fill(scores, variant.startPoints());
+    return new RoundStart(variant, 0, 0, 0, scores);
+  }
 
   /** 局の始まりの卓を作る。値は {@code RoundStart} の不変条件で確かめる。 */
   static TableState table(Variant variant, int round, int honba, int kyotaku, int... scores) {

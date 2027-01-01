@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  SEAT_SLOTS,
+  slottedSeats,
+} from "../../../src/replay/document/seats.ts";
 import { meets } from "../../../src/replay/table/renderer/camera/view.ts";
 import { DIMENSIONS } from "../../../src/replay/table/renderer/geometry/dimensions.ts";
 import { tileAreas } from "../../../src/replay/table/renderer/labels/areas.ts";
@@ -101,3 +105,53 @@ for (const seats of [4, 3])
       }
     }
   });
+
+/** 風の印の右に名前を並べた名札。付けた幅が中身より広ければ名前の右が空き、狭ければ名前が切れる。 */
+function namedTag(wind) {
+  const name = {
+      scrollWidth: 0,
+      offsetLeft: wind,
+      get offsetWidth() {
+        return Math.min(name.scrollWidth, tag.offsetWidth - wind);
+      },
+    },
+    tag = {
+      ...element(0),
+      get offsetWidth() {
+        return tag.style.width
+          ? parseFloat(tag.style.width)
+          : wind + name.scrollWidth;
+      },
+      querySelector: (selector) =>
+        selector === ".em-player-name" ? name : null,
+    };
+  return { tag, name };
+}
+
+test("the table keeps its size whichever seat is viewed", () => {
+  globalThis.getComputedStyle = () => ({ fontSize: "17px" });
+  // 長くて切る名前と、切っても残す 3 文字より短い名前が、左右の席に交互に来る。
+  const names = [140, 120, 20, 30];
+  for (const view of SCREENS) {
+    const { screen, width, height } = view,
+      tags = Object.fromEntries(SEAT_SLOTS.map((slot) => [slot, namedTag(30)])),
+      labels = createLabels({
+        board: { current: element(width, height) },
+        labels: Object.fromEntries(
+          SEAT_SLOTS.map((slot) => [slot, { current: tags[slot].tag }]),
+        ),
+        controls: new Set(),
+        candidates: { current: null },
+      }),
+      { fit, table } = compose(view);
+    const seen = [0, 1, 2, 3, 0].map((viewer) => {
+      for (const { slot, seat } of slottedSeats(viewer, names.length))
+        tags[slot].name.scrollWidth = names[seat];
+      const composition = fit({ tagRoom: labels.sideRoom(screen) });
+      labels.update(table, composition, screen);
+      return composition;
+    });
+    for (const composition of seen)
+      assert.ok(composition === seen[0], view.name);
+  }
+});

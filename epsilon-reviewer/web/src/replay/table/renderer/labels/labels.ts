@@ -35,15 +35,13 @@ const nameOf = (tag: HTMLElement) =>
 const riichiOf = (tag: HTMLElement) =>
   tag.querySelector<HTMLElement>(".em-player-riichi");
 
-/** 名札の、名前を切ったときの幅。名前が今切られていても、同じ幅になる。 */
+/** 名札の、名前を切ったときの幅。名札に前に付けた幅が残っていても、同じ幅になる。 */
 function shortestWidth(tag: HTMLElement, { width }: TagRule): number {
   if (width !== null) return width;
   const name = nameOf(tag);
   if (!name) return tag.offsetWidth;
   const letters = KEPT_LETTERS * parseFloat(getComputedStyle(name).fontSize);
-  return (
-    tag.offsetWidth - name.offsetWidth + Math.min(name.scrollWidth, letters)
-  );
+  return name.offsetLeft + Math.min(name.scrollWidth, letters);
 }
 
 /** 名札の左に出す「リーチ」の文字の幅と、名札との間。立直していないときも、見えない文字で測る。 */
@@ -71,7 +69,10 @@ function scenarioArea(
 }
 
 export interface Labels {
-  /** 上家と下家の名札が、列の外の端から要る幅（px）。左右の列の外に名札を収めない、縦の形では 0。 */
+  /**
+   * 上家と下家の名札が、列の外の端から要る幅（px）。見る席を変えても同じ幅になるよう、全ての席の名札で測る。左右の列の
+   * 外に名札を収めない、縦の形では 0。
+   */
   sideRoom(screen: Screen): number;
   /** 名札を置き、卓の左に重ねる候補欄の上の端を決める。名札は、画面か名札の幅が変わったときだけ置き直す。 */
   update(table: View, composition: Composition, screen: Screen): void;
@@ -163,7 +164,7 @@ export function createLabels(host: TableHost): Labels {
       if (layout !== "desktop") return 0;
       const { gap, tags } = TAG_RULES[layout];
       return Math.max(
-        ...(["west", "east"] as const).map((slot) =>
+        ...PLACEMENT_ORDER.map((slot) =>
           tagOf(slot).hidden
             ? 0
             : shortestWidth(tagOf(slot), tags[slot]) +

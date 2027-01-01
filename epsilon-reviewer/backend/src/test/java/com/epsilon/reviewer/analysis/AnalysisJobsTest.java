@@ -22,6 +22,7 @@ import com.epsilon.reviewer.store.StoredResult;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -48,7 +49,12 @@ public class AnalysisJobsTest {
         new ModelRegistry(
             ModelCatalog.load(reviewer.models, ModelFamilies.of(List.of(reviewer.family))), 1);
     store = ResultStore.open(reviewer.folder.path().resolve("jobs"));
-    jobs = new AnalysisJobs(records, models, store, new AnalysisSettings(1, 1, 0));
+    jobs = jobs(1, 1);
+  }
+
+  private AnalysisJobs jobs(int workers, int evaluators) {
+    return new AnalysisJobs(
+        records, models, store, new AnalysisSettings(workers, evaluators, 1, 0));
   }
 
   @AfterMethod(alwaysRun = true)
@@ -117,6 +123,25 @@ public class AnalysisJobsTest {
     Assert.assertEquals(finished(OWNER, running).status(), JobStatus.CANCELLED);
     Assert.assertEquals(store.history(OWNER), List.of());
     Assert.assertEquals(reviewer.folder.names("jobs/staging"), List.of());
+  }
+
+  /** 先に始まった解析が評価を待つ間も、空いているスレッドで次の解析が進む。 */
+  @Test
+  public void runningJobsShareTheEvaluationThreads() {
+    jobs.close();
+    jobs = jobs(2, 2);
+    var first = new Gate();
+    var reached = new AtomicBoolean();
+    reviewer.family.evaluating =
+        () -> {
+          if (reached.compareAndSet(false, true)) first.run();
+        };
+    JobId held = start(OWNER);
+    first.awaitArrival();
+    Assert.assertEquals(finished(OTHER, start(OTHER)).status(), JobStatus.COMPLETED);
+    Assert.assertEquals(jobs.snapshot(OWNER, held).status(), JobStatus.RUNNING);
+    first.open();
+    Assert.assertEquals(finished(OWNER, held).status(), JobStatus.COMPLETED);
   }
 
   @DataProvider

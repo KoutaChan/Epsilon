@@ -40,14 +40,15 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
  * 符号化（{@link Encoding}）のテスト。符号化は要求が運ぶ記録 O だけを読み、エンジンの局面（席のビュー・全体のビュー・エンジン・
  * その時点の判断）をフィールドに持たない。
  *
- * <p>新しいエンジンで打った半荘の判断の O を要求にして、まとめて符号化する。バッチのどの行も、同じ O を 1 行のバッチに書いた入力と
- * 同じになる。答えを書くと、要求ごとに合法手の数だけの σ が入る。
+ * <p>新しいエンジンで打った半荘の判断の O を要求にして、まとめて符号化する。どの容量でバッチに分けても、バッチのどの行も、同じ O を
+ * 1 行のバッチに書いた入力と同じになる。答えを書くと、要求ごとに合法手の数だけの σ が入る。
  */
 public class EncodingTest {
   private static final int GAMES = 3;
@@ -134,8 +135,14 @@ public class EncodingTest {
     assertThrows(IllegalStateException.class, encoder::borrow);
   }
 
-  @Test(timeOut = 300_000)
-  public void encodesOnlyTheCapturedObservations() {
+  @DataProvider
+  public Object[][] capacities() {
+    var standard = BatchPlan.Capacity.standard(FOUR_PLAYER);
+    return new Object[][] {{standard}, {standard.limitRows(FOUR_PLAYER, 8)}};
+  }
+
+  @Test(dataProvider = "capacities", timeOut = 300_000)
+  public void encodesOnlyTheCapturedObservations(BatchPlan.Capacity capacity) {
     List<long[]> rows = new ArrayList<>();
     for (int game = 0; game < GAMES; game++) {
       rows.addAll(PolicyRequests.observations(31 + game, TableWalk.Policy.CALLS, PER_GAME));
@@ -149,7 +156,14 @@ public class EncodingTest {
       expected[row] = oneRow.tokenize(request.recordWords(), request.recordBase());
     }
 
-    var encoder = new BatchEncoder(FOUR_PLAYER, BatchEncoder.UNBOUNDED, BatchEncoder.Memory.DIRECT);
+    var encoder =
+        new BatchEncoder(
+            FOUR_PLAYER,
+            capacity,
+            BatchEncoder.UNBOUNDED,
+            BatchEncoder.Memory.DIRECT,
+            false,
+            AgariOrder.Mode.LEGACY);
     Encoding encoding = encoder.acquire(requests);
     try {
       encoder.encode(encoding, null).join();
@@ -158,6 +172,7 @@ public class EncodingTest {
       for (Encoding.Chunk chunk : encoding.chunks()) {
         HostBatch batch = chunk.batch().input();
         BatchPlan plan = batch.plan();
+        assertTrue(plan.rows() <= capacity.rows(), plan.rows() + " rows in " + capacity);
         for (int row = 0; row < plan.rows(); row++) {
           served[at++] = RowTokens.row(batch, row);
         }

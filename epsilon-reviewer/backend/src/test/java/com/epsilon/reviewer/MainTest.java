@@ -51,7 +51,7 @@ public class MainTest {
     Assert.assertEquals(
         TestReviewer.SETTINGS,
         new ReviewerSettings(
-            new ReviewerSettings.Server(2, 60, 120, 512), new AnalysisSettings(1, 16, 24)));
+            new ReviewerSettings.Server(2, 60, 120, 512), new AnalysisSettings(4, null, 16, 24)));
   }
 
   @DataProvider
@@ -81,6 +81,7 @@ public class MainTest {
       {"--origin", "http://user@reviewer.test"},
       {"--prot", "8097"},
       {"--set", "analysis.workers=0"},
+      {"--set", "analysis.evaluators=0"},
       {"--set", "server.maxConection=8"}
     };
   }

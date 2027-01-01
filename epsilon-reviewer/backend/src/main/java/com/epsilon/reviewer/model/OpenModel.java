@@ -8,7 +8,6 @@ import com.epsilon.reviewer.error.ReviewerException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,7 +17,6 @@ final class OpenModel {
 
   final RegisteredModel registered;
   private final FutureTask<Policy> policy;
-  private final ReentrantLock evaluation = new ReentrantLock(true);
 
   /** 貸し出している数。 */
   int leases;
@@ -55,14 +53,8 @@ final class OpenModel {
     return policy.state() == Future.State.FAILED;
   }
 
-  /** 1 つの判断を評価する。ほかの評価が終わるのを、来た順に待つ。 */
   Evaluation evaluate(Observation observation) {
-    evaluation.lock();
-    try {
-      return policy.resultNow().evaluate(observation);
-    } finally {
-      evaluation.unlock();
-    }
+    return policy.resultNow().evaluate(observation);
   }
 
   /** 価値から表示の確率を作る温度。models.json に書いた値か、無ければ方策の値。価値を返さないモデルでは null。 */

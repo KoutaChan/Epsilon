@@ -87,6 +87,22 @@ public final class BatchPlan {
     public static Capacity standard(InputFormat format) {
       return new Capacity(ROWS, TOKENS - format.fixedTokens() * ROWS, 98_304, 131_072);
     }
+
+    /**
+     * 行の上限を {@code limit} に絞り、ほかの上限も、最も大きい行が {@code limit} 行並ぶときの数まで縮める。どの上限も今より大きくはしない。
+     *
+     * @param format 入力の形式
+     * @param limit 行の上限
+     */
+    public Capacity limitRows(InputFormat format, int limit) {
+      int kept = Math.min(rows, limit);
+      return new Capacity(
+          kept,
+          (int)
+              Math.max(Limits.MAX_EVENT_TOKENS, Math.min(events, (long) kept * format.maxEvents())),
+          (int) Math.min(transitions, (long) kept * Limits.MAX_TRANSITIONS),
+          (int) Math.min(actions, (long) kept * Limits.MAX_LEGAL_ACTIONS));
+    }
   }
 
   /**

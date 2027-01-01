@@ -6,7 +6,7 @@ import java.util.concurrent.CancellationException;
 @FunctionalInterface
 public interface Progress {
   /**
-   * 判断を評価する前と、イベントを書いた後に呼ぶ。
+   * 判断の評価を待つ間と、イベントを書いた後に、繰り返し呼ぶ。
    *
    * @param percent 進み具合（0〜99 %）
    * @throws CancellationException 解析が取り消された

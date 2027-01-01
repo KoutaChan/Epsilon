@@ -21,6 +21,7 @@ import com.epsilon.reviewer.model.ModelRegistry;
 import com.epsilon.reviewer.record.LoadedRecord;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.testng.Assert;
@@ -79,7 +80,7 @@ public class PrismReviewTest {
     return new Object[][] {{FOUR}, {THREE}};
   }
 
-  /** 候補は損失 0 の手から、損失の小さい順に並ぶ。変更の無いもしもは、解析と同じ答えになる。 */
+  /** 候補は損失 0 の手から、損失の小さい順に並ぶ。評価するスレッドの数は、文書を変えない。 */
   @Test(groups = "native", dataProvider = "keys")
   public void aCheckpointReviewsEveryDecision(ModelKey key) {
     try (ModelLease model = models.acquire(key)) {
@@ -90,6 +91,10 @@ public class PrismReviewTest {
         List<Float> losses = decision.values();
         Assert.assertEquals(losses.getFirst(), 0f);
         Assert.assertEquals(losses, losses.stream().sorted().toList());
+      }
+      try (var threads = Executors.newFixedThreadPool(4)) {
+        Assert.assertEquals(
+            ReadDocument.analyze(record, model, threads, percent -> {}).json(), document.json());
       }
     }
   }

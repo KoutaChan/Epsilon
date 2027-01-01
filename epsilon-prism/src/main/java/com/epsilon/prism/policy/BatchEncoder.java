@@ -27,7 +27,7 @@ import java.util.function.IntFunction;
  * 要求を出す側が済ませている。O にリーダーを付ける処理と符号化は、符号化のプールで範囲ごとに並列に行う。この 2 つの間に、バッチの
  * 計画を 1 つのスレッドで立てる。CPU のネットワーク（プールなし）では、全てを呼び出しスレッドで行う。
  *
- * <p>専用カーネルの入力とページ配置は受付とスロットの数に合わせて先に確保する。各受付の分割は {@link BatchPlan.Capacity#standard} の上限を使う。入力の形式の
+ * <p>専用カーネルの入力とページ配置は受付とスロットの数に合わせて先に確保する。各受付は、作るときに渡したバッチの容量で分ける。入力の形式の
  * 1 行のライターは、符号化のスレッドごとに 1 つ持つ（O のリーダーは {@link Encoding} が行ごとに持つ）。
  */
 final class BatchEncoder implements AutoCloseable {
@@ -106,6 +106,19 @@ final class BatchEncoder implements AutoCloseable {
       Memory memory,
       boolean eventPages,
       AgariOrder.Mode agariOrder) {
+    this(format, BatchPlan.Capacity.standard(format), budget, memory, eventPages, agariOrder);
+  }
+
+  /**
+   * @param capacity 1 つのバッチの容量。先に確保しない作業領域は、受付ごとにこの大きさで確保する
+   */
+  BatchEncoder(
+      InputFormat format,
+      BatchPlan.Capacity capacity,
+      int budget,
+      Memory memory,
+      boolean eventPages,
+      AgariOrder.Mode agariOrder) {
     if (eventPages && !format.eventsSettleOnPublication()) {
       throw new IllegalArgumentException("event pages require immutable public event columns");
     }
@@ -115,7 +128,7 @@ final class BatchEncoder implements AutoCloseable {
       throw new IllegalArgumentException("token budget cannot hold the longest row: " + budget);
     }
     this.format = format;
-    capacity = BatchPlan.Capacity.standard(format);
+    this.capacity = capacity;
     this.budget = budget;
     pinned =
         memory == Memory.PINNED
@@ -149,15 +162,7 @@ final class BatchEncoder implements AutoCloseable {
       var inputs = new ArrayList<HostInputs>();
       for (int remaining = maxRows; remaining > 0; remaining -= minimumRows) {
         int rows = Math.min(remaining, Math.min(capacity.rows(), budget / format.fixedTokens()));
-        var limits =
-            new BatchPlan.Capacity(
-                rows,
-                (int)
-                    Math.max(
-                        Limits.MAX_EVENT_TOKENS, Math.min(capacity.events(), (long) rows * events)),
-                (int) Math.min(capacity.transitions(), (long) rows * Limits.MAX_TRANSITIONS),
-                (int) Math.min(capacity.actions(), (long) rows * Limits.MAX_LEGAL_ACTIONS));
-        inputs.add(allocate(limits));
+        inputs.add(allocate(capacity.limitRows(format, rows)));
       }
       encodings.add(
           new Encoding(format, inputs::get, eventPages ? pageBatches::get : null, agariOrder));

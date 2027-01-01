@@ -15,8 +15,8 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 /**
- * 判断を評価する。解析ももしもも、方策を呼ぶのはここだけ。方策に渡す O は、判断する席から見える卓だけで作る。O の作業領域を持つので、同時に
- * 使えるのは 1 つのスレッドだけ。
+ * 判断からモデルに渡す O を作り、モデルの評価から候補を作る。解析ももしもも、ここを通る。O は、判断する席から見える卓だけで作る。O の作業領域を持つので、
+ * 同時に使えるのは 1 つのスレッドだけ。
  */
 public final class DecisionEvaluator {
   /** O の作業領域として初めに用意する long の数。足りなければ広がる。 */
@@ -42,15 +42,30 @@ public final class DecisionEvaluator {
   }
 
   /**
-   * 合法手を評価し、良い順に並べる。同じ値の手はモデルが貪欲に選ぶ手を先にし、ほかは合法手の順を保つ。
+   * 判断の O を作り、バッチの末尾に足す。
    *
    * @param slot 判断する席が {@code decisions} の何番目か
-   * @param recorded 牌譜の手が合法手の何番目か。牌譜から分からなければ -1
    */
+  public void capture(SeatView view, Decisions decisions, int slot, ObservationBatch into) {
+    observations.capture(view, decisions, slot, into);
+  }
+
+  /** 1 つの判断をその場で評価する。引数は {@link #rank} と同じ。 */
   public EvaluatedDecision evaluate(SeatView view, Decisions decisions, int slot, int recorded) {
     batch.clear();
     observation.bind(batch, observations.capture(view, decisions, slot, batch));
-    Evaluation evaluation = model.evaluate(observation);
+    return rank(model.evaluate(observation), view, decisions, slot, recorded);
+  }
+
+  /**
+   * 評価した合法手を良い順に並べる。同じ値の手はモデルが貪欲に選ぶ手を先にし、ほかは合法手の順を保つ。
+   *
+   * @param evaluation この判断の評価
+   * @param slot 判断する席が {@code decisions} の何番目か
+   * @param recorded 牌譜の手が合法手の何番目か。牌譜から分からなければ -1
+   */
+  public EvaluatedDecision rank(
+      Evaluation evaluation, SeatView view, Decisions decisions, int slot, int recorded) {
     if ((evaluation.values() != null) != model.valued())
       throw new IllegalStateException("The model does not evaluate as it declares.");
     float[] values = model.valued() ? losses(evaluation.values()) : evaluation.probabilities();

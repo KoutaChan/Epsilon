@@ -24,7 +24,12 @@ import com.epsilon.prism.run.Snapshot;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.testng.Assert;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
@@ -96,6 +101,21 @@ public class PolicyEntryTest {
     try (Policy policy =
         open(snapshot, new PolicyOptions("cpu", Precision.FLOAT32, 8, Kernels.NATIVE))) {
       Assert.assertFalse(values(policy, 2).isEmpty());
+    }
+  }
+
+  /** 同時に頼んでも、答えは 1 つずつ頼んだときとビットまで同じ。 */
+  @Test(timeOut = 300_000)
+  public void concurrentCallersGetTheSameAnswers() throws Exception {
+    try (Policy policy =
+            open(snapshot, new PolicyOptions("cpu", Precision.FLOAT32, 8, Kernels.EAGER));
+        ExecutorService callers = Executors.newFixedThreadPool(4)) {
+      float[][] alone = values(policy, 24).toArray(float[][]::new);
+      List<Future<float[][]>> answers =
+          callers.invokeAll(
+              Collections.nCopies(4, () -> values(policy, 24).toArray(float[][]::new)));
+      for (Future<float[][]> answer : answers)
+        Assert.assertTrue(Arrays.deepEquals(answer.get(), alone));
     }
   }
 

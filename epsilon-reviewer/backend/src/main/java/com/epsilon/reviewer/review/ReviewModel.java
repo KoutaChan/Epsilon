@@ -4,7 +4,7 @@ import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.policy.Evaluation;
 import com.epsilon.mahjong.rules.Variant;
 
-/** 判断を評価するモデル。モデルの開き方や貸し借りは、このインターフェースの外で扱う。 */
+/** 判断を評価するモデル。評価は同時に頼んでよい。モデルの開き方や貸し借りは、このインターフェースの外で扱う。 */
 public interface ReviewModel {
   /** モデルが読む牌譜のルール。 */
   Variant variant();

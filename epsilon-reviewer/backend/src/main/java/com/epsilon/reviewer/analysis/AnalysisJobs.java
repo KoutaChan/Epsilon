@@ -24,6 +24,8 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -31,7 +33,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 解析ジョブを順に実行する。終わっていないジョブはオーナーごとに 1 つまで。預けてある牌譜を受け取り、文書をストリームで書いて、元の牌譜と一緒に保存する。
+ * 解析ジョブを、決まった数まで同時に実行し、残りは順に待たせる。終わっていないジョブはオーナーごとに 1 つまで。預けてある牌譜を受け取り、文書を
+ * ストリームで書いて、元の牌譜と一緒に保存する。
  */
 public final class AnalysisJobs implements AutoCloseable {
   private static final Logger LOG = LoggerFactory.getLogger(AnalysisJobs.class);
@@ -42,6 +45,9 @@ public final class AnalysisJobs implements AutoCloseable {
   private final Duration retention;
   private final Map<JobId, Job> jobs = new ConcurrentHashMap<>();
   private final ThreadPoolExecutor workers;
+
+  /** 判断を評価するスレッド。進んでいる全ての解析で分け合い、頼まれた順に評価するので、先に始まった解析から終わる。 */
+  private final ExecutorService evaluators;
 
   /** 順番を待つか、実行中の仕事。 */
   private record Task(Job job, Runnable work) implements Runnable {
@@ -65,6 +71,10 @@ public final class AnalysisJobs implements AutoCloseable {
             TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(settings.queue()),
             Thread.ofPlatform().name("reviewer-analysis-", 1).factory());
+    evaluators =
+        Executors.newFixedThreadPool(
+            settings.evaluationThreads(),
+            Thread.ofPlatform().name("reviewer-evaluation-", 1).factory());
   }
 
   /**
@@ -124,6 +134,7 @@ public final class AnalysisJobs implements AutoCloseable {
       jobs.values().forEach(Job::requestCancel);
     }
     workers.close();
+    evaluators.close();
   }
 
   private Job owned(OwnerId owner, JobId id) {
@@ -164,7 +175,7 @@ public final class AnalysisJobs implements AutoCloseable {
               prepared.record().summary());
       try (var writer =
           new ResultWriter(draft.document(), meta, model.reward(), model.temperature())) {
-        Analysis.run(prepared.record(), model, job, writer);
+        Analysis.run(prepared.record(), model, evaluators, job, writer);
       }
       job.enter(JobStatus.SAVING);
       draft.commit(meta, prepared.source());

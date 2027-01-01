@@ -3,6 +3,7 @@ package com.epsilon.agent.observe;
 import com.epsilon.agent.observe.codec.AkaMask;
 import com.epsilon.agent.observe.codec.BitField;
 import com.epsilon.agent.observe.codec.BitLayout;
+import com.epsilon.agent.observe.codec.BitLayout.Slot;
 import com.epsilon.agent.observe.codec.SchemaDigest;
 import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.action.ActionSection;
@@ -21,8 +22,6 @@ import com.epsilon.mahjong.score.WinContext;
 import com.epsilon.mahjong.tile.Tiles;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Function;
 
 /**
@@ -107,6 +106,18 @@ public final class ObservationSchema {
   final BitLayout<LegalBits> legal;
   final BitLayout<CallDiscardBits> callDiscard;
   final BitLayout<WinBits> win;
+
+  /** イベントの記録のフィールドの場所。種類と席は全てのイベントに、面子は副露に、ほかは打牌にある。 */
+  final Slot eventKind;
+
+  final Slot eventAuthor;
+  final Slot eventMeld;
+  final Slot discardTile;
+  final Slot discardAka;
+  final Slot discardTsumogiri;
+  final Slot discardRiichi;
+  final Slot discardCalledBy;
+
   final Vocabulary<EngineDecisionKind> decisionKinds;
   final Vocabulary<LastEvent> lastEvents;
   final Vocabulary<TurnEvent.KanKind> kanKinds;
@@ -129,6 +140,14 @@ public final class ObservationSchema {
     if (discard.units() != event.units() || meld.units() != event.units()) {
       throw new IllegalStateException("Event records of each kind must have the same length");
     }
+    eventKind = event.slot(EventBits.KIND);
+    eventAuthor = event.slot(EventBits.AUTHOR);
+    eventMeld = meld.slot(MeldBits.MELD);
+    discardTile = discard.slot(DiscardBits.TILE);
+    discardAka = discard.slot(DiscardBits.AKA);
+    discardTsumogiri = discard.slot(DiscardBits.TSUMOGIRI);
+    discardRiichi = discard.slot(DiscardBits.RIICHI);
+    discardCalledBy = discard.slot(DiscardBits.CALLED_BY);
     decisionKinds = vocabulary(HeaderBits.DECISION_KIND, EngineDecisionKind.class);
     lastEvents = vocabulary(HeaderBits.LAST_EVENT, LastEvent.class);
     kanKinds = vocabulary(HeaderBits.LAST_KAN_KIND, TurnEvent.KanKind.class);
@@ -140,22 +159,6 @@ public final class ObservationSchema {
 
   public static ObservationSchema of(Variant variant) {
     return BY_VARIANT[variant.ordinal()];
-  }
-
-  /**
-   * フィンガープリントから、O を読むルールを決める。コホートやスナップショットに書いたフィンガープリントを渡す。
-   *
-   * @param fingerprint {@link #fingerprint} の値
-   * @return フィンガープリントが合うルール。どのルールの O とも合わなければ空
-   */
-  public static Optional<Variant> variantOf(String fingerprint) {
-    Objects.requireNonNull(fingerprint, "fingerprint");
-    for (ObservationSchema schema : BY_VARIANT) {
-      if (schema.fingerprint.equals(fingerprint)) {
-        return Optional.of(schema.variant);
-      }
-    }
-    return Optional.empty();
   }
 
   public Variant variant() {
@@ -287,6 +290,15 @@ public final class ObservationSchema {
       throw new IllegalArgumentException("No fu code for " + fu + " fu at " + han + " han");
     }
     return fu / FU_UNIT;
+  }
+
+  /** {@link #encodeFu} のコードを符に戻す。 */
+  static int decodeFu(int code) {
+    return switch (code) {
+      case PINFU_TSUMO_CODE -> PINFU_TSUMO_FU;
+      case CHIITOITSU_CODE -> CHIITOITSU_FU;
+      default -> code * FU_UNIT;
+    };
   }
 
   private int longs(Section section, long[] words, int base) {

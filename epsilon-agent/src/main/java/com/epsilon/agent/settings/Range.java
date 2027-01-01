@@ -6,7 +6,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * 数の範囲。数のコンポーネントの型か、配列・テーブルの要素の型に付ける（{@code Map<DecisionClass, @Range(min = 0, max = 1) Double>}）。
+ * 数の範囲。数のコンポーネントの型か、配列・テーブルの要素の型に付ける（{@code List<@Range(min = 1) Integer>}）。
  * 書かない側の端は制限しない。
  */
 @Retention(RetentionPolicy.RUNTIME)

@@ -4,6 +4,7 @@ import com.epsilon.agent.run.ControlRequest;
 import com.epsilon.agent.run.ControlRequests;
 import com.epsilon.agent.run.Request;
 import com.epsilon.agent.run.RunDirectory;
+import com.epsilon.agent.run.RunKind;
 import com.epsilon.agent.settings.InvalidSetting;
 import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
@@ -12,6 +13,7 @@ import com.epsilon.agent.settings.SettingsException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,7 +33,11 @@ public sealed interface ControlCommand extends BuiltinCommand {
   @Override
   default Outcome run(Context<Record> context) throws Exception {
     context.requireNoLayers();
-    return Submission.submit(new RunDirectory(run()), toRequest());
+    Request request = toRequest();
+    if (request instanceof Request.Pause(String before) && before != null) {
+      Submission.requireStep(context.application(), before);
+    }
+    return Submission.submit(new RunDirectory(run()), request);
   }
 
   /** 要求を置く手続き。 */
@@ -40,6 +46,20 @@ public sealed interface ControlCommand extends BuiltinCommand {
     private static final Logger log = LoggerFactory.getLogger(ControlCommand.class);
 
     private Submission() {}
+
+    /**
+     * 一時停止がその前で待つ段を、アプリの run が回すことを確かめる。
+     *
+     * @throws SettingsException その段が無い
+     */
+    static void requireStep(Application<Record> application, String step) {
+      RunKind<Record, ?, ?, ?> kind = application.runKind();
+      List<String> steps = Arrays.stream(kind.steps().getEnumConstants()).map(Enum::name).toList();
+      if (!steps.contains(step)) {
+        throw new SettingsException(
+            List.of("No step " + step + " to pause before: expected " + steps));
+      }
+    }
 
     /**
      * 要求を置く。
@@ -87,7 +107,7 @@ public sealed interface ControlCommand extends BuiltinCommand {
               doc =
                   "When to stop (STEP: the next safe point, ITERATION: after the iteration closes,"
                       + " JOBS: after all its jobs finish)",
-              presence = Presence.REQUIRED)
+              value = "STEP")
           Request.At at)
       implements ControlCommand {
 
@@ -111,7 +131,7 @@ public sealed interface ControlCommand extends BuiltinCommand {
               doc =
                   "When to restart (STEP: the next safe point, ITERATION: after the iteration"
                       + " closes)",
-              presence = Presence.REQUIRED)
+              value = "STEP")
           Request.At at)
       implements ControlCommand {
 
@@ -134,10 +154,11 @@ public sealed interface ControlCommand extends BuiltinCommand {
    */
   @Named(
       value = "control pause",
-      doc = "Request a pause at the next safe point or before a step (cleared by control resume)")
+      doc = "Request a pause at the next safe point (cleared by control resume)")
   record Pause(
       @Key(doc = "Run directory", presence = Presence.REQUIRED) Path run,
-      @Key(
+      @PerIteration
+          @Key(
               doc = "Wait only before this step (without it, wait at the next safe point)",
               presence = Presence.ABSENT)
           String before)

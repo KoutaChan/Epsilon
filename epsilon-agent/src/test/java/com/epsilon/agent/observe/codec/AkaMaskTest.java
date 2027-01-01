@@ -1,8 +1,6 @@
 package com.epsilon.agent.observe.codec;
 
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
 import com.epsilon.mahjong.tile.Tiles;
@@ -38,19 +36,6 @@ public class AkaMaskTest {
   }
 
   @Test
-  public void onlyFivesHaveRedCopies() {
-    int manAndSou = AkaMask.suitMask(Tiles.bit(Tiles.M5) | Tiles.bit(Tiles.S5));
-    assertTrue(AkaMask.has(manAndSou, Tiles.M5));
-    assertFalse(AkaMask.has(manAndSou, Tiles.P5));
-    assertTrue(AkaMask.has(manAndSou, Tiles.S5));
-    for (int kind = 0; kind < Tiles.KINDS; kind++) {
-      assertEquals(
-          AkaMask.has(AkaMask.ALL, kind), Tiles.contains(Tiles.FIVES, kind), "kind " + kind);
-    }
-    assertFalse(AkaMask.has(AkaMask.ALL, -1));
-  }
-
-  @Test
   public void valuesOutsideTheRangeAreRejected() {
     expectThrows(IllegalArgumentException.class, () -> AkaMask.suitMask(Tiles.bit(Tiles.M4)));
     expectThrows(
@@ -58,6 +43,5 @@ public class AkaMaskTest {
         () -> AkaMask.suitMask(Tiles.FIVES | Tiles.bit(Tiles.CHUN)));
     expectThrows(IllegalArgumentException.class, () -> AkaMask.redKinds(AkaMask.ALL + 1));
     expectThrows(IllegalArgumentException.class, () -> AkaMask.redKinds(-1));
-    expectThrows(IllegalArgumentException.class, () -> AkaMask.has(AkaMask.ALL + 1, Tiles.M5));
   }
 }

@@ -6,4 +6,4 @@ package com.epsilon.grp.train;
  * @param loss 更新する前の重みでの、バッチの損失
  * @param clipped 勾配全体のノルムで勾配を縮めたか
  */
-public record TrainingStep(double loss, boolean clipped) {}
+record TrainingStep(double loss, boolean clipped) {}

@@ -2,6 +2,7 @@ package com.epsilon.reviewer.model;
 
 import com.epsilon.agent.policy.ModelFamilies;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** 起動時に models.json から読んだモデルの一覧。チェックポイントを読めないモデルは、起動を止めずに、使えないモデルとして載せる。 */
 public final class ModelCatalog {
@@ -70,17 +72,21 @@ public final class ModelCatalog {
   }
 
   /**
-   * 前に解析したモデルで評価し直すときのバージョンを選ぶ。解析したバージョンが使えればそれを、使えなければ同じモデルの最後に書いたバージョンを返す。
-   * 同じモデルのバージョンは、同じ報酬で学んだものとみなす。
+   * 前に解析したモデルで評価し直すときのバージョンを選ぶ。解析したバージョンが使えればそれを返す。使えなければ、同じモデルの使えるバージョンのうち、
+   * 解析と同じ報酬で学んだ最後のものを返す。報酬が違うと、評価の損失を、解析の損失と同じ単位に直せない。
    *
-   * @throws ReviewerException model_unavailable（同じモデルがカタログに無い）
+   * @param reward 解析したときの報酬を読む。解析したバージョンを使えないときだけ呼ぶ。null を返したら、報酬は比べない
+   * @throws ReviewerException model_unavailable（評価し直せるバージョンが無い）と、{@code reward} が投げるもの
    */
-  public ModelKey successor(ModelKey analysed) {
+  public ModelKey successor(ModelKey analysed, Supplier<RankReward> reward) {
     RegisteredModel same = models.get(analysed);
     if (same != null && same.available()) return analysed;
-    return models.keySet().stream()
-        .filter(key -> key.modelId().equals(analysed.modelId()))
+    RankReward expected = reward.get();
+    return models.values().stream()
+        .filter(model -> model.key().modelId().equals(analysed.modelId()) && model.available())
+        .filter(model -> expected == null || expected.equals(model.reward()))
         .reduce((earlier, later) -> later)
+        .map(RegisteredModel::key)
         .orElseThrow(() -> new ReviewerException(ErrorCode.MODEL_UNAVAILABLE));
   }
 }

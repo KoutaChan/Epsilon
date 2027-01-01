@@ -1,9 +1,9 @@
 {
   "libtorch": "2.11.0",
-  "jni": "0.40.7-rocm-SNAPSHOT",
+  "jni": "0.40.9-rocm-SNAPSHOT",
   "sha256": {
     "c10.dll": "741b809377335af07b889f7a2bc616b43f50ab13e3dd7a2774f1e3c8c8872853",
-    "djl_torch.dll": "45e0fbbcfc28cf607f9cefb3330ebbe80d84bae92b4af8378ef62d17eaf1c2ee",
+    "djl_torch.dll": "b6b5d5a0df58657fdacd20acebd32f9f3b32e8e2c74ba00370201640da1afca7",
     "libiomp5md.dll": "eb14cf741b10a6ca176acded284bff7b069e421f49927e28fef9685c6f62abf3",
     "torch.dll": "55a2e13946d0af1abf532f3340f410cda8cebcd3e768c1ad768c7a1021e3f601",
     "torch_cpu.dll": "f31ca43359b065449bc4f3e3f53a4ade7d5e462ff230ccfdbac2bc637dd63cfa",

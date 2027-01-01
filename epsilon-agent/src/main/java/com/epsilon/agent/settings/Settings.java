@@ -148,7 +148,7 @@ public final class Settings<R extends Record> {
             "Invalid setting "
                 + path
                 + "="
-                + Keys.text(node)
+                + Keys.text(Binder.diagnostic(codec, node))
                 + " at "
                 + node.origin()
                 + ": expected a table");

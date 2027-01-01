@@ -1,12 +1,30 @@
+// トークンの対（クエリ i、キー j）の、関係のバイアスのコード。区分 s のコード c は、ρ の行 16s + c を引く。属性の値は入力のまま（0 はなし、番号は
+// 番号 + 1）。型は 0 が局、1 が席、2 が牌、3 がイベント。
+//
+//   0 型の対:       4·型(i) + 型(j)
+//   1・2 牌:        両方に牌があり、牌の関係の種類 c が 15 未満なら区分 1 に c + 1、15 以上なら区分 2 に c − 14
+//   3 席:           両方に持ち主がいれば 1 + (持ち主(j) − 持ち主(i) + S) mod S、j だけなら S + 持ち主(j)、i だけなら 2S + 持ち主(i)
+//                   （S は席の数）
+//   4 立直:         キーがイベント: 1 + 前後(番号(j), 立直(j)) + 4·[最後の打牌(i) > 0 かつ 番号(j) > 最後の打牌(i)]
+//                   クエリがイベントでキーが席: 9 + 前後(番号(i), 立直(j))。前後は、立直なし 0、宣言より前 1、宣言 2、宣言より後 3
+//   5 時間:         両方がイベント: 5 + 符号(δ)·段(|δ|)（δ = 番号(j) − 番号(i)。段は 1・2・4・8 のうち |δ| 以下のものの数）
+//                   クエリがイベントでなくキーがイベント: 10 + [d ≥ 5] + [d ≥ 9] + [d ≥ 17]（d = 番号(局) − 番号(j)）
+//   6 繋がり・安全: 両方がイベント: i の繋がりが j なら 1、そうでなく j の繋がりが i なら 2
+//                   席 → 牌で席が相手: 3 + その相手から見た牌の安全度、牌 → 席で席が相手: 7 + その相手から見た牌の安全度
+//
+// 行のトークンごとに属性を 3 ワード（RelationToken）に詰め、対のコードを、2 つのトークンのワードと牌の関係の種類から、選択だけで作る。キーの側だけで
+// 決まる前後と時間の段は、トークンのワードに入れておく。
 #pragma once
-#include "device_inline.h"
 
-#include "relation_layout.h"
+#include "backend/device.h"
+#include "inference/relation_layout.h"
 
 namespace prism {
 
+inline constexpr int kTileRelationFirstHalf = kRelationEntries - 1;  // 区分 1 に入る、牌の関係の種類の数
+
 // 立直との前後: 立直なし 0、宣言より前 1、宣言 2、宣言より後 3。
-PRISM_DEVICE_INLINE int phaseRelativeToRiichi(int number, int riichi) {
+__device__ __forceinline__ int phaseRelativeToRiichi(int number, int riichi) {
   return riichi > 0 ? (number >= riichi) + (number > riichi) + 1 : 0;
 }
 
@@ -20,21 +38,21 @@ struct RelationToken {
   uint32_t b;
   uint32_t c;
 
-  PRISM_DEVICE_INLINE int tile() const { return static_cast<int>(a & 0xffu); }
-  PRISM_DEVICE_INLINE int owner() const { return static_cast<int>((a >> 8) & 0xffu); }
-  PRISM_DEVICE_INLINE int type() const { return static_cast<int>((a >> 16) & 3u); }
-  PRISM_DEVICE_INLINE int phase() const { return static_cast<int>((a >> 18) & 3u); }
-  PRISM_DEVICE_INLINE int ageStep() const { return static_cast<int>((a >> 20) & 3u); }
-  PRISM_DEVICE_INLINE int event() const { return static_cast<int>(b & 0xffu); }
-  PRISM_DEVICE_INLINE int lastDiscard() const { return static_cast<int>((b >> 8) & 0xffu); }
-  PRISM_DEVICE_INLINE int riichi() const { return static_cast<int>((b >> 16) & 0xffu); }
-  PRISM_DEVICE_INLINE int link() const { return static_cast<int>(b >> 24); }
+  __device__ __forceinline__ int tile() const { return static_cast<int>(a & 0xffu); }
+  __device__ __forceinline__ int owner() const { return static_cast<int>((a >> 8) & 0xffu); }
+  __device__ __forceinline__ int type() const { return static_cast<int>((a >> 16) & 3u); }
+  __device__ __forceinline__ int phase() const { return static_cast<int>((a >> 18) & 3u); }
+  __device__ __forceinline__ int ageStep() const { return static_cast<int>((a >> 20) & 3u); }
+  __device__ __forceinline__ int event() const { return static_cast<int>(b & 0xffu); }
+  __device__ __forceinline__ int lastDiscard() const { return static_cast<int>((b >> 8) & 0xffu); }
+  __device__ __forceinline__ int riichi() const { return static_cast<int>((b >> 16) & 0xffu); }
+  __device__ __forceinline__ int link() const { return static_cast<int>(b >> 24); }
 
-  // 牌の関係の表の行・列の番号（牌がなければ 0 を引くが、そのクラスはセグメント 1・2 の式が捨てる）。
-  PRISM_DEVICE_INLINE int tileIndex() const { return tile() > 0 ? tile() - 1 : 0; }
+  // 牌の関係の表の行・列の番号（牌がなければ 0 を引くが、その種類は区分 1・2 の式が捨てる）。
+  __device__ __forceinline__ int tileIndex() const { return tile() > 0 ? tile() - 1 : 0; }
 
   // 席 owner から見たこの牌の安全度（owner が相手でなければ 0）。
-  PRISM_DEVICE_INLINE int safetyFrom(int owner) const {
+  __device__ __forceinline__ int safetyFrom(int owner) const {
     const int opponent = owner - 2;
     return opponent >= 0 && opponent < kRelationOpponents ? static_cast<int>((c >> (8 * opponent)) & 0xffu) : 0;
   }
@@ -42,8 +60,8 @@ struct RelationToken {
 
 // トークンのワードを作る。attributes はそのトークンの属性の行（列は c のとおり。パディングの位置は全て 0）、type は位置の型、now は
 // 行の局のトークンの番号。
-PRISM_DEVICE_INLINE RelationToken relationToken(int type, const uint8_t* attributes, int now,
-                                                const RelationColumns& c) {
+__device__ __forceinline__ RelationToken relationToken(int type, const uint8_t* attributes, int now,
+                                                       const RelationColumns& c) {
   const int event = attributes[c.event];
   const int riichi = attributes[c.riichi];
   const int age = now - event;
@@ -65,21 +83,26 @@ PRISM_DEVICE_INLINE RelationToken relationToken(int type, const uint8_t* attribu
   return token;
 }
 
-// イベントのトークンの型。
-constexpr int kEventType = 3;
+#if PRISM_CHECKED
+// 範囲外の牌を検出したら、検査結果を通知するまで牌の関係の表の先頭を参照する。
+__device__ __forceinline__ void checkRelationTile(RelationToken& token, int tiles, Bounds& bounds) {
+  constexpr uint32_t kTileMask = 0xffu;
+  const auto tile = bounds.index(token.a & kTileMask, 1, static_cast<size_t>(tiles) + 1);
+  token.a = (token.a & ~kTileMask) | static_cast<uint32_t>(tile);
+}
+#endif
 
-// トークンのタイル（16 の位置）の中の型のそろい方。型は位置だけで決まる（局・席・牌は位置 0〜F − 1、イベントは F から）ので、
-// ワークグループで一様。FIXED は局・席・牌だけ（型 < 3）、EVENT はイベントだけ（型 3）、MIXED はどちらもありうる（タイルを分けずに関係のコードを作る学習でも
-// これを使う）。
+// イベントのトークンの型。
+inline constexpr int kEventType = 3;
+
+// 続きのトークンの型のそろい方。FIXED は局・席・牌だけ、EVENT はイベントだけ、MIXED はどちらもありうる。
 enum class BlockKind { FIXED, MIXED, EVENT };
 
-// 対（クエリ q, キー k）の 7 セグメントのコードを segments に書く（選択だけで書き、分岐は書かない）。relation は牌の関係のクラス
-// tileRelation[q.tileIndex()·tiles + k.tileIndex()]、seats は席の数 S。Query・Key は q・k のタイルの型で、型から 0 と決まる項を
-// コンパイル時に落とす（局・席・牌どうしではセグメント 4・5 と繋がり、局・席・牌とイベントの間ではセグメント 6 の全て）。落とすのは
-// 0 の項だけなので、コードは MIXED の式とビットで同じになる。
+// 対（クエリ q、キー k）の区分ごとのコードを segments に書く。relation は牌の関係の種類 tileRelation[q.tileIndex()·tiles + k.tileIndex()]、
+// seats は席の数 S。Query・Key で型のそろい方が分かれば、0 と決まる項をコンパイル時に落とす（コードは MIXED の時と同じ）。
 template <BlockKind Query, BlockKind Key>
-PRISM_DEVICE_INLINE void relationSegments(const RelationToken& q, const RelationToken& k, int relation, int seats,
-                                          int (&segments)[kRelationSegments]) {
+__device__ __forceinline__ void relationSegments(const RelationToken& q, const RelationToken& k, int relation,
+                                                 int seats, int (&segments)[kRelationSegments]) {
   const int typeQ = Query == BlockKind::EVENT ? kEventType : q.type();
   const int typeK = Key == BlockKind::EVENT ? kEventType : k.type();
   segments[0] = 4 * typeQ + typeK;
@@ -124,8 +147,8 @@ PRISM_DEVICE_INLINE void relationSegments(const RelationToken& q, const Relation
   segments[6] = link + (seatToTile ? k.safetyFrom(ownerQ) + 3 : 0) + (tileToSeat ? q.safetyFrom(ownerK) + 7 : 0);
 }
 
-// 学習用のワード: 7 セグメントのコードを 1 ワードに詰める（セグメント s は bit 4s から 4 bit。eager の RelationClass と同じ並び）。
-PRISM_DEVICE_INLINE uint32_t packCode(const int (&segments)[kRelationSegments]) {
+// 区分のコードを 1 ワードに詰める（区分 s は bit 4s から 4 bit）。
+__device__ __forceinline__ uint32_t packCode(const int (&segments)[kRelationSegments]) {
   uint32_t code = 0;
 #pragma unroll
   for (int s = 0; s < kRelationSegments; ++s) {

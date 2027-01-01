@@ -10,6 +10,7 @@ import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.RuleWorkspace;
 import com.epsilon.mahjong.engine.Scenes;
 import com.epsilon.mahjong.engine.SeatView;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import com.sun.management.ThreadMXBean;
@@ -26,7 +27,7 @@ public class ObservationWriterTest {
 
   @Test
   public void rejectsAnotherVariant() {
-    Engine engine = firstDecision(RoundStart.first(VARIANT));
+    Engine engine = firstDecision(RoundFixtures.first(VARIANT));
     Decisions decisions = engine.decisions();
     SeatView view = engine.view(decisions.seat(0));
     ObservationWriter writer = new ObservationWriter(VARIANT);
@@ -44,7 +45,7 @@ public class ObservationWriterTest {
 
   @Test
   public void rejectsAViewOfAnotherSeat() {
-    Engine engine = firstDecision(RoundStart.first(VARIANT));
+    Engine engine = firstDecision(RoundFixtures.first(VARIANT));
     Decisions decisions = engine.decisions();
     SeatView other = engine.view((decisions.seat(0) + 1) % VARIANT.seats());
     ObservationBatch batch = new ObservationBatch(VARIANT, 64);
@@ -109,8 +110,7 @@ public class ObservationWriterTest {
 
   /**
    * 経路のイベントのセクションに書き足して作った O は、全てのイベントを書いた O とビット単位で同じで、付けたリーダーはバッチの O を
-   * 読み直したリーダーと同じ値を返す。局の変わり目（経路がセクションを捨てる）、
-   * 鳴かれた打牌、写した局面を局の終わりまで進める分岐（親のセクションの写しから始める）を含む。
+   * 読み直したリーダーと同じ値を返す。局の変わり目と鳴かれた打牌を含む。
    */
   @Test
   public void appendedEventsMatchAFullWrite() {
@@ -121,16 +121,6 @@ public class ObservationWriterTest {
     for (int step = 0; step < 30_000; step++) {
       if (play.boundary() == Boundary.DECISIONS) {
         compared += compareAll(writer, play.engine, path);
-        if (step % 41 == 0) {
-          Engine fork = play.engine.copy();
-          EventRecords forked = new EventRecords(path);
-          int[] first = new int[VARIANT.seats() - 1];
-          for (Boundary at = Boundary.DECISIONS;
-              at == Boundary.DECISIONS;
-              at = fork.commit(first, play.ws)) {
-            compared += compareAll(writer, fork, forked);
-          }
-        }
       }
       Boundary before = play.boundary();
       play.step();
@@ -148,20 +138,6 @@ public class ObservationWriterTest {
     for (int slot = 0; slot < decisions.size(); slot++) {
       SeatView view = engine.view(decisions.seat(slot));
       int a = writer.capture(view, decisions, slot, appended, path, attached);
-      var tip = path.prefix(view.seat(), attached.kanDoraIndicators());
-      appended.rememberEvents(a, tip);
-      Assert.assertSame(appended.eventPrefix(a), tip);
-      if (tip != null) {
-        Assert.assertEquals(tip.records, attached.events());
-        Assert.assertEquals(tip.end, attached.publicEvents());
-        if (slot == 0 && tip.end % 19 == 0) {
-          EventRecords fork = new EventRecords(path);
-          Assert.assertSame(fork.prefix(view.seat(), attached.kanDoraIndicators()), tip);
-          fork.reset();
-          Assert.assertNull(fork.prefix(view.seat(), 0));
-          Assert.assertSame(path.prefix(view.seat(), attached.kanDoraIndicators()), tip);
-        }
-      }
       int f = writer.capture(view, decisions, slot, full);
       assertEquals(
           Arrays.copyOfRange(

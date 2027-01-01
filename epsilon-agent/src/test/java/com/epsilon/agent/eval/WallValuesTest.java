@@ -15,6 +15,7 @@ import com.epsilon.agent.run.JobRunner;
 import com.epsilon.agent.run.JobWork;
 import com.epsilon.agent.run.Jobs;
 import com.epsilon.agent.run.RunControl;
+import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.mahjong.engine.DrawOrder;
@@ -98,7 +99,7 @@ public class WallValuesTest {
   }
 
   private static TableLoop table() {
-    return new TableLoop(new TableSettings(16, 4, 1000L, 4));
+    return new TableLoop(new TableSettings(16, 4, 1000L));
   }
 
   /** 決闘のジョブを終わるまで回し、ジョブのディレクトリを返す。 */
@@ -106,7 +107,9 @@ public class WallValuesTest {
     Jobs jobs = new Jobs(root.resolve("jobs"), root.resolve("evaluations.jsonl"));
     JobFile job = JobFile.pending(1, "pair", 0, 1, RecordFile.tree(new Definition("pair")));
     assertTrue(jobs.create(job));
-    assertTrue(jobs.run(job, new Runner(table, setup), RunControl.detached(() -> false)).isEmpty());
+    RunControl control =
+        RunControl.open(new RunDirectory(root), null, () -> false, null, RunControl.CHECK_INTERVAL);
+    assertTrue(jobs.run(job, new Runner(table, setup), control).isEmpty());
     JobFile done = jobs.read(job.name());
     assertEquals(done.state(), JobFile.State.DONE, done.reason());
     return root.resolve("jobs").resolve(job.name());
@@ -281,7 +284,7 @@ public class WallValuesTest {
             SEED,
             BASE,
             2048,
-            new StopRule.Precision(0.005, 0.01, 512),
+            new StopRule.Test(new Sequential(0.01, 3, 512), 0, 0),
             Score.UTILITY,
             RankUtility.TENHOU);
     assertTrue(base.pairsWith(other));

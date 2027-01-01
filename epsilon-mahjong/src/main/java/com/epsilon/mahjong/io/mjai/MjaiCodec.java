@@ -134,9 +134,9 @@ public final class MjaiCodec {
     FANPAI(null, "exhaustive_draw"),
     NAGASHIMANGAN(null),
     KYUSHUKYUHAI(AbortiveDraw.NINE_TERMINALS, "kyushu_kyuhai", "yao9"),
-    SUFONRENTA(AbortiveDraw.FOUR_WINDS, "kaze4"),
-    SUCHAREACH(AbortiveDraw.FOUR_RIICHI, "reach4"),
-    SUKAIKAN(AbortiveDraw.FOUR_KANS, "kan4"),
+    SUFONRENTA(AbortiveDraw.FOUR_WINDS, "kaze4", "sufuurenta"),
+    SUCHAREACH(AbortiveDraw.FOUR_RIICHI, "reach4", "suucha_riichi"),
+    SUKAIKAN(AbortiveDraw.FOUR_KANS, "kan4", "suukansanra", "suukansansen"),
     SANCHAHO(AbortiveDraw.TRIPLE_RON, "ron3");
 
     private final AbortiveDraw abortive;

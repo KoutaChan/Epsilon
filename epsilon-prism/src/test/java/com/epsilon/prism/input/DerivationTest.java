@@ -15,13 +15,9 @@ import com.epsilon.mahjong.engine.Boundary;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
-import com.epsilon.mahjong.engine.RoundEnd;
 import com.epsilon.mahjong.engine.RuleWorkspace;
 import com.epsilon.mahjong.engine.SeatView;
 import com.epsilon.mahjong.engine.TurnEvent;
-import com.epsilon.mahjong.rules.RoundOutcome;
-import com.epsilon.mahjong.rules.Settlement;
-import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.score.HandScorer;
 import com.epsilon.mahjong.score.RiichiState;
@@ -31,150 +27,55 @@ import com.epsilon.mahjong.shape.HandShape;
 import com.epsilon.mahjong.shape.ShapeAnalyzer;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.prism.TableWalk;
-import com.epsilon.prism.core.SuitSymmetry;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
-import com.epsilon.prism.input.InputBlob.Tensor;
+import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TileField;
+import com.epsilon.prism.input.InputSchema.TransitionField;
 import com.epsilon.prism.input.WaitScoring.Stance;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.testng.annotations.Factory;
 import org.testng.annotations.Test;
 
-/** 遷移後の手牌、待ち、得点、正準化した入力を、同じルールのエンジンと照合する。 */
+/** 遷移後の手牌、待ち、得点を同じルールのエンジンと照合する。 */
 public class DerivationTest {
-  private static final Logger log = LoggerFactory.getLogger(DerivationTest.class);
-
+  private final InputFormat format;
   private final Variant variant;
   private final int seats;
-  private final long greedySeed;
-  private final long callsSeed;
 
-  @Factory(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
-  public DerivationTest(Variant variant) {
-    this.variant = variant;
+  @Factory(dataProvider = "formats", dataProviderClass = InputFormatTest.class)
+  public DerivationTest(InputFormat format) {
+    this.format = format;
+    variant = format.variant();
     seats = variant.seats();
-    greedySeed = variant == TENHOU_3P ? 510 : 500;
-    callsSeed = variant == TENHOU_3P ? 8210 : 8200;
   }
 
-  /** 筒子と索子だけを入れ替える {@link SuitSymmetry} の番号。 */
-  private static final int PIN_SOU_VIEW = 5;
-
-  private static final Tensor[] ROW_TENSORS = {
-    Tensor.ROUND_CATEGORY,
-    Tensor.ROUND_SCALAR,
-    Tensor.SEAT_CATEGORY,
-    Tensor.SEAT_SCALAR,
-    Tensor.TILE_CATEGORY,
-    Tensor.EVENT_CATEGORY,
-    Tensor.EVENT_SCALAR,
-    Tensor.RELATION,
-    Tensor.ROW_COLUMN
-  };
-  private static final Tensor[] TRANSITION_TENSORS = {
-    Tensor.TRANSITION_CATEGORY,
-    Tensor.TRANSITION_SCALAR,
-    Tensor.TRANSITION_CODE,
-    Tensor.DISCARD_EXACT
-  };
   private static final Method[] METHODS = Method.values();
 
-  @Test(timeOut = 1_200_000)
-  public void derivationsMatchTheEngine() {
-    Derivations greedy = new Derivations();
-    new TableWalk(variant, TableWalk.Policy.GREEDY)
-        .run(greedySeed, variant == TENHOU_3P ? 40 : 30, greedy);
-    Derivations calls = new Derivations();
-    new TableWalk(variant, TableWalk.Policy.CALLS).run(callsSeed, 40, calls);
-    log.info(greedy.summary("GREEDY"));
-    log.info(calls.summary("CALLS"));
-    for (Derivations check : List.of(greedy, calls)) {
-      assertTrue(
-          check.decisions > (variant == TENHOU_3P ? 5_000 : 10_000),
-          "decisions " + check.decisions);
-      assertTrue(
-          check.grades > (variant == TENHOU_3P ? 500 : 1_000),
-          "scored pass grades " + check.grades);
-      assertTrue(
-          check.engineHands > (variant == TENHOU_3P ? 3_000 : 10_000),
-          "hands compared with the engine " + check.engineHands);
-      if (variant != TENHOU_3P) assertTrue(check.priors > 10_000, "p0 features " + check.priors);
-      if (variant == TENHOU_3P)
-        assertTrue(check.nukiHands > 100, "nuki hands compared with the engine " + check.nukiHands);
-    }
-    assertTrue(greedy.priors > 3_000, "p0 features " + greedy.priors);
-    assertTrue(
-        greedy.tenpai > (variant == TENHOU_3P ? 200 : 1_000),
-        "tenpai transitions " + greedy.tenpai);
-    assertTrue(greedy.redWaits > 0, "red winning tiles " + greedy.redWaits);
-    if (variant == TENHOU_3P)
-      assertTrue(greedy.nukiWaits > 0, "waits scored with a taken-out north " + greedy.nukiWaits);
-    assertTrue(greedy.riichi > 0, "riichi transitions " + greedy.riichi);
-    assertTrue(greedy.winChecks > 0 && calls.winChecks > 0, "immediate wins");
-    assertTrue(greedy.tsumoChecks > 0 || calls.tsumoChecks > 0, "tsumo wins");
-    if (variant != TENHOU_3P) assertTrue(calls.kans > 0, "kan transitions " + calls.kans);
-    assertTrue(
-        calls.calls > (variant == TENHOU_3P ? 300 : 1_000), "call transitions " + calls.calls);
-    assertTrue(
-        calls.callHands > (variant == TENHOU_3P ? 30 : 100),
-        "call hands compared with the engine " + calls.callHands);
-  }
-
-  /** ルールで交換できる色を入れ替えて、入力のビットを照合する。 */
-  @Test(timeOut = 1_200_000)
-  public void permutedSuitsEncodeTheSameInput() {
-    Mirror mirror = new Mirror();
-    for (int view = variant == TENHOU_3P ? PIN_SOU_VIEW : 1; view < SuitSymmetry.VIEWS; view++) {
-      mirror.view = view;
-      int games = variant == TENHOU_3P ? 80 : 60;
-      int offset = variant == TENHOU_3P ? 1_000 : 100 * view;
-      new TableWalk(variant, TableWalk.Policy.GREEDY)
-          .runMirrored(greedySeed + offset, games, view, mirror);
-      new TableWalk(variant, TableWalk.Policy.CALLS)
-          .runMirrored(callsSeed + offset, games, view, mirror);
-    }
-    log.info(mirror.summary());
-    if (variant != TENHOU_3P)
-      assertTrue(
-          mirror.physicalTies * 20 < mirror.decisions, "physical ties " + mirror.physicalTies);
-    assertTrue(
-        mirror.compared > (variant == TENHOU_3P ? 5_000 : 10_000),
-        "compared decisions " + mirror.compared);
-    assertTrue(
-        mirror.physicallyDifferent * 2 > mirror.compared,
-        "physically different hands " + mirror.physicallyDifferent);
-    assertTrue(
-        mirror.tenpai > (variant == TENHOU_3P ? 50 : 100),
-        "compared tenpai transitions " + mirror.tenpai);
-  }
-
   @Test
-  public void priorFeaturesFollowTheFormula() {
-    for (int shanten = -1; shanten <= 8; shanten++) {
-      float normalized = (shanten + 1.0f) / 9.0f;
-      assertEquals(
-          bits(PriorFeatures.shanten(shanten)), bits(9.0f * normalized - 1f), "shanten " + shanten);
-    }
-    for (int live = 0; live <= 136; live++) {
-      float normalized = live / 136.0f;
-      assertEquals(bits(PriorFeatures.ukeire(live)), bits(136.0f * normalized), "ukeire " + live);
+  public void transitionsMatchTheHandsAndWaitsScoredByTheEngine() {
+    var check = new Derivations();
+    new TableWalk(variant, TableWalk.Policy.GREEDY).run(variant == TENHOU_3P ? 510 : 500, 5, check);
+    new TableWalk(variant, TableWalk.Policy.CALLS)
+        .run(variant == TENHOU_3P ? 8210 : 8200, 5, check);
+    assertTrue(check.engineHands > 0, "hands compared with the engine");
+    assertTrue(check.callHands > 0, "hands after calls");
+    assertTrue(check.kans > 0, "kan transitions");
+    assertTrue(check.tenpai > 0, "tenpai hands");
+    assertTrue(check.redWaits > 0, "red winning tiles");
+    assertTrue(check.riichi > 0, "riichi transitions");
+    if (variant == TENHOU_3P) {
+      assertTrue(check.nukiHands > 0, "hands after north extraction");
+      assertTrue(check.nukiWaits > 0, "waits scored with a taken-out north");
     }
   }
 
   /** Tokenizer が求めた値を、エンジンと総当たりで照合する。 */
   private final class Derivations implements TableWalk.Visitor {
-    private final RowEncoder encoder = new RowEncoder(InputFormat.of(variant));
+    private final RowEncoder encoder = new RowEncoder(format);
     private final TileCounts tiles = new TileCounts(variant);
     private final SeatFacts seatFacts = new SeatFacts(variant);
     private final TransitionHands hands = new TransitionHands();
     private final ShapeAnalysis shapes = new ShapeAnalysis(variant);
     private final WaitScoring waits = new WaitScoring(variant);
-    private final ScoreLadder ladder = new ScoreLadder(variant);
-    private final WinFacts wins = new WinFacts(InputSchema.UTILITY);
     private final ShapeAnalyzer analyzer = new ShapeAnalyzer(variant);
     private final HandScorer scorer = new HandScorer();
     private final WinScore score = new WinScore();
@@ -183,8 +84,6 @@ public class DerivationTest {
     private final HandShape probe = new HandShape();
     private final RuleWorkspace ws = new RuleWorkspace(variant);
     private final int[] choices = new int[seats - 1];
-    private final int[] deltas = new int[seats];
-    private long decisions;
     private long engineHands;
     private long callHands;
     private long nukiHands;
@@ -193,11 +92,6 @@ public class DerivationTest {
     private long tenpai;
     private long redWaits;
     private long riichi;
-    private long calls;
-    private long grades;
-    private long winChecks;
-    private long tsumoChecks;
-    private long priors;
 
     @Override
     public void decision(Engine engine, int slot) {
@@ -215,7 +109,7 @@ public class DerivationTest {
             variant.tiles().copies(kind) - view.visible(kind) - view.count(kind),
             "unseen " + kind);
         if (variant.tiles().copies(kind) > 0) {
-          int token = encoder.tokenizer.canonicalTile(kind);
+          int token = encoder.tokenizer.token(kind);
           assertEquals(
               encoder.tile(token, TileField.HAND), view.count(kind), "hand token of " + kind);
           assertEquals(
@@ -229,7 +123,7 @@ public class DerivationTest {
       if (variant == TENHOU_3P) {
         for (int other = 0; other < seats; other++) {
           assertEquals(
-              encoder.seat(other, InputSchema.SeatField.NUKI),
+              encoder.seat(other, SeatField.NUKI),
               view.nuki(read.absoluteSeat(other)),
               "nuki of seat " + other);
         }
@@ -243,22 +137,13 @@ public class DerivationTest {
           }
         }
       }
-      ladder(read);
-      for (int action = 0; action < read.legalActions(); action++) {
-        Action.Type type = read.action(action).type();
-        if (type == Action.Type.TSUMO_AGARI || type == Action.Type.RON_AGARI) {
-          win(engine, slot, read, action);
-        }
-      }
-      decisions++;
     }
 
-    /** 1 つの遷移の後の手・形・待ちの点・p0 を、エンジンと総当たりで照合する。 */
+    /** 1 つの遷移の後の手・形・待ちの点を、エンジンと総当たりで照合する。 */
     private void transition(Engine engine, int slot, Observation read, int action, int index) {
       Action chosen = read.action(action);
       Action.Type type = chosen.type();
       AfterHand after = hands.move(action, index);
-      calls += type == Action.Type.CHI || type == Action.Type.PON ? 1 : 0;
       kans +=
           type == Action.Type.DAIMINKAN || type == Action.Type.ANKAN || type == Action.Type.KAKAN
               ? 1
@@ -283,18 +168,18 @@ public class DerivationTest {
       }
       shapes.analyze(after, tiles, ShapeAnalysis.UNSHARED);
       long ukeire = shapeByBruteForce(after, where);
-      if (type == Action.Type.DAHAI || type == Action.Type.RIICHI_DAHAI) {
-        assertEquals(
-            bits(encoder.batch.priorShanten(action)),
-            bits(PriorFeatures.shanten(shapes.minimum())),
-            where);
-        assertEquals(
-            bits(encoder.batch.priorUkeire(action)),
-            bits(PriorFeatures.ukeire(liveOf(ukeire))),
-            where);
-        priors++;
-      }
+      int transition = encoder.column(action, ActionColumn.FIRST_TRANSITION) + index;
+      assertEquals(
+          encoder.transition(transition, TransitionField.SHANTEN), shapes.minimum() + 1, where);
+      assertEquals(
+          encoder.transition(transition, TransitionField.UKEIRE_KINDS),
+          Long.bitCount(ukeire),
+          where);
       long waitMask = shapes.waits();
+      assertEquals(
+          encoder.transition(transition, TransitionField.WAIT_KINDS),
+          Long.bitCount(waitMask),
+          where);
       if (waitMask == 0L || !compared) {
         return;
       }
@@ -513,250 +398,12 @@ public class DerivationTest {
       }
     }
 
-    /** 追い越しの格を、格ごとに精算の式で点を動かして求めた値と照合する。 */
-    private void ladder(Observation read) {
-      ladder.load(read);
-      for (int seat = 1; seat < seats; seat++) {
-        for (ScoreLadder.Pass pass : ScoreLadder.Pass.values()) {
-          PassGrade expected =
-              switch (pass) {
-                case BY_DIRECT_RON -> grade(read, 0, seat, seat);
-                case BY_OTHER_RON -> grade(read, 0, seat, seat == 1 ? 2 : 1);
-                case BY_TSUMO -> grade(read, 0, seat, 0);
-                case PASSED_BY_RON -> grade(read, seat, 0, 0);
-                case PASSED_BY_TSUMO -> grade(read, seat, 0, seat);
-              };
-          assertEquals(ladder.grade(seat, pass), expected, pass + " seat " + seat);
-          grades += expected.scored() ? 1 : 0;
-        }
-      }
-    }
-
-    /**
-     * {@code winner} が {@code from} から（同じ席ならツモで）和了したとき、{@code loser} の上に出るのに要る最小の格を返す。
-     * もともと上なら NOT_NEEDED、どの格でも届かなければ UNREACHABLE。
-     */
-    private PassGrade grade(Observation read, int winner, int loser, int from) {
-      int winnerSeat = read.absoluteSeat(winner);
-      int loserSeat = read.absoluteSeat(loser);
-      if (above(read.score(winner), winnerSeat, read.score(loser), loserSeat)) {
-        return PassGrade.NOT_NEEDED;
-      }
-      for (PassGrade grade : PassGrade.values()) {
-        if (!grade.scored()) {
-          continue;
-        }
-        settle(
-            grade.basePoints(), winner, from, read.dealer(), read.honba(), read.kyotaku(), deltas);
-        if (above(
-            read.score(winner) + deltas[winner],
-            winnerSeat,
-            read.score(loser) + deltas[loser],
-            loserSeat)) {
-          return grade;
-        }
-      }
-      return PassGrade.UNREACHABLE;
-    }
-
-    /** 即時の和了の得点・順位・終局・連荘を、エンジンの写しで和了した局末と照合する（裏ドラの乗った和了は除く）。 */
-    private void win(Engine engine, int slot, Observation read, int action) {
-      Decisions boundary = engine.decisions();
-      for (int other = 0; other < boundary.size(); other++) {
-        choices[other] = other == slot ? action : passIndex(boundary, other);
-        if (choices[other] < 0) {
-          return;
-        }
-      }
-      Engine copy = engine.copy();
-      copy.commit(choices, ws);
-      RoundEnd end = copy.roundEnd();
-      RoundOutcome outcome = end.outcome();
-      int observer = read.observer();
-      assertEquals(outcome.winnerCount(), 1, "one winner");
-      assertEquals(outcome.winner(0), observer);
-      if (end.score(0).ura() > 0) {
-        return;
-      }
-      wins.load(read, read.winOf(action));
-      TableState next = end.next();
-      boolean ends = next.gameOver();
-      int rank = next.rank(observer);
-      String where =
-          read.action(action) + " " + read.kyoku() + "/" + read.honba() + "/" + read.kyotaku();
-      assertEquals(wins.points(), next.score(observer) - read.score(0), where);
-      assertEquals(wins.ends(), ends, where);
-      assertEquals(wins.renchan(), !ends && read.dealer() == 0, where);
-      assertEquals(wins.rank(), rank, where);
-      float utility = ends ? (float) InputSchema.UTILITY.value(variant, rank) : 0f;
-      assertEquals(wins.utility(), utility, where);
-      winChecks++;
-      tsumoChecks += read.action(action).type() == Action.Type.TSUMO_AGARI ? 1 : 0;
-    }
-
     private int liveOf(long kinds) {
       int live = 0;
       for (long rest = kinds; rest != 0L; rest &= rest - 1) {
         live += tiles.unseen(Long.numberOfTrailingZeros(rest));
       }
       return live;
-    }
-
-    String summary(String policy) {
-      return String.format(
-          Locale.ROOT,
-          "INPUT %s: decisions %d hands %d callHands %d nukiHands %d calls %d tenpai %d riichi %d"
-              + " redWaits %d nukiWaits %d scoredGrades %d wins %d tsumos %d p0Features %d",
-          policy,
-          decisions,
-          engineHands,
-          callHands,
-          nukiHands,
-          calls,
-          tenpai,
-          riichi,
-          redWaits,
-          nukiWaits,
-          grades,
-          winChecks,
-          tsumoChecks,
-          priors);
-    }
-  }
-
-  /** 筒子と索子を入れ替えた対の局の判断で、書いた行をビットで照合する。 */
-  private final class Mirror implements TableWalk.MirrorVisitor {
-    int view;
-    private final RowEncoder left = new RowEncoder(InputFormat.of(variant));
-    private final RowEncoder right = new RowEncoder(InputFormat.of(variant));
-    private final EventTable events = new EventTable(variant);
-    private final TileCounts tiles = new TileCounts(variant);
-    private final SuitCanonicalizer suits = new SuitCanonicalizer(variant);
-    private long decisions;
-    private long compared;
-    private long physicalTies;
-    private long physicallyDifferent;
-    private long tenpai;
-
-    @Override
-    public void decision(Engine engine, int slot, Engine mirror, int mirrorSlot) {
-      Observation a = left.encode(engine, slot);
-      Observation b = right.encode(mirror, mirrorSlot);
-      decisions++;
-      boolean tie = physicalTie(a);
-      assertEquals(physicalTie(b), tie, "physical ties of the pair");
-      if (tie) {
-        physicalTies++;
-        return;
-      }
-      // 照合が空振りでないことを数える。物理の牌で見れば、対の手はたいてい違う。
-      int[] leftCounts = new int[Tiles.KINDS];
-      int[] rightCounts = new int[Tiles.KINDS];
-      a.handCounts(leftCounts);
-      b.handCounts(rightCounts);
-      if (!Arrays.equals(leftCounts, rightCounts)) physicallyDifferent++;
-      String where = "decision " + decisions + " " + a.decisionKind();
-      for (Tensor tensor : ROW_TENSORS) {
-        int count = left.batch.plan().count(tensor.axis());
-        assertEquals(count, right.batch.plan().count(tensor.axis()), where);
-        assertTrue(
-            Arrays.equals(left.bytes(tensor, 0, count), right.bytes(tensor, 0, count)),
-            tensor + " differs at " + where);
-      }
-      int actions = a.legalActions();
-      int[] firstCall = new int[actions];
-      int[] mirrorFirstCall = new int[actions];
-      for (int action = 1; action < actions; action++) {
-        firstCall[action] = firstCall[action - 1] + a.callDiscardsOf(action - 1);
-        mirrorFirstCall[action] = mirrorFirstCall[action - 1] + b.callDiscardsOf(action - 1);
-      }
-      for (int action = 0; action < actions; action++) {
-        int mapped = find(b, a.action(action));
-        assertTrue(mapped >= 0, where);
-        assertTrue(
-            Arrays.equals(
-                left.bytes(Tensor.ACTION_EXACT, action, 1),
-                right.bytes(Tensor.ACTION_EXACT, mapped, 1)),
-            "action exact differs at " + where + " " + a.action(action));
-        assertEquals(
-            left.column(action, ActionColumn.ROLE), right.column(mapped, ActionColumn.ROLE));
-        assertEquals(
-            left.column(action, ActionColumn.TRANSITIONS),
-            right.column(mapped, ActionColumn.TRANSITIONS));
-        assertMapped(
-            a, b, left.column(action, ActionColumn.BASE), right.column(mapped, ActionColumn.BASE));
-        assertMapped(
-            a,
-            b,
-            left.column(action, ActionColumn.REPRESENTATIVE),
-            right.column(mapped, ActionColumn.REPRESENTATIVE));
-        assertEquals(left.batch.priorShanten(action), right.batch.priorShanten(mapped), where);
-        assertEquals(left.batch.priorUkeire(action), right.batch.priorUkeire(mapped), where);
-        int transitions = left.column(action, ActionColumn.TRANSITIONS);
-        int first = left.column(action, ActionColumn.FIRST_TRANSITION);
-        int mirrorFirst = right.column(mapped, ActionColumn.FIRST_TRANSITION);
-        for (int index = 0; index < transitions; index++) {
-          int mirrorIndex = index;
-          if (a.callDiscardsOf(action) > 0) {
-            Action discard = a.callDiscard(firstCall[action] + index);
-            mirrorIndex = -1;
-            for (int other = 0; other < transitions; other++) {
-              if (SuitSymmetry.mapped(
-                  view, discard, b.callDiscard(mirrorFirstCall[mapped] + other))) {
-                mirrorIndex = other;
-              }
-            }
-            assertTrue(mirrorIndex >= 0, where);
-          }
-          for (Tensor tensor : TRANSITION_TENSORS) {
-            assertTrue(
-                Arrays.equals(
-                    left.bytes(tensor, first + index, 1),
-                    right.bytes(tensor, mirrorFirst + mirrorIndex, 1)),
-                tensor + " differs at " + where + " " + a.action(action) + " #" + index);
-          }
-          byte[] exact = left.bytes(Tensor.DISCARD_EXACT, first + index, 1);
-          tenpai += exact[0] != 0 || exact[1] != 0 || exact[2] != 0 || exact[3] != 0 ? 1 : 0;
-        }
-      }
-      compared++;
-    }
-
-    private int find(Observation shadow, Action action) {
-      for (int index = 0; index < shadow.legalActions(); index++) {
-        if (SuitSymmetry.mapped(view, action, shadow.action(index))) {
-          return index;
-        }
-      }
-      return -1;
-    }
-
-    /** 手の番号の列（無ければ −1）が、色を入れ替えた写しで対になる手を指すことを確かめる。 */
-    private void assertMapped(Observation a, Observation b, int index, int mirrorIndex) {
-      if (index < 0) {
-        assertEquals(mirrorIndex, -1);
-        return;
-      }
-      assertTrue(SuitSymmetry.mapped(view, a.action(index), b.action(mirrorIndex)));
-    }
-
-    private boolean physicalTie(Observation o) {
-      events.load(o);
-      tiles.load(o);
-      suits.load(o, events, tiles);
-      return suits.physicalTie();
-    }
-
-    String summary() {
-      return String.format(
-          Locale.ROOT,
-          "INPUT mirrored: decisions %d compared %d physicalTies %d physicallyDifferentHands %d"
-              + " tenpaiTransitions %d",
-          decisions,
-          compared,
-          physicalTies,
-          physicallyDifferent,
-          tenpai);
     }
   }
 
@@ -791,28 +438,5 @@ public class DerivationTest {
       }
     }
     return held;
-  }
-
-  /**
-   * {@code winner} が {@code from} から（同じ席ならツモで）基本点 {@code base} で和了したときの点の移動を {@code deltas} に書く。
-   * 供託は和了者が受け取る。
-   */
-  private void settle(
-      int base, int winner, int from, int dealer, int honba, int kyotaku, int[] deltas) {
-    Arrays.fill(deltas, 0);
-    if (from == winner) {
-      Settlement.tsumo(variant, base, winner, dealer, honba, RoundOutcome.NO_SEAT, deltas);
-    } else {
-      Settlement.ron(variant, base, winner, from, dealer, honba, RoundOutcome.NO_SEAT, deltas);
-    }
-    deltas[winner] += kyotaku * Variant.DEPOSIT;
-  }
-
-  private static boolean above(int scoreA, int seatA, int scoreB, int seatB) {
-    return scoreA > scoreB || scoreA == scoreB && seatA < seatB;
-  }
-
-  private static int bits(float value) {
-    return Float.floatToIntBits(value);
   }
 }

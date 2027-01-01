@@ -1,8 +1,5 @@
 package com.epsilon.agent.settings;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
@@ -43,44 +40,6 @@ public final class Json {
     } catch (IOException | IllegalStateException unreadable) {
       throw problem(origin, unreadable.getMessage());
     }
-  }
-
-  /**
-   * Gson の木を設定の木にする。
-   *
-   * @param origin 書かれた場所。全てのノードがこれを持つ
-   * @throws SettingsException 配列の中に null があるとき
-   */
-  public static Node tree(JsonElement element, String origin) {
-    if (element.isJsonObject()) {
-      JsonObject object = element.getAsJsonObject();
-      Map<String, Node> entries = new LinkedHashMap<>();
-      object.entrySet().stream()
-          .filter(entry -> !entry.getValue().isJsonNull())
-          .forEach(entry -> entries.put(entry.getKey(), tree(entry.getValue(), origin)));
-      return new Node.Table(entries, origin);
-    }
-    if (element.isJsonArray()) {
-      List<Node> items = new ArrayList<>();
-      for (JsonElement item : element.getAsJsonArray()) {
-        if (item.isJsonNull()) {
-          throw problem(origin, "null inside a list");
-        }
-        items.add(tree(item, origin));
-      }
-      return new Node.Array(items, origin);
-    }
-    if (element.isJsonPrimitive()) {
-      JsonPrimitive primitive = element.getAsJsonPrimitive();
-      if (primitive.isBoolean()) {
-        return new Node.Bool(primitive.getAsBoolean(), origin);
-      }
-      if (primitive.isNumber()) {
-        return new Node.Numeral(primitive.getAsNumber().toString(), origin);
-      }
-      return new Node.Text(primitive.getAsString(), origin);
-    }
-    throw problem(origin, "expected a value but found null");
   }
 
   /** 木を 1 行の JSON にする。キーは木の順に書く。 */

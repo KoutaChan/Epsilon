@@ -1,22 +1,16 @@
 package com.epsilon.agent.runtime;
 
 import ai.djl.Device;
-import ai.djl.engine.Engine;
-import ai.djl.pytorch.engine.PtEngine;
 import ai.djl.pytorch.engine.PtEvent;
-import ai.djl.pytorch.engine.PtMemoryStats;
 import ai.djl.pytorch.engine.PtStream;
 import ai.djl.pytorch.engine.PtStreamScope;
-import java.util.ArrayList;
+import com.epsilon.base.torch.Torch;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * 1 つの処理（収集・学習・評価）がネットワークを動かすためのランタイム。持つのは、推論の受付（{@link InferenceDispatcher}）、GPU ごとの
@@ -29,8 +23,6 @@ import org.slf4j.LoggerFactory;
  */
 public final class NetworkRuntime implements AutoCloseable {
 
-  private static final Logger LOG = LoggerFactory.getLogger(NetworkRuntime.class);
-
   /** 行数がこれより少なければ、符号化を分けずに 1 つのタスクで済ませる。 */
   private static final int SERIAL_ROWS = 128;
 
@@ -40,31 +32,17 @@ public final class NetworkRuntime implements AutoCloseable {
   /** GPU ごとに同時に実行するバッチの数の上限。 */
   private static final int MAX_SLOTS = 4;
 
-  static {
-    // 小さなネットワークの CPU の推論を多くのスレッドから呼ぶので、PyTorch の CPU のスレッドは 1 つにする。DJL のシステムプロパティか OpenMP・MKL
-    // の環境変数で指定してあれば、そちらに従う
-    String omp = System.getenv("OMP_NUM_THREADS");
-    String mkl = System.getenv("MKL_NUM_THREADS");
-    if (System.getProperty("ai.djl.pytorch.num_threads") == null
-        && (omp == null || omp.isBlank())
-        && (mkl == null || mkl.isBlank())) {
-      System.setProperty("ai.djl.pytorch.num_threads", "1");
-    }
-  }
-
   /** 符号化のスレッド数。学習だけに使うランタイムでは 0。 */
   private final int encodingWorkers;
 
   /** GPU ごとに同時に実行するバッチの数。学習だけに使うランタイムでは 0。 */
   private final int slots;
 
-  private final EventCacheSettings eventCache;
   private final int readyBatches;
   private final InferenceDispatcher dispatcher = new InferenceDispatcher();
   private final Map<Device, Streams> devices = new LinkedHashMap<>();
   private ExecutorService encoder;
   private boolean closed;
-  private Throwable drainFailure;
 
   /**
    * @param encodingWorkers 入力を符号化するスレッド数
@@ -72,17 +50,6 @@ public final class NetworkRuntime implements AutoCloseable {
    * @param readyBatches GPU ごとに、符号化を終えて実行を待てるバッチの数（同時に実行するバッチの数以上）
    */
   public NetworkRuntime(int encodingWorkers, int slots, int readyBatches) {
-    this(encodingWorkers, slots, readyBatches, EventCacheSettings.DEFAULT);
-  }
-
-  /** run で指定した推論のリソースとイベントページの設定を使う。 */
-  public NetworkRuntime(InferenceSettings settings) {
-    this(settings.encoders(), settings.slots(), settings.readyBatches(), settings.eventCache());
-  }
-
-  private NetworkRuntime(
-      int encodingWorkers, int slots, int readyBatches, EventCacheSettings eventCache) {
-    this.eventCache = eventCache;
     if (encodingWorkers < 1) {
       throw new IllegalArgumentException("Encoding workers must be positive: " + encodingWorkers);
     }
@@ -100,28 +67,24 @@ public final class NetworkRuntime implements AutoCloseable {
     this.readyBatches = readyBatches;
   }
 
-  public EventCacheSettings eventCache() {
-    return eventCache;
+  public NetworkRuntime(InferenceSettings settings) {
+    this(settings.encoders(), settings.slots(), settings.readyBatches());
   }
 
   private NetworkRuntime() {
-    eventCache = EventCacheSettings.DEFAULT;
     encodingWorkers = 0;
     slots = 0;
     readyBatches = 0;
   }
 
   /**
-   * 学習だけに使うランタイムを作る。できるのは、GPU のストリームを貸すこと（{@link #streams}）と、全てのストリームの処理を待つこと
-   * （{@link #awaitIdle}）だけ。入力の符号化と推論のパイプラインは持たないので、{@link #encodeRows}・{@link #lease}・{@link #slots}・
-   * {@link #readyBatches} を呼ぶと IllegalStateException を投げる。
+   * 学習だけに使うランタイムを作る。GPU のストリームを貸し、閉じるときに全てのストリームの処理を待つ。
+   * 入力の符号化と推論のパイプラインは持たないので、{@link #encodeRows}・{@link #lease}・{@link #slots} を呼ぶと
+   * IllegalStateException を投げる。
    */
   public static NetworkRuntime forLearning() {
     return new NetworkRuntime();
   }
-
-  /** PyTorch のエンジンを初めて取る前に呼ぶ。中身は空で、呼ぶとこのクラスが初期化され、PyTorch が CPU で使うスレッド数の既定値が一度だけ決まる。 */
-  public static void initialize() {}
 
   public InferenceDispatcher dispatcher() {
     return dispatcher;
@@ -137,23 +100,10 @@ public final class NetworkRuntime implements AutoCloseable {
     return slots;
   }
 
-  /**
-   * GPU ごとに、符号化を終えて実行を待てるバッチの数。
-   *
-   * @throws IllegalStateException 学習だけに使うランタイムのとき
-   */
-  public int readyBatches() {
-    requireInference();
-    return readyBatches;
-  }
-
   /** GPU の 3 本のストリームを借りる。ストリームを閉じるのはこのランタイムで、借りた側は閉じない。 */
   public synchronized Streams streams(Device device) {
     if (closed) {
       throw new IllegalStateException("The network runtime is closed");
-    }
-    if (drainFailure != null) {
-      throw new IllegalStateException("The network runtime failed to drain", drainFailure);
     }
     if (!device.isGpu()) {
       throw new IllegalArgumentException("Streams need a GPU device: " + device);
@@ -196,107 +146,6 @@ public final class NetworkRuntime implements AutoCloseable {
     return scheduleRows(rows, tasks, encoder);
   }
 
-  /**
-   * 全ての GPU で、全てのストリームの処理が終わるのを待つ。バッチを出すのを止めて、ほかの処理に切り替えるときに呼ぶ。推論のパイプラインが
-   * 返されていなければ IllegalStateException を投げる。
-   */
-  public synchronized void awaitIdle() {
-    if (closed) {
-      throw new IllegalStateException("The network runtime is closed");
-    }
-    if (drainFailure != null) {
-      throw new IllegalStateException("The network runtime failed to drain", drainFailure);
-    }
-    try {
-      for (Streams streams : devices.values()) {
-        DecisionDevicePipeline.requireReleased(streams);
-        streams.awaitIdle();
-      }
-    } catch (RuntimeException | Error failure) {
-      drainFailure = failure;
-      throw failure;
-    }
-  }
-
-  /** 出した推論が全て終わるまで待つ。モデルが借りたパイプラインは、借りたままにしておく。 */
-  public synchronized void awaitInferenceIdle() {
-    dispatcher.awaitIdle();
-    for (Streams streams : devices.values()) {
-      synchronized (streams) {
-        if (streams.pipeline != null) {
-          streams.pipeline.awaitIdle();
-        }
-      }
-    }
-  }
-
-  /** 次の計測の区間を始める。バッチを出すのを止め、推論が終わった後に呼ぶ。GPU のメモリ使用量の最大も、ここから測り直す。 */
-  public synchronized void resetInferenceMetrics() {
-    dispatcher.resetMetrics();
-    for (Map.Entry<Device, Streams> entry : devices.entrySet()) {
-      Streams streams = entry.getValue();
-      synchronized (streams) {
-        if (streams.pipeline != null) {
-          streams.pipeline.resetMetrics();
-        }
-      }
-      engine().resetPeakMemoryStats(entry.getKey());
-    }
-  }
-
-  /**
-   * 計測の区間について、受付の集計と、GPU ごとのパイプラインの集計をログに書く。推論が終わった後、モデルがパイプラインを返す前に呼ぶ。
-   * GPU ごとに、PyTorch がキャッシュしているメモリの量（今の値と区間の最大）、区間で使ったメモリの最大、キャッシュを空けて確保を
-   * やり直した回数（プロセスの累計）も書く。
-   */
-  public void logInference(InferenceAdmission.Metrics admission) {
-    InferenceDispatcher.Metrics dispatch = dispatcher.metrics();
-    LOG.info(
-        "Inference admission: admitted={} meanOldestRowWaitMs={} maxOldestRowWaitMs={}"
-            + " hostCapacity={} peakReservations={}",
-        admission.admitted(),
-        milliseconds(admission.totalOldestWaitNanos(), admission.batches()),
-        milliseconds(admission.maxOldestWaitNanos(), 1),
-        dispatch.hostCapacity(),
-        dispatch.peakReservations());
-    for (DecisionDevicePipeline.Metrics device : pipelineMetrics()) {
-      DecisionDevicePipeline.BatchMetrics total = device.total();
-      LOG.info(
-          "Inference device {}: elapsedMs={} pipelineIdleMs={} batches={} rows={} fillRatio={}"
-              + " fullBatches={} meanReadyWaitMs={} meanStageMs={} meanSubmitQueueWaitMs={}"
-              + " meanSubmitMs={} meanCompletionWaitMs={} meanComposeMs={} meanReclaimWaitMs={}"
-              + " meanReleaseMs={} meanRoundTripMs={} maxHostReadyCells={}",
-          device.device(),
-          milliseconds(device.elapsedNanos(), 1),
-          milliseconds(device.pipelineIdleNanos(), 1),
-          total.batches(),
-          total.rows(),
-          format((double) total.rows() / total.capacity()),
-          total.fullBatches(),
-          milliseconds(total.readyWaitNanos(), total.batches()),
-          milliseconds(total.stageNanos(), total.batches()),
-          milliseconds(total.submitQueueWaitNanos(), total.batches()),
-          milliseconds(total.submitNanos(), total.batches()),
-          milliseconds(total.completionWaitNanos(), total.observedCompletions()),
-          milliseconds(total.composeNanos(), total.observedCompletions()),
-          milliseconds(total.reclaimWaitNanos(), total.observedCompletions()),
-          milliseconds(total.releaseNanos(), total.observedCompletions()),
-          milliseconds(total.roundTripNanos(), total.batches()),
-          device.maxHostReadyCells());
-    }
-    for (Device device : gpus()) {
-      PtMemoryStats memory = engine().getMemoryStats(device);
-      LOG.info(
-          "Inference device {} memory: reservedGb={} peakReservedGb={} peakAllocatedGb={}"
-              + " allocRetries={}",
-          device,
-          gigabytes(memory.getReservedBytes()),
-          gigabytes(memory.getPeakReservedBytes()),
-          gigabytes(memory.getPeakAllocatedBytes()),
-          memory.getAllocationRetries());
-    }
-  }
-
   /** 処理の最後に呼ぶ。呼ぶ前に、全ての借り手と終わっていない処理を閉じておく。 */
   @Override
   public synchronized void close() {
@@ -308,7 +157,10 @@ public final class NetworkRuntime implements AutoCloseable {
       if (encoder != null) {
         encoder.close();
       }
-      awaitIdle();
+      for (Streams streams : devices.values()) {
+        DecisionDevicePipeline.requireReleased(streams);
+        streams.awaitIdle();
+      }
     } finally {
       closed = true;
     }
@@ -358,38 +210,6 @@ public final class NetworkRuntime implements AutoCloseable {
     return CompletableFuture.allOf(parts);
   }
 
-  private synchronized List<DecisionDevicePipeline.Metrics> pipelineMetrics() {
-    List<DecisionDevicePipeline.Metrics> result = new ArrayList<>(devices.size());
-    for (Streams streams : devices.values()) {
-      synchronized (streams) {
-        if (streams.pipeline != null) {
-          result.add(streams.pipeline.metrics());
-        }
-      }
-    }
-    return result;
-  }
-
-  private synchronized List<Device> gpus() {
-    return new ArrayList<>(devices.keySet());
-  }
-
-  private static PtEngine engine() {
-    return (PtEngine) Engine.getEngine(PtEngine.ENGINE_NAME);
-  }
-
-  private static String milliseconds(long nanos, long count) {
-    return format(nanos * 1e-6 / count);
-  }
-
-  private static String gigabytes(long bytes) {
-    return format(bytes / 1e9);
-  }
-
-  private static String format(double value) {
-    return String.format(Locale.ROOT, "%.3f", value);
-  }
-
   private static Throwable closeAfter(PtStream stream, Throwable failure) {
     try {
       stream.close();
@@ -415,12 +235,11 @@ public final class NetworkRuntime implements AutoCloseable {
 
     private Streams(Device device) {
       this.device = device;
-      PtEngine engine = (PtEngine) Engine.getEngine("PyTorch");
-      compute = engine.newStream(device);
+      compute = Torch.stream(device);
       PtStream createdH2d = null;
       try {
-        createdH2d = engine.newStream(device);
-        d2h = engine.newStream(device);
+        createdH2d = Torch.stream(device);
+        d2h = Torch.stream(device);
         h2d = createdH2d;
       } catch (RuntimeException | Error failure) {
         if (createdH2d != null) {

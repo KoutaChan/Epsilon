@@ -2,14 +2,17 @@ package com.epsilon.prism.input;
 
 import static com.epsilon.mahjong.rules.Variant.TENHOU_3P;
 
+import com.epsilon.agent.observe.Observation;
+import com.epsilon.agent.observe.ObservationBatch;
+import com.epsilon.agent.observe.ObservationWriter;
 import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.engine.Boundary;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
+import com.epsilon.mahjong.engine.RoundEnd;
 import com.epsilon.mahjong.engine.RuleWorkspace;
 import com.epsilon.mahjong.engine.Scenes;
-import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,17 +23,47 @@ import org.testng.Assert;
  * 手で作った牌山を打つテスト用のヘルパー。牌山は {@link Scenes} で置き、手は「席:手の名前」で選ぶ（名前を書かない席は見送る）。
  * 牌の表記は Scenes と同じ。
  */
-final class PlayedScene {
+public final class PlayedScene {
 
   final Engine engine;
-  final RuleWorkspace ws;
+  private final RuleWorkspace ws;
   private final Scenes wall;
   private Boundary boundary;
 
-  private PlayedScene(RoundStart start) {
-    engine = new Engine(start.variant());
-    ws = new RuleWorkspace(start.variant());
-    wall = new Scenes(start);
+  private PlayedScene(Scenes wall) {
+    engine = new Engine(wall.variant());
+    ws = new RuleWorkspace(wall.variant());
+    this.wall = wall;
+  }
+
+  /** 指定した牌山で最初の手番まで進める。 */
+  public static PlayedScene start(Scenes wall) {
+    return new PlayedScene(wall).start();
+  }
+
+  /** 指定した席の判断を、局を進めても読み直せる観測として返す。 */
+  public Observation observation(int seat) {
+    var variant = wall.variant();
+    var decisions = engine.decisions();
+    int slot = decisions.slotOf(seat);
+    Assert.assertTrue(slot >= 0, "No decision for seat " + seat);
+    var batch = new ObservationBatch(variant, 4096);
+    new ObservationWriter(variant).capture(engine.view(seat), decisions, slot, batch);
+    return new Observation(variant).bind(batch, 0);
+  }
+
+  /** ツモ切りと見送りで、指定した席の判断まで進める。 */
+  public void stepTo(int seat, EngineDecisionKind kind) {
+    passUntil(
+        scene -> {
+          var decisions = scene.engine.decisions();
+          int slot = decisions.slotOf(seat);
+          return slot >= 0 && decisions.kind(slot) == kind;
+        });
+  }
+
+  public RoundEnd roundEnd() {
+    return engine.roundEnd();
   }
 
   static PlayedScene nukiResponse() {
@@ -51,11 +84,11 @@ final class PlayedScene {
 
   /** 東 1 局で、全員が配給原点から始める。 */
   static PlayedScene first(Variant variant) {
-    return new PlayedScene(RoundStart.first(variant));
+    return new PlayedScene(Scenes.first(variant));
   }
 
   static PlayedScene at(int round, int honba, int kyotaku, int... scores) {
-    return new PlayedScene(new RoundStart(TENHOU_3P, round, honba, kyotaku, scores));
+    return new PlayedScene(Scenes.at(TENHOU_3P, round, honba, kyotaku, scores));
   }
 
   PlayedScene hand(int seat, String tiles) {
@@ -87,10 +120,6 @@ final class PlayedScene {
     return this;
   }
 
-  Boundary boundary() {
-    return boundary;
-  }
-
   boolean ended() {
     return boundary != Boundary.DECISIONS;
   }
@@ -103,7 +132,7 @@ final class PlayedScene {
   }
 
   /** その席の合法手の名前を返す。その席に判断が無ければ空。 */
-  List<String> legal(int seat) {
+  public List<String> legal(int seat) {
     List<String> names = new ArrayList<>();
     Decisions decisions = engine.decisions();
     int slot = decisions.slotOf(seat);
@@ -114,7 +143,7 @@ final class PlayedScene {
   }
 
   /** 判断する席ごとに「席:名前」で書いた手を選ぶ。名前を書かない席は見送る。 */
-  Boundary play(String... picks) {
+  public Boundary play(String... picks) {
     Assert.assertEquals(boundary, Boundary.DECISIONS, "no decision is pending");
     Decisions decisions = engine.decisions();
     int[] choices = new int[decisions.size()];
@@ -135,7 +164,7 @@ final class PlayedScene {
   }
 
   /** 手番はツモ切り、応答は全て見送りで打ち、止める条件が真になる判断の時点まで進める。 */
-  PlayedScene passUntil(Predicate<PlayedScene> stop) {
+  public PlayedScene passUntil(Predicate<PlayedScene> stop) {
     while (!stop.test(this)) {
       Assert.assertEquals(boundary, Boundary.DECISIONS, "the round ended before the stop");
       boundary = passOrTsumogiri(engine, ws);
@@ -160,7 +189,7 @@ final class PlayedScene {
   }
 
   /** 手番ならツモ切り、ほかなら見送りの手が、合法手の何番目かを返す。 */
-  private static int passOrTsumogiri(Decisions decisions, int slot) {
+  static int passOrTsumogiri(Decisions decisions, int slot) {
     boolean turn = decisions.kind(slot) == EngineDecisionKind.TURN;
     for (int index = 0; index < decisions.legalCount(slot); index++) {
       Action action = Action.of(decisions.legal(slot, index));

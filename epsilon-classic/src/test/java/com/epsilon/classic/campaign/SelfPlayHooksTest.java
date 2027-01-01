@@ -1,5 +1,6 @@
 package com.epsilon.classic.campaign;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNotEquals;
@@ -14,7 +15,6 @@ import com.epsilon.agent.play.Query;
 import com.epsilon.agent.play.TableLoop;
 import com.epsilon.agent.play.TableSeat;
 import com.epsilon.agent.play.TableSettings;
-import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.classic.app.ClassicSettings;
 import com.epsilon.classic.learn.Exploration;
@@ -62,10 +62,9 @@ public class SelfPlayHooksTest {
   @Test(timeOut = 600_000)
   public void theTrajectoriesDependOnTheSeedsAloneWhateverTheWorkers() {
     GrpNetwork grp = randomGrp(VARIANT, 7);
-    long single = digest(play(new TableSettings(1, 1, 1_000L, 4), grp, MACRO, null).trajectories());
-    long wide = digest(play(new TableSettings(8, 4, 1_000L, 4), grp, MACRO, null).trajectories());
-    long other =
-        digest(play(new TableSettings(3, 2, 1_000L, 4), grp, MACRO + 1, null).trajectories());
+    long single = digest(play(new TableSettings(1, 1, 1_000L), grp, MACRO, null).trajectories());
+    long wide = digest(play(new TableSettings(8, 4, 1_000L), grp, MACRO, null).trajectories());
+    long other = digest(play(new TableSettings(3, 2, 1_000L), grp, MACRO + 1, null).trajectories());
     assertEquals(wide, single);
     assertNotEquals(other, single, "another macro plays other walls");
   }
@@ -77,7 +76,7 @@ public class SelfPlayHooksTest {
   @Test(timeOut = 600_000)
   public void everyLearnerDecisionRecordsTheDrawnShareOfItsBehaviour() {
     double floor = EXPLORE.leafFloor();
-    Collect.Played played = play(new TableSettings(8, 4, 1_000L, 4), null, MACRO, null);
+    Collect.Played played = play(new TableSettings(8, 4, 1_000L), null, MACRO, null);
     assertEquals(played.table().games(), GAMES);
     Exploration fresh = new Exploration(EXPLORE, UncertaintyCdf.empty());
     Observation reader = new Observation(VARIANT);
@@ -127,7 +126,7 @@ public class SelfPlayHooksTest {
     int seats = VARIANT.seats();
     for (GrpNetwork grp : Arrays.asList(null, randomGrp(VARIANT, 11))) {
       Tables tables = new Tables();
-      Collect.Played played = play(new TableSettings(8, 4, 1_000L, 4), grp, MACRO, tables);
+      Collect.Played played = play(new TableSettings(8, 4, 1_000L), grp, MACRO, tables);
       for (GameTrajectory game : played.trajectories().games()) {
         String where = "game " + game.id() + (grp == null ? "" : " with GRP");
         List<TableState> ends = tables.ends(game.id());
@@ -161,14 +160,7 @@ public class SelfPlayHooksTest {
   private static Collect.Played play(
       TableSettings settings, GrpNetwork grp, long macro, GameObserver observer) {
     Collect collect =
-        new Collect(
-            VARIANT,
-            RUN_SEED,
-            new Collect.Settings(GAMES, 0.7),
-            EXPLORE,
-            grp,
-            PolicyOptions.defaults(),
-            null);
+        new Collect(VARIANT, RUN_SEED, new Collect.Settings(GAMES, 0.7), EXPLORE, grp, CPU, null);
     try (TableLoop table = new TableLoop(settings);
         HashedLearner learner = new HashedLearner();
         PolicySeat opponent = new PolicySeat(new RuleBot(VARIANT))) {
@@ -177,7 +169,7 @@ public class SelfPlayHooksTest {
   }
 
   /** 方策を判断の記録の合法手と観測席だけから作り、探索を混ぜた振る舞いの方策を書く、その場で答える学習器の席。 */
-  private static final class HashedLearner implements TableSeat<Query> {
+  private static final class HashedLearner implements TableSeat {
 
     private final Exploration exploration = new Exploration(EXPLORE, UncertaintyCdf.empty());
     private final ThreadLocal<Observation> readers =
@@ -214,7 +206,7 @@ public class SelfPlayHooksTest {
     return behaviour;
   }
 
-  /** 主経路の局末ごとに、精算した後の卓（半荘が続くなら次の局の始まり、終わるなら終局）を牌山の番号ごとに写して持つ。 */
+  /** 局末ごとに、精算した後の卓（半荘が続くなら次の局の始まり、終わるなら終局）を牌山の番号ごとに写して持つ。 */
   private static final class Tables implements GameObserver {
 
     private final Map<Long, List<TableState>> ends = new ConcurrentHashMap<>();

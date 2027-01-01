@@ -1,9 +1,6 @@
 package com.epsilon.agent.run;
 
-/**
- * 段の中で待っている間に、セーフポイントで止まると決めた（{@link RunControl#await}）。段は完了マーカーを置かずに抜け、
- * {@link Pipeline} がこれを受けて反復を止める。
- */
+/** 段の途中のセーフポイントで停止が決まった。完了マーカーを置かずに段を抜け、{@link Pipeline} が反復を止める。 */
 public final class Halted extends Exception {
 
   private final Halt halt;

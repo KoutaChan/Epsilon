@@ -3,7 +3,7 @@ package com.epsilon.agent.play;
 import com.epsilon.mahjong.util.SeedMixer;
 
 /**
- * 卓の乱数の種を作る。牌山の種と局のキーは、run の種、コホートの種、牌山の番号、局の序数だけで決まる。割り当ての番号、実行の順、
+ * 卓の乱数の種を作る。牌山の種と局のキーは、run の種、抽選の種、牌山の番号、局の序数だけで決まる。割り当ての番号、実行の順、
  * 同時に進める半荘の数、ワーカーの数には依らない。ソルトを変えると、同じ種と牌山の番号でも牌山と手の抽選が変わる。
  *
  * <pre>
@@ -21,10 +21,7 @@ public final class TableSeeds {
     return next(SeedMixer.mix64(runSeed ^ WALL), wall);
   }
 
-  /**
-   * 局のキー（{@code derive(iterationSeed, HAND_KEY, wall, handOrdinal, 0)}）。主経路と、その局の写し・分岐が共有する。末尾の 0 も
-   * キーの式の一部で、変えると全てのキーが変わる。
-   */
+  /** 局のキー（{@code derive(iterationSeed, HAND_KEY, wall, handOrdinal, 0)}）。末尾の 0 もキーの式の一部。 */
   public static long handKey(long iterationSeed, long wall, int handOrdinal) {
     return next(next(next(SeedMixer.mix64(iterationSeed ^ HAND_KEY), wall), handOrdinal), 0);
   }

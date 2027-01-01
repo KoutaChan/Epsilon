@@ -3,3 +3,4 @@ ColumnLimit: 120
 SortIncludes: Never
 ReflowComments: false
 FixNamespaceComments: false
+AttributeMacros: [PRISM_BLOCK_BOUNDS]

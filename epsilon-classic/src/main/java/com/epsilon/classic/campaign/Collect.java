@@ -4,7 +4,6 @@ import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.play.GameKey;
 import com.epsilon.agent.play.GameObserver;
 import com.epsilon.agent.play.PolicySeat;
-import com.epsilon.agent.play.Query;
 import com.epsilon.agent.play.TableLoop;
 import com.epsilon.agent.play.TablePlan;
 import com.epsilon.agent.play.TableSeat;
@@ -161,18 +160,14 @@ public final class Collect {
   /**
    * 学習器と相手の席で macro の半荘を打ち、学習器の席の軌跡を集める。席は閉じない。
    *
-   * @param observer 主経路の観測（null なら観測しない）
+   * @param observer 半荘の観測（null なら観測しない）
    */
   Played play(
-      TableLoop table,
-      long macro,
-      TableSeat<Query> learner,
-      TableSeat<Query> opponent,
-      GameObserver observer) {
+      TableLoop table, long macro, TableSeat learner, TableSeat opponent, GameObserver observer) {
     int seats = variant.seats();
-    List<List<TableSeat<Query>>> seatings = new ArrayList<>(seats);
+    List<List<TableSeat>> seatings = new ArrayList<>(seats);
     for (int learnerSeat = 0; learnerSeat < seats; learnerSeat++) {
-      List<TableSeat<Query>> seating = new ArrayList<>(seats);
+      List<TableSeat> seating = new ArrayList<>(seats);
       for (int seat = 0; seat < seats; seat++) {
         seating.add(seat == learnerSeat ? learner : opponent);
       }
@@ -183,14 +178,13 @@ public final class Collect {
       games.add(new GameKey(wall, 0));
     }
     TrajectoryBatch.Collector collector = new TrajectoryBatch.Collector(variant);
-    TablePlan<Query> plan =
-        new TablePlan<>(
+    TablePlan plan =
+        new TablePlan(
             variant,
             SeedMixer.derive(runSeed, WALLS, macro),
             SeedMixer.derive(runSeed, HANDS, macro),
             games,
             DrawOrder.SEAT_STREAMS,
-            null,
             game -> seatings.get(SelfPlayHooks.learnerSeat(game, seats)),
             observer);
     TableLoop.Result result = table.play(plan, new SelfPlayHooks(variant, grp, collector::add));

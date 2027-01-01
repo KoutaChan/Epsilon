@@ -230,9 +230,9 @@ public class MjaiCodecTest {
     Assert.assertTrue(nine.contains(written), nine);
     Map<AbortiveDraw, List<String>> names = new EnumMap<>(AbortiveDraw.class);
     names.put(AbortiveDraw.NINE_TERMINALS, List.of("kyushukyuhai", "kyushu_kyuhai", "yao9"));
-    names.put(AbortiveDraw.FOUR_WINDS, List.of("sufonrenta", "kaze4"));
-    names.put(AbortiveDraw.FOUR_RIICHI, List.of("suchareach", "reach4"));
-    names.put(AbortiveDraw.FOUR_KANS, List.of("sukaikan", "kan4"));
+    names.put(AbortiveDraw.FOUR_WINDS, List.of("sufonrenta", "kaze4", "sufuurenta"));
+    names.put(AbortiveDraw.FOUR_RIICHI, List.of("suchareach", "reach4", "suucha_riichi"));
+    names.put(AbortiveDraw.FOUR_KANS, List.of("sukaikan", "kan4", "suukansanra", "suukansansen"));
     names.put(AbortiveDraw.TRIPLE_RON, List.of("sanchaho", "ron3"));
     Assert.assertEquals(names.keySet(), EnumSet.allOf(AbortiveDraw.class));
     names.forEach(

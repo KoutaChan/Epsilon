@@ -1,5 +1,6 @@
 package com.epsilon.mahjong.engine;
 
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.Face;
@@ -49,7 +50,7 @@ public final class Scenes {
 
   /** 東 1 局で、全員の持ち点が配給原点の局。 */
   public static Scenes first(Variant variant) {
-    return new Scenes(RoundStart.first(variant));
+    return new Scenes(RoundFixtures.first(variant));
   }
 
   /**

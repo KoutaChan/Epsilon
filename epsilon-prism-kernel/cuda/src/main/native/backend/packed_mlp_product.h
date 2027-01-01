@@ -1,6 +1,6 @@
 #pragma once
 
-#include "matrix_product.cuh"
+#include "backend/matrix_product.h"
 
 namespace prism::packed_mlp_product {
 
@@ -21,23 +21,37 @@ struct PackedWeight {
   }
 };
 
-template <bool, int Columns, int K, int Rows, int Stride>
-__device__ __forceinline__ void multiply(f32x8 (&acc)[Rows / 16][Columns], const uint16_t (&a)[Rows][Stride],
-                                         device::Buffer weight, const int (&base)[Columns]) {
+template <int Columns>
+struct First {};
+
+template <int Columns>
+__device__ __forceinline__ First<Columns> prefetch(device::Buffer, const int (&)[Columns]) {
+  return {};
+}
+
+template <int K, int Columns, int Rows, int Stride>
+__device__ __forceinline__ void project(f32x8 (&acc)[Rows / 16][Columns], const uint16_t (&a)[Rows][Stride],
+                                        device::Buffer weight, const int (&base)[Columns]) {
   matrix_product::accumulate<K, Rows>(acc, a, PackedWeight<Columns>{weight, base});
 }
 
-template <int Columns, int K, int Rows, int Stride>
+template <int K, int Columns, int Rows, int Stride>
+__device__ __forceinline__ void multiply(f32x8 (&acc)[Rows / 16][Columns], const uint16_t (&a)[Rows][Stride],
+                                         device::Buffer weight, const int (&base)[Columns], const First<Columns>&) {
+  project<K>(acc, a, weight, base);
+}
+
+template <int K, int Columns, int Rows, int Stride>
 __device__ __forceinline__ void multiplyFfn(FfnAccumulator (&acc)[Rows / 16][Columns],
                                             const uint16_t (&a)[Rows][Stride], device::Buffer weight,
-                                            const int (&base)[Columns]) {
+                                            const int (&base)[Columns], const First<Columns>&) {
   matrix_product::accumulateNative<K, Rows, true>(acc, a, PackedWeight<Columns>{weight, base});
 }
 
 // 各レーンが持つ隣り合う 2 列を、上半分と下半分の行へ書く。
-template <int RowTiles, int Columns>
+template <int RowTiles>
 struct FfnActivation {
-  uint32_t pairs[RowTiles][Columns][2][2];
+  uint32_t pairs[RowTiles][2][2];
 
   template <int Rows, int Stride>
   __device__ __forceinline__ void store(uint16_t (&inner)[Rows][Stride], int wave) const {
@@ -46,15 +60,12 @@ struct FfnActivation {
 #pragma unroll
     for (int m = 0; m < RowTiles; ++m) {
 #pragma unroll
-      for (int j = 0; j < Columns; ++j) {
+      for (int side = 0; side < 2; ++side) {
+        const int col = 16 * wave + 8 * side + 2 * (lane % 4);
 #pragma unroll
-        for (int side = 0; side < 2; ++side) {
-          const int col = 16 * (wave * Columns + j) + 8 * side + 2 * (lane % 4);
-#pragma unroll
-          for (int half = 0; half < 2; ++half) {
-            const int row = 16 * m + lane / 4 + 8 * half;
-            *reinterpret_cast<uint32_t*>(&inner[row][col]) = pairs[m][j][side][half];
-          }
+        for (int half = 0; half < 2; ++half) {
+          const int row = 16 * m + lane / 4 + 8 * half;
+          *reinterpret_cast<uint32_t*>(&inner[row][col]) = pairs[m][side][half];
         }
       }
     }
@@ -62,28 +73,24 @@ struct FfnActivation {
 };
 
 // 論理列ごとのバイアスを MMA の担当列に渡し、活性化した BF16 を共有メモリへ書く順に組む。
-template <int RowTiles, int Columns, class Activate>
-__device__ __forceinline__ FfnActivation<RowTiles, Columns> activateFfn(const FfnAccumulator (&up)[RowTiles][Columns],
-                                                                        const float (&bias)[Columns],
-                                                                        Activate activate) {
+template <int RowTiles, class Activate>
+__device__ __forceinline__ FfnActivation<RowTiles> activateFfn(const FfnAccumulator (&up)[RowTiles][1], float bias,
+                                                               Activate activate) {
   const int lane = threadIdx.x % 32;
-  FfnActivation<RowTiles, Columns> result;
+  FfnActivation<RowTiles> result;
 #pragma unroll
-  for (int j = 0; j < Columns; ++j) {
+  for (int side = 0; side < 2; ++side) {
+    const int col = 8 * side + 2 * (lane % 4);
+    const float lowBias = __shfl_sync(0xffffffffu, bias, col);
+    const float highBias = __shfl_sync(0xffffffffu, bias, col + 1);
 #pragma unroll
-    for (int side = 0; side < 2; ++side) {
-      const int col = 8 * side + 2 * (lane % 4);
-      const float lowBias = __shfl_sync(0xffffffffu, bias[j], col);
-      const float highBias = __shfl_sync(0xffffffffu, bias[j], col + 1);
+    for (int m = 0; m < RowTiles; ++m) {
 #pragma unroll
-      for (int m = 0; m < RowTiles; ++m) {
-#pragma unroll
-        for (int half = 0; half < 2; ++half) {
-          const auto& values = up[m][j].native[side];
-          const uint16_t low = activate(values[2 * half], lowBias);
-          const uint16_t high = activate(values[2 * half + 1], highBias);
-          result.pairs[m][j][side][half] = low | (uint32_t(high) << 16);
-        }
+      for (int half = 0; half < 2; ++half) {
+        const auto& values = up[m][0].native[side];
+        const uint16_t low = activate(values[2 * half], lowBias);
+        const uint16_t high = activate(values[2 * half + 1], highBias);
+        result.pairs[m][side][half] = low | (uint32_t(high) << 16);
       }
     }
   }

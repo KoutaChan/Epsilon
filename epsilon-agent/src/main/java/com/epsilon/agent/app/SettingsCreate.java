@@ -14,7 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 層を重ねた設定を確かめ、run のディレクトリと設定の 1 行目を作る。1 行目は反復 1 から効く。
+ * 層を重ねた設定と、設定が参照するファイルを確かめ、run のディレクトリと設定の 1 行目を作る。1 行目は反復 1 から効く。問題があれば 1 行ずつ
+ * ログに書き、何も作らずに {@link Exit#PROBLEMS} で終わる。
  *
  * @param run 作る run のディレクトリ。設定の行が既にあれば誤りにする
  */
@@ -30,7 +31,12 @@ public record SettingsCreate(
   @Override
   public Outcome run(Context<Record> context) throws Exception {
     Settings<Record> settings = context.settings();
-    SettingsRows rows = new SettingsRows(new RunDirectory(run));
+    RunDirectory directory = new RunDirectory(run);
+    List<String> problems = context.application().check().problems(settings.value(), directory);
+    if (!problems.isEmpty()) {
+      return SettingsCheck.problems(problems);
+    }
+    SettingsRows rows = new SettingsRows(directory);
     try (SettingsRows.Locked locked = rows.lock()) {
       if (!locked.rows().isEmpty()) {
         throw new SettingsException(

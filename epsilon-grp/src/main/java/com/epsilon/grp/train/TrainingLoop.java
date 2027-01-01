@@ -6,19 +6,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 学習 1 回の進め方。GRP、局の結果、prism の Sinkhorn の 3 つのネットワークの学習で共通に使う。学習器が用意するのは、順伝播と
- * 損失（Graph）と、行の詰め方（Batch）だけ。エポックごとに学習用の行を並べ替え、設定の行数ずつバッチに詰めて 1 ステップ進める。
+ * 学習 1 回の進め方。学習器が用意するのは、順伝播と損失（Graph）と、行の詰め方（Batch）だけ。エポックごとに学習用の行を並べ替え、設定の行数ずつバッチに詰めて 1 ステップ進める。
  * 行の重みは、和が行数になるように w × 行数 / Σ w に直す。エポックの半ばと終わりに早期終了用の検証の行で Σ w·NLL / Σ w を測り、
- * 最良の重みを残す。始めの重みも候補に入る。この損失が良くならない回が続き、その回数が決めた数に達したら学習率を半分にし、別に
- * 決めた数に達したら止める（どちらの数も GrpTrainingRule の設定）。停止のフラグは毎ステップの前に見て、立っていれば STOPPED で
- * 止める。
+ * 最良の重みを残す。始めの重みも候補に入る。学習率の動かし方は {@link RateSchedule} で決まる。PLATEAU では、この損失が良くならない
+ * 回が続き、その回数が決めた数に達したら学習率を半分にし、別に決めた数に達したら止める（どちらの数も GrpTrainingRule の設定）。
+ * LINEAR では、学習率をステップごとに一次で 0 へ下げ、エポックの上限まで学習する。停止のフラグは毎ステップの前に見て、立っていれば
+ * STOPPED で止める。
  */
-public final class TrainingLoop {
+final class TrainingLoop {
 
   private static final Logger LOG = LoggerFactory.getLogger(TrainingLoop.class);
 
-  /** 学習に使う行の並び（GrpRows と OutcomeRows）。 */
-  public interface Rows {
+  /** 学習に使う行の並び。 */
+  interface Rows {
 
     int size();
 
@@ -26,7 +26,7 @@ public final class TrainingLoop {
   }
 
   /** 行をネットワークの入力に詰めるバッチ（学習器ごとに作る）。配列は作るときに 1 度だけ確保し、{@code clear} で使い回す。 */
-  public interface Batch<R extends Rows> {
+  interface Batch<R extends Rows> {
 
     /** 1 度に詰められる行の数。 */
     int capacity();
@@ -38,7 +38,7 @@ public final class TrainingLoop {
   }
 
   /** バッチで学習するネットワーク。学習器ごとに DJL で組む。 */
-  public interface Graph<B> {
+  interface Graph<B> {
 
     /** バッチの Σ w·NLL / 行数 が下がる向きに、重みを 1 ステップ更新する（{@code AdamParameters.step}）。 */
     TrainingStep step(B batch, double learningRate, double hiddenDecay, double clipNorm);
@@ -59,7 +59,7 @@ public final class TrainingLoop {
    * @param clippedSteps 勾配を縮めたステップの数
    * @param ending 学習の終わり方
    */
-  public record Result(
+  record Result(
       float[] weights, int halfEpochs, double stopNll, long clippedSteps, TrainingEnding ending) {}
 
   private TrainingLoop() {}
@@ -73,7 +73,7 @@ public final class TrainingLoop {
    * @param closing 停止のフラグ
    * @throws IllegalArgumentException 学習用の行か、早期終了用の検証の行が無いとき
    */
-  public static <R extends Rows, B extends Batch<R>> Result run(
+  static <R extends Rows, B extends Batch<R>> Result run(
       String name,
       Graph<B> graph,
       B batch,
@@ -98,6 +98,8 @@ public final class TrainingLoop {
     }
     int steps = (rows + rule.batchRows() - 1) / rule.batchRows();
     int half = (steps + 1) / 2;
+    boolean linear = rule.schedule() == RateSchedule.LINEAR;
+    long totalSteps = (long) steps * rule.maxEpochs();
     double learningRate = rule.learningRate();
     int halfEpochs = 0;
     int stale = 0;
@@ -117,6 +119,10 @@ public final class TrainingLoop {
         for (int index = from; index < Math.min(rows, from + rule.batchRows()); index++) {
           batch.add(train, order[index], scale);
         }
+        if (linear) {
+          long done = (long) epoch * steps + step;
+          learningRate = rule.learningRate() * (totalSteps - done) / totalSteps;
+        }
         TrainingStep result = graph.step(batch, learningRate, rule.hiddenDecay(), rule.clipNorm());
         clipped += result.clipped() ? 1 : 0;
         trainLoss += result.loss();
@@ -132,7 +138,7 @@ public final class TrainingLoop {
           stale = 0;
         } else {
           stale++;
-          if (stale == rule.halvingPatience()) {
+          if (!linear && stale == rule.halvingPatience()) {
             learningRate /= 2;
           }
         }
@@ -148,7 +154,7 @@ public final class TrainingLoop {
             clipped);
         trainLoss = 0;
         trainSteps = 0;
-        if (stale >= rule.stopPatience()) {
+        if (!linear && stale >= rule.stopPatience()) {
           break training;
         }
       }

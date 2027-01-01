@@ -10,7 +10,6 @@ import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
-import com.google.gson.JsonParser;
 import java.util.List;
 import org.testng.annotations.Test;
 
@@ -47,15 +46,12 @@ public class JsonTest {
     assertEquals(((Node.Numeral) json.get("b")).literal(), "1.50");
     assertTrue(((Node.Numeral) json.get("a")).integer());
     assertFalse(((Node.Numeral) json.get("b")).integer());
-    assertEquals(Json.tree(JsonParser.parseString(JSON), "x.json"), json);
   }
 
   @Test
   public void nullFieldsAreAbsent() {
     assertEquals(Json.read("{\"a\": null, \"b\": {\"c\": null}}", "n.json"), table("b", table()));
-    assertEquals(
-        Json.tree(JsonParser.parseString("{\"a\": null, \"b\": 1}"), "n.json"),
-        table("b", number("1")));
+    assertEquals(Json.read("{\"a\": null, \"b\": 1}", "n.json"), table("b", number("1")));
   }
 
   @Test
@@ -87,16 +83,6 @@ public class JsonTest {
       assertEquals(thrown.problems().size(), 1, text);
       assertTrue(thrown.getMessage().startsWith("Cannot read bad.json: "), thrown.getMessage());
     }
-    SettingsException list =
-        expectThrows(
-            SettingsException.class,
-            () -> Json.tree(JsonParser.parseString("[1, null]"), "bad.json"));
-    assertEquals(list.problems(), List.of("Cannot read bad.json: null inside a list"));
-    SettingsException notObject =
-        expectThrows(
-            SettingsException.class,
-            () -> Layer.json("models.json", JsonParser.parseString("[1]")));
-    assertEquals(notObject.problems(), List.of("Settings at models.json must be a JSON object"));
   }
 
   @Test

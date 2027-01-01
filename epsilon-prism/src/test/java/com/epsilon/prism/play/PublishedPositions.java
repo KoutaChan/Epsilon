@@ -15,7 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.EnumSet;
 import java.util.HexFormat;
 
-/** 配布モデルの照合に使う、親の第一打と二つの半荘から等間隔に選んだ複数択の判断。 */
+/** 配布モデルの照合に使う、ルールごとに固定した判断。 */
 public final class PublishedPositions {
   private enum History {
     LONG_RIVER,
@@ -48,23 +48,28 @@ public final class PublishedPositions {
       ObservationBatch selected, TableWalk.Policy policy, long seed, int count) {
     Variant variant = selected.variant();
     var game = new ObservationBatch(variant, 4096);
-    var writer = new ObservationWriter(variant);
-    new TableWalk(variant, policy)
-        .run(
-            seed,
-            1,
-            (engine, slot) -> {
-              var decisions = engine.decisions();
-              if (decisions.legalCount(slot) > 1) {
-                writer.capture(engine.view(decisions.seat(slot)), decisions, slot, game);
-              }
-            });
+    collect(game, policy, seed, 1);
     if (game.size() <= count)
       throw new AssertionError("Too few decisions in " + policy + " game: " + game.size());
     var row = new Observation(variant);
     for (int i = 1; i <= count; i++) {
       selected.add(row.bind(game, i * game.size() / (count + 1)));
     }
+  }
+
+  private static void collect(
+      ObservationBatch rows, TableWalk.Policy policy, long seed, int games) {
+    var writer = new ObservationWriter(rows.variant());
+    new TableWalk(rows.variant(), policy)
+        .run(
+            seed,
+            games,
+            (engine, slot) -> {
+              var decisions = engine.decisions();
+              if (decisions.legalCount(slot) > 1) {
+                writer.capture(engine.view(decisions.seat(slot)), decisions, slot, rows);
+              }
+            });
   }
 
   private static void requireHistories(ObservationBatch rows) {

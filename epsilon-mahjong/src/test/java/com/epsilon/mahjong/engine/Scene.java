@@ -4,6 +4,7 @@ import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.action.Meld.AkaSource;
 import com.epsilon.mahjong.action.Meld.RelativeSource;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.mahjong.rules.Variant;
@@ -54,7 +55,7 @@ final class Scene {
 
   /** 全員の持ち点が配給原点の局面。 */
   static Scene first() {
-    return new Scene(RoundStart.first(VARIANT));
+    return new Scene(RoundFixtures.first(VARIANT));
   }
 
   /** 持ち点を席の順に指定した局面（合計は配給原点の 4 倍）。 */

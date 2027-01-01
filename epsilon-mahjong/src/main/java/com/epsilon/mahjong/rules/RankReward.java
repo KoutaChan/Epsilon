@@ -46,6 +46,11 @@ public record RankReward(RewardUnit unit, double scale, List<Double> ranks) {
     }
   }
 
+  /** 1 位から並べた順位の効用。 */
+  public double[] utilities() {
+    return ranks.stream().mapToDouble(reward -> reward / scale).toArray();
+  }
+
   /**
    * 報酬の数がルールの席の数と同じことを確かめる。
    *

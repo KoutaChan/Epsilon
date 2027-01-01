@@ -1,9 +1,7 @@
 package com.epsilon.grp;
 
-import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.mahjong.rules.Variant;
-import java.util.Objects;
 
 /**
  * GRP のネットワーク。h1 = ReLU(W1·x ＋ b1)、h2 = ReLU(W2·h1 ＋ b2)、z = W3·h2 ＋ b3、p = softmax(z)。p は最終順位の S! 通りの
@@ -13,7 +11,7 @@ import java.util.Objects;
  * <p>層の計算には Dense を使う。隠れ層は float、z と softmax は double で求め、指数は StrictMath で求める。値は卓だけで決まり、
  * ビット単位で再現する。
  */
-public final class GrpNetwork implements GrpModel {
+public final class GrpNetwork {
 
   private final GrpShape shape;
   private final GrpLayout layout;
@@ -61,7 +59,6 @@ public final class GrpNetwork implements GrpModel {
     return shape;
   }
 
-  @Override
   public Variant variant() {
     return shape.variant();
   }
@@ -93,40 +90,6 @@ public final class GrpNetwork implements GrpModel {
     requireOutput(out, outputs);
     forward(table, check(workspace));
     System.arraycopy(workspace.probabilities, 0, out, 0, outputs);
-  }
-
-  /**
-   * 順列 k の対数確率 log p_k = z_k − max z − log Σ exp(z − max z) を返す。p_k が double で 0 にアンダーフローしても、
-   * 有限の値を返す。
-   *
-   * @param permutation 順列の番号 k
-   */
-  public double logProbability(GrpState state, int permutation, GrpWorkspace workspace) {
-    Objects.checkIndex(permutation, outputs);
-    forward(check(workspace).encoder.load(state), workspace);
-    return workspace.logits[permutation]
-        - workspace.logitMax
-        - StrictMath.log(workspace.exponentSum);
-  }
-
-  /**
-   * 絶対席ごとの Φ_i = Σ_π p(π)·u_{π(i)} を書く。
-   *
-   * @param out 書き先（長さ S）
-   */
-  public void phi(GrpState state, RankUtility utility, GrpWorkspace workspace, double[] out) {
-    phi(check(workspace).encoder.load(state), utility, workspace, out);
-  }
-
-  /**
-   * 半荘が続く卓の、絶対席ごとの Φ を書く。π の番号の小さい順に足す（{@code RankPermutations.phi}）。
-   *
-   * @param out 書き先（長さ S）
-   */
-  public void phi(TableState table, RankUtility utility, GrpWorkspace workspace, double[] out) {
-    requireOutput(out, shape.variant().seats());
-    forward(table, check(workspace));
-    permutations.phi(workspace.probabilities, table.dealer(), utility, out);
   }
 
   /** p を求めて作業領域に書く。 */
@@ -185,8 +148,6 @@ public final class GrpNetwork implements GrpModel {
     for (int k = 0; k < z.length; k++) {
       p[k] /= sum;
     }
-    workspace.logitMax = max;
-    workspace.exponentSum = sum;
   }
 
   private static void requireOutput(double[] out, int length) {

@@ -53,18 +53,6 @@ public final class AkaMask {
     return kinds;
   }
 
-  /**
-   * 指定した種類の赤の 5 があるかを返す。
-   *
-   * @param suitMask 色ごとのビット（0〜7）
-   * @param kind 牌の種類
-   * @return その種類の赤の 5 があれば true。5 萬・5 筒・5 索でない種類は false
-   * @throws IllegalArgumentException 色ごとのビットが 0〜7 の外のとき
-   */
-  public static boolean has(int suitMask, int kind) {
-    return Tiles.contains(redKinds(suitMask), kind);
-  }
-
   /** その色の 5 の種類。 */
   private static int five(int suit) {
     return suit * Tiles.SUIT_SIZE + Tiles.FIVE;

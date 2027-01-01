@@ -3,6 +3,7 @@ package com.epsilon.classic.app;
 import com.epsilon.agent.app.Context;
 import com.epsilon.agent.app.Named;
 import com.epsilon.agent.app.Outcome;
+import com.epsilon.agent.app.Reads;
 import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.StoreEvent;
 import com.epsilon.agent.run.RunDirectory;
@@ -34,7 +35,8 @@ import java.util.Optional;
     value = "champion",
     doc =
         "Show the current and past champions of a campaign; can set the first champion when there"
-            + " is none yet")
+            + " is none yet",
+    reads = Reads.RUN)
 public record Champion(
     @Key(doc = "Campaign run directory", presence = Presence.REQUIRED) Path run,
     @Key(
@@ -47,7 +49,6 @@ public record Champion(
 
   @Override
   public Outcome run(Context<ClassicSettings> context) throws IOException {
-    context.requireNoLayers();
     RunDirectory directory = new RunDirectory(run);
     ClassicSettings settings =
         new SettingsRows(directory).latest().bind(ClassicSettings.class).value();

@@ -32,9 +32,6 @@ import java.util.Objects;
  */
 public final class SeatFacts {
 
-  /** 危険度の段階の数。 */
-  public static final int DANGER_CLASSES = 6;
-
   /** 筋の間隔（数牌の数の差）。 */
   private static final int SUJI = 3;
 

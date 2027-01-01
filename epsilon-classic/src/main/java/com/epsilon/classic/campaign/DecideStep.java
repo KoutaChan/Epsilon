@@ -8,14 +8,11 @@ import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.eval.DuelResult;
 import com.epsilon.agent.eval.DuelSetup;
 import com.epsilon.agent.eval.Estimate;
-import com.epsilon.agent.eval.EvaluationSettings;
-import com.epsilon.agent.eval.OnWorseSettings;
 import com.epsilon.agent.eval.PairedWalls;
 import com.epsilon.agent.eval.StoreEvent;
 import com.epsilon.agent.eval.TableSpec;
 import com.epsilon.agent.eval.Verdict;
 import com.epsilon.agent.eval.WallMean;
-import com.epsilon.agent.eval.Watch;
 import com.epsilon.agent.run.ControlRequests;
 import com.epsilon.agent.run.DurableFiles;
 import com.epsilon.agent.run.JobFile;
@@ -215,15 +212,8 @@ public final class DecideStep<I extends DuelMacro> implements Step<I> {
    * 数える。
    *
    * @return この決闘のアラート
-   * @throws IllegalStateException 悪いが続いたときの扱いが王者へ戻す（classic の campaign は戻さない）とき
    */
   private static List<Alarm> alarms(DuelMacro macro, DuelReport duel) throws IOException {
-    EvaluationSettings evaluation = macro.evaluation();
-    if (evaluation.onWorse() instanceof OnWorseSettings.Rollback) {
-      throw new IllegalStateException(
-          "A classic campaign reports or pauses when the champion duels stay worse; it does not"
-              + " roll back");
-    }
     String table = DuelStep.table(macro).orElseThrow();
     Path duels = ChampionStore.open(macro.run().champion()).duels();
     int streak = 0;
@@ -236,19 +226,18 @@ public final class DecideStep<I extends DuelMacro> implements Step<I> {
         streak = Alarms.streak(streak, verdict);
       }
     }
-    return new Alarms(Watch.of(evaluation), macro.run())
-        .championDuel(
-            duel.job(),
-            macro.published(),
-            duel.verdict(),
-            duel.better(),
-            Alarms.streak(streak, duel.verdict()),
-            List.of());
+    return Alarms.championDuel(
+        duel.job(),
+        macro.published(),
+        duel.verdict(),
+        duel.better(),
+        Alarms.streak(streak, duel.verdict()),
+        macro.evaluation().onWorse());
   }
 
   /** 判定を run のアラートの行・王者の保存先・一時停止の要求に当てる。何度当てても 1 度と同じ。 */
   private static void apply(DuelMacro macro, Decision decision) throws Exception {
-    new Alarms(Watch.of(macro.evaluation()), macro.run()).write(decision.alarms());
+    Alarms.write(macro.run(), decision.alarms());
     ChampionStore store = ChampionStore.open(macro.run().champion());
     Champion candidate = decision.candidate();
     switch (decision.action()) {

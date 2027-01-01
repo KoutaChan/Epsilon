@@ -1,11 +1,17 @@
 package com.epsilon.reviewer.store;
 
+import com.epsilon.mahjong.rules.RankReward;
 import com.epsilon.reviewer.document.ResultMeta;
 import com.epsilon.reviewer.error.ErrorCode;
 import com.epsilon.reviewer.error.ReviewerException;
+import com.epsilon.reviewer.json.Json;
+import com.google.gson.JsonObject;
+import com.google.gson.stream.JsonReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -36,6 +42,27 @@ public final class StoredResult {
    */
   public byte[] document() {
     return store.read(meta, DataDirectory.DOCUMENT, missing);
+  }
+
+  /**
+   * 解析したモデルが学んだ最終順位の報酬を、文書の先頭の model から読む。
+   *
+   * @return 文書に報酬が無ければ null
+   * @throws ReviewerException {@link #document} が投げるもの
+   */
+  public RankReward reward() {
+    try (var json =
+        new JsonReader(
+            new InputStreamReader(
+                new GZIPInputStream(new ByteArrayInputStream(document())),
+                StandardCharsets.UTF_8))) {
+      json.beginObject();
+      while (!json.nextName().equals("model")) json.skipValue();
+      JsonObject model = Json.GSON.fromJson(json, JsonObject.class);
+      return Json.GSON.fromJson(model.get("reward"), RankReward.class);
+    } catch (IOException failure) {
+      throw new UncheckedIOException(failure);
+    }
   }
 
   /**

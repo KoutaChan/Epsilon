@@ -4,6 +4,7 @@ import ai.djl.ndarray.NDManager;
 import ai.djl.nn.Parameter;
 import ai.djl.util.Pair;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.RandomCheckpoints;
 import com.epsilon.classic.data.ClassicRows;
@@ -47,7 +48,7 @@ public class PretrainResumeTest {
       Path checkpoint = root.resolve("start");
       RandomCheckpoints.write(checkpoint, Architecture.NANO, VARIANT, 11);
       List<ClassicRows> chunks = chunks();
-      RowChunks rows = RowChunks.of(chunks);
+      RowChunks rows = new RowChunks(chunks);
       Pretrainer.Settings two = new Pretrainer.Settings(2, 64, 1e-3, 0.01, 0.5, 2.0, 10, 5);
       Pretrainer.Settings one = two.withEpochs(1);
 
@@ -97,7 +98,7 @@ public class PretrainResumeTest {
       Assert.assertThrows(
           IllegalArgumentException.class,
           () -> train(checkpoint, rows, otherBatch, state, () -> false));
-      RowChunks fewer = RowChunks.of(chunks.subList(0, 1));
+      RowChunks fewer = new RowChunks(chunks.subList(0, 1));
       Assert.assertThrows(
           IllegalArgumentException.class, () -> train(checkpoint, fewer, two, state, () -> false));
     } finally {
@@ -113,7 +114,7 @@ public class PretrainResumeTest {
       Path state,
       BooleanSupplier pause)
       throws IOException {
-    try (NDManager manager = NDManager.newBaseManager("PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       ClassicNetwork network = ClassicCheckpoint.read(checkpoint, VARIANT, manager);
       Pretrainer.Result result =
           new Pretrainer(network, manager, Precision.FLOAT32, rows, null, settings)

@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,10 +24,44 @@ public class WebSocketTransportTest {
 
   private static final Duration PING_INTERVAL = Duration.ofMillis(200);
 
+  @Test(timeOut = 10_000)
+  public void aRejectedHandshakeKeepsOnlyTheHttpStatus() throws Exception {
+    try (Peer peer = new Peer(Response.UNAUTHORIZED)) {
+      var failure =
+          Assert.expectThrows(
+              WebSocketTransport.HandshakeFailure.class,
+              () -> WebSocketTransport.connect(peer.uri(), Map.of("Authorization", "Bearer test")));
+      Assert.assertEquals(failure.status(), 401);
+      Assert.assertNull(failure.getCause());
+      Assert.assertFalse(failure.getMessage().contains("private header"));
+    }
+  }
+
+  @Test(timeOut = 10_000)
+  public void aReceiveFailureDoesNotExposeThePeersText() throws Exception {
+    try (Peer peer = new Peer(Response.SILENT);
+        WebSocketTransport transport = WebSocketTransport.connect(peer.uri(), Map.of())) {
+      Assert.assertEquals(transport.read().text(), Peer.GREETING);
+      transport.onError(null, new IOException("private header"));
+      IOException lost = Assert.expectThrows(IOException.class, transport::read);
+      Assert.assertFalse(lost.getMessage().contains("private header"));
+      Assert.assertNull(lost.getCause());
+    }
+  }
+
+  @Test(timeOut = 10_000)
+  public void aTimedReadDoesNotWaitForeverForASilentPeer() throws Exception {
+    try (Peer peer = new Peer(Response.SILENT);
+        WebSocketTransport transport = WebSocketTransport.connect(peer.uri(), Map.of())) {
+      Assert.assertEquals(transport.read(Duration.ofSeconds(2)).text(), Peer.GREETING);
+      Assert.assertThrows(SocketTimeoutException.class, () -> transport.read(PING_INTERVAL));
+    }
+  }
+
   /** 相手が Ping に応えなければ、read は待ち続けずに IOException を投げる。 */
   @Test(timeOut = 10_000)
   public void aPeerThatAnswersNoPingEndsTheRead() throws Exception {
-    try (Peer peer = new Peer(false);
+    try (Peer peer = new Peer(Response.SILENT);
         WebSocketTransport transport =
             WebSocketTransport.connect(peer.uri(), Map.of(), PING_INTERVAL)) {
       Assert.assertEquals(transport.read().text(), Peer.GREETING);
@@ -38,7 +73,7 @@ public class WebSocketTransportTest {
   /** 相手が Ping に応えている間は、メッセージが届かなくても read は待ち、後から届いたメッセージを返す。 */
   @Test(timeOut = 10_000)
   public void aPeerThatAnswersPingsIsWaitedFor() throws Exception {
-    try (Peer peer = new Peer(true);
+    try (Peer peer = new Peer(Response.PONG);
         WebSocketTransport transport =
             WebSocketTransport.connect(peer.uri(), Map.of(), PING_INTERVAL)) {
       Assert.assertEquals(transport.read().text(), Peer.GREETING);
@@ -46,9 +81,28 @@ public class WebSocketTransportTest {
     }
   }
 
+  /** 時間を指定した read も Ping で相手を確かめながら待つ。Pong だけが届き続けても、その時間で時間切れになる。 */
+  @Test(timeOut = 10_000)
+  public void pongsKeepATimedReadWaitingButDoNotExtendIt() throws Exception {
+    try (Peer peer = new Peer(Response.PONG);
+        WebSocketTransport transport =
+            WebSocketTransport.connect(peer.uri(), Map.of(), PING_INTERVAL)) {
+      Assert.assertEquals(transport.read(Duration.ofSeconds(2)).text(), Peer.GREETING);
+      Assert.assertEquals(transport.read(Duration.ofSeconds(2)).text(), Peer.LATE);
+      Assert.assertThrows(
+          SocketTimeoutException.class, () -> transport.read(PING_INTERVAL.multipliedBy(3)));
+    }
+  }
+
+  private enum Response {
+    UNAUTHORIZED,
+    SILENT,
+    PONG
+  }
+
   /**
-   * このテストの中で待ち受ける WebSocket の相手。接続を 1 つ受け、ハンドシェイクに応えて挨拶のメッセージを送る。その後は、Ping に
-   * 応えるなら Pong を返し、3 つ目の Ping の後にもう 1 つメッセージを送る。応えないなら何も送らない。切断にはどちらも応える。
+   * テストの中で待ち受ける WebSocket の相手。ハンドシェイクを拒むか、接続して挨拶を送る。Ping に応える場合は Pong を返し、
+   * 3 つ目の Ping の後にもう 1 つメッセージを送る。切断にはいつも応える。
    */
   private static final class Peer implements AutoCloseable {
 
@@ -78,10 +132,10 @@ public class WebSocketTransportTest {
     private static final int PONG = 0xa;
 
     private final ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
-    private final boolean answersPings;
+    private final Response response;
 
-    Peer(boolean answersPings) throws IOException {
-      this.answersPings = answersPings;
+    Peer(Response response) throws IOException {
+      this.response = response;
       Thread thread = new Thread(this::serve, "websocket-peer");
       thread.setDaemon(true);
       thread.start();
@@ -101,7 +155,14 @@ public class WebSocketTransportTest {
       try (Socket socket = server.accept()) {
         DataInputStream in = new DataInputStream(socket.getInputStream());
         OutputStream out = socket.getOutputStream();
-        out.write(handshake(in));
+        byte[] handshake = handshake(in);
+        if (response == Response.UNAUTHORIZED) {
+          String refusal =
+              "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nX-Detail: private header\r\n\r\n";
+          out.write(refusal.getBytes(StandardCharsets.US_ASCII));
+          return;
+        }
+        out.write(handshake);
         send(out, TEXT, GREETING.getBytes(StandardCharsets.UTF_8));
         int pings = 0;
         while (true) {
@@ -116,7 +177,7 @@ public class WebSocketTransportTest {
             send(out, CLOSE, payload);
             return;
           }
-          if (opcode == PING && answersPings) {
+          if (opcode == PING && response == Response.PONG) {
             send(out, PONG, payload);
             if (++pings == PINGS_BEFORE_LATE) {
               send(out, TEXT, LATE.getBytes(StandardCharsets.UTF_8));

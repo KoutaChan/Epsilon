@@ -12,7 +12,6 @@ import com.epsilon.agent.observe.ObservationSchema.LegalBits;
 import com.epsilon.agent.observe.ObservationSchema.WinBits;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.List;
-import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
@@ -86,20 +85,6 @@ public class ObservationSchemaTest {
         ObservationSchema.of(Variant.TENHOU_4P).eventKinds.constants(),
         List.of(EventKind.DISCARD, EventKind.MELD));
     assertNotEquals(schema.fingerprint(), FOUR_PLAYER_FINGERPRINT);
-  }
-
-  /** フィンガープリントから、その観測のルールを引ける。どのルールとも合わなければ空を返す。 */
-  @Test
-  public void everyVariantIsFoundByItsFingerprint() {
-    for (Variant variant : Variant.values()) {
-      assertEquals(
-          ObservationSchema.variantOf(ObservationSchema.of(variant).fingerprint()),
-          Optional.of(variant));
-    }
-    assertEquals(
-        ObservationSchema.variantOf(FOUR_PLAYER_FINGERPRINT), Optional.of(Variant.TENHOU_4P));
-    assertEquals(ObservationSchema.variantOf("0123456789abcdef"), Optional.empty());
-    assertEquals(ObservationSchema.variantOf(""), Optional.empty());
   }
 
   /** 公開する上限の定数は、観測のフィールドの範囲と同じ値。 */

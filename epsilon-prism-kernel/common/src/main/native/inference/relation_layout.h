@@ -1,17 +1,14 @@
+// 関係のバイアスの形と、関係の属性の列。
 #pragma once
-
-#include <cstdint>
 
 namespace prism {
 
-constexpr int kRelationSegments = 7;
-constexpr int kRelationEntries = 16;
-constexpr int kMaxAttributes = 12;  // 関係の属性の列の上限
-constexpr int kCodeBlockWords = 256;
-constexpr int kRelationOpponents = 3;
+inline constexpr int kRelationSegments = 7;
+inline constexpr int kRelationEntries = 16;   // 区分ごとのコードの数
+inline constexpr int kMaxAttributes = 12;     // 関係の属性の列の上限
+inline constexpr int kRelationOpponents = 3;  // 安全度の列の上限
 
-constexpr int kTileRelationFirstHalf = kRelationEntries - 1;
-
+// 関係の属性の列。safety から safeties 個は、相手ごとの、その相手から見た牌の安全度。
 struct RelationColumns {
   int width;
   int tile;

@@ -1,5 +1,10 @@
 package com.epsilon.mahjong.score;
 
+import static com.epsilon.mahjong.score.SetYaku.inEverySuit;
+import static com.epsilon.mahjong.score.SetYaku.straight;
+import static com.epsilon.mahjong.score.SetYaku.suitCount;
+import static com.epsilon.mahjong.score.SetYaku.when;
+
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.rules.ScoreMath;
 import com.epsilon.mahjong.rules.Variant;
@@ -9,7 +14,6 @@ import com.epsilon.mahjong.shape.WinningDecomposition;
 import com.epsilon.mahjong.shape.WinningDecomposition.Wait;
 import com.epsilon.mahjong.tile.TileSet;
 import com.epsilon.mahjong.tile.Tiles;
-import java.util.Arrays;
 
 /**
  * 天鳳のルールで和了を採点する。役・符・ドラを数えて基本点を求める。入力は {@link WinContext} だけで、採点のたびにオブジェクトを
@@ -38,41 +42,6 @@ public final class HandScorer {
 
   private static final long DRAGONS = Tiles.range(Tiles.HAKU, Tiles.CHUN);
   private static final long WINDS = Tiles.range(Tiles.TON, Tiles.PEI);
-  private static final long GREEN =
-      Tiles.bit(Tiles.S2)
-          | Tiles.bit(Tiles.S3)
-          | Tiles.bit(Tiles.S4)
-          | Tiles.bit(Tiles.S6)
-          | Tiles.bit(Tiles.S8)
-          | Tiles.bit(Tiles.HATSU);
-
-  /** 数牌の 3 色。{@code Group} で宣言した順に並ぶ。 */
-  private static final Tiles.Group[] SUITS =
-      Arrays.stream(Tiles.Group.values()).filter(Tiles.Group::suited).toArray(Tiles.Group[]::new);
-
-  /** 色ごとに、その色の牌の種類の集合。 */
-  private static final long[] SUIT_KINDS =
-      Arrays.stream(SUITS).mapToLong(suit -> Tiles.range(suit.first(), suit.last())).toArray();
-
-  /** 一気通貫になる 3 つの順子（123・456・789）の先頭の牌を、色ごとに集合で持つ。 */
-  private static final long[] STRAIGHTS =
-      Arrays.stream(SUITS)
-          .mapToLong(
-              suit ->
-                  Tiles.bit(suit.first())
-                      | Tiles.bit(suit.first() + HandShape.MELD_SIZE)
-                      | Tiles.bit(suit.first() + 2 * HandShape.MELD_SIZE))
-          .toArray();
-
-  /** 么九牌を含む順子（123・789）の先頭の牌を、3 色まとめて集合で持つ。 */
-  private static final long OUTSIDE_RUNS =
-      Arrays.stream(SUITS)
-          .mapToLong(
-              suit -> Tiles.bit(suit.first()) | Tiles.bit(suit.last() - HandShape.MELD_SIZE + 1))
-          .reduce(0, (a, b) -> a | b);
-
-  /** 1 色の 9 つの数（0 始まり）に全てビットを立てたマスク。 */
-  private static final long NUMBERS = (1L << Tiles.SUIT_SIZE) - 1;
 
   private final HandShape hand = new HandShape();
   private final WinningDecomposition decomposition = new WinningDecomposition();
@@ -199,11 +168,7 @@ public final class HandScorer {
    */
   private long setYaku(long triplets, long runs, int runCount, int pair) {
     long yaku =
-        when(ScoringYaku.YAKUHAI_HAKU, Tiles.contains(triplets, Tiles.HAKU))
-            | when(ScoringYaku.YAKUHAI_HATSU, Tiles.contains(triplets, Tiles.HATSU))
-            | when(ScoringYaku.YAKUHAI_CHUN, Tiles.contains(triplets, Tiles.CHUN))
-            | when(ScoringYaku.YAKUHAI_SEAT, Tiles.contains(triplets, context.seatWind()))
-            | when(ScoringYaku.YAKUHAI_ROUND, Tiles.contains(triplets, context.roundWind()))
+        SetYaku.yakuhai(triplets, context.seatWind(), context.roundWind())
             | when(ScoringYaku.SANSHOKU, inEverySuit(runs))
             | when(ScoringYaku.SANSHOKU_DOUKOU, inEverySuit(triplets))
             | when(ScoringYaku.ITTSU, straight(runs))
@@ -216,8 +181,7 @@ public final class HandScorer {
     boolean outside =
         runCount > 0
             && Tiles.contains(Tiles.TERMINALS_AND_HONORS, pair)
-            && (triplets & ~Tiles.TERMINALS_AND_HONORS) == 0
-            && (runs & ~OUTSIDE_RUNS) == 0;
+            && SetYaku.outside(triplets, runs);
     if (outside) {
       yaku |= ((kinds & Tiles.HONORS) == 0 ? ScoringYaku.JUNCHAN : ScoringYaku.CHANTA).bit();
     }
@@ -233,27 +197,6 @@ public final class HandScorer {
   /** 雀頭が集合の牌で、刻子と雀頭を合わせると集合の種類が全てそろうか（小三元・小四喜）。 */
   private static boolean completes(long group, long triplets, int pair) {
     return Tiles.contains(group, pair) && ((triplets | Tiles.bit(pair)) & group) == group;
-  }
-
-  /**
-   * 同じ数の牌が 3 色とも集合にあるか（三色同順・三色同刻）。各色をその色の 1 が最下位のビットに来るまでずらして重ね、3 色に
-   * 共通の数があるかを見る。
-   */
-  private static boolean inEverySuit(long kinds) {
-    long numbers = NUMBERS;
-    for (Tiles.Group suit : SUITS) {
-      numbers &= kinds >>> suit.first();
-    }
-    return numbers != 0;
-  }
-
-  private static boolean straight(long runs) {
-    for (long straight : STRAIGHTS) {
-      if ((runs & straight) == straight) {
-        return true;
-      }
-    }
-    return false;
   }
 
   /**
@@ -309,11 +252,7 @@ public final class HandScorer {
   }
 
   private int han(long yaku) {
-    int han = 0;
-    for (long rest = yaku; rest != 0; rest &= rest - 1) {
-      han += YAKU[Long.numberOfTrailingZeros(rest)].han(closed);
-    }
-    return han;
+    return SetYaku.han(yaku, closed);
   }
 
   private void load(WinContext context) {
@@ -456,7 +395,7 @@ public final class HandScorer {
     handYaku = yaku;
     long yakuman =
         when(ScoringYaku.TSUUIISOU, suits == 0)
-            | when(ScoringYaku.RYUUIISOU, (kinds & ~GREEN) == 0)
+            | when(ScoringYaku.RYUUIISOU, (kinds & ~Tiles.GREEN) == 0)
             | when(ScoringYaku.CHINROUTOU, (kinds & ~Tiles.TERMINALS) == 0)
             | when(ScoringYaku.SUUKANTSU, kans == Variant.MAX_MELDS)
             | when(ScoringYaku.CHUUREN, suits == 1 && !honors && chuuren());
@@ -516,20 +455,6 @@ public final class HandScorer {
       }
     }
     return count;
-  }
-
-  private static int suitCount(long kinds) {
-    int suits = 0;
-    for (long suit : SUIT_KINDS) {
-      if ((kinds & suit) != 0) {
-        suits++;
-      }
-    }
-    return suits;
-  }
-
-  private static long when(ScoringYaku yaku, boolean holds) {
-    return holds ? yaku.bit() : 0;
   }
 
   private static long hanBits(boolean closed) {

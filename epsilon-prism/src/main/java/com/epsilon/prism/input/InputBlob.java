@@ -1,10 +1,8 @@
 package com.epsilon.prism.input;
 
-import com.epsilon.prism.kernel.ModelSchema.Section;
-
 /**
  * 1 バッチの入力の並べ方。各領域（{@link Tensor}）の名前・軸・要素の型と、行と手のインデックスの列は、ルールに依らない。領域の幅は
- * ルールごとの形式（{@link InputFormat#width}）が決める。カーネルの入力領域とは名前で対応させるので、名前は変えない。
+ * ルールごとの形式（{@link InputFormat#width}）が決める。
  */
 public final class InputBlob {
 
@@ -16,7 +14,7 @@ public final class InputBlob {
     ROW,
     /** 行ごとに、席の数だけ並ぶ席のトークン。 */
     SEAT,
-    /** 行ごとに 34 個並ぶ牌のトークン。 */
+    /** 行ごとに、ルールで使う牌の種類の数だけ並ぶ牌のトークン。 */
     TILE,
     /** 行ごとに、0 個からイベントの容量まで並ぶイベントのトークン。 */
     EVENT,
@@ -40,11 +38,7 @@ public final class InputBlob {
       this.bytes = bytes;
     }
 
-    /**
-     * 1 要素のバイト数を返す。
-     *
-     * @return バイト数
-     */
+    /** 1 要素のバイト数。 */
     public int bytes() {
       return bytes;
     }
@@ -52,48 +46,37 @@ public final class InputBlob {
 
   /** 1 バッチで送るテンソル。領域はこの順に並べ、各領域の先頭を {@link BatchPlan#TENSOR_ALIGNMENT} バイトの境界にそろえる。 */
   public enum Tensor {
-    ROUND_CATEGORY,
-    ROUND_SCALAR,
-    SEAT_CATEGORY,
-    SEAT_SCALAR,
-    TILE_CATEGORY,
-    EVENT_CATEGORY,
-    EVENT_SCALAR,
-    RELATION,
-    TRANSITION_CATEGORY,
-    TRANSITION_SCALAR,
+    ROUND_CATEGORY(Axis.ROW, Element.U8),
+    ROUND_SCALAR(Axis.ROW, Element.BF16),
+    SEAT_CATEGORY(Axis.SEAT, Element.U8),
+    SEAT_SCALAR(Axis.SEAT, Element.BF16),
+    TILE_CATEGORY(Axis.TILE, Element.U8),
+    EVENT_CATEGORY(Axis.EVENT, Element.U8),
+    EVENT_SCALAR(Axis.EVENT, Element.BF16),
+    RELATION(Axis.TOKEN, Element.U8),
+    TRANSITION_CATEGORY(Axis.TRANSITION, Element.U8),
+    TRANSITION_SCALAR(Axis.TRANSITION, Element.BF16),
     /** 遷移ごとに、局・席・牌の各キーに付けるコード。 */
-    TRANSITION_CODE,
+    TRANSITION_CODE(Axis.TRANSITION, Element.U8),
     /** 打牌の値のヘッドが FP32 のまま読むフィールド。 */
-    DISCARD_EXACT,
-    ACTION_COLUMN,
+    DISCARD_EXACT(Axis.TRANSITION, Element.FP32),
+    ACTION_COLUMN(Axis.ACTION, Element.I32),
     /** ゲートのヘッドが FP32 のまま読むフィールド。 */
-    ACTION_EXACT,
-    ROW_COLUMN;
+    ACTION_EXACT(Axis.ACTION, Element.FP32),
+    ROW_COLUMN(Axis.ROW, Element.I32);
 
     private final Axis axis;
     private final Element element;
 
-    Tensor() {
-      Section section = Section.valueOf(name());
-      axis = Axis.valueOf(section.axis().name());
-      element = Element.valueOf(section.element().name());
+    Tensor(Axis axis, Element element) {
+      this.axis = axis;
+      this.element = element;
     }
 
-    /**
-     * 行の軸を返す。
-     *
-     * @return 軸
-     */
     public Axis axis() {
       return axis;
     }
 
-    /**
-     * 要素の型を返す。
-     *
-     * @return 要素の型
-     */
     public Element element() {
       return element;
     }
@@ -103,13 +86,13 @@ public final class InputBlob {
   public enum ActionColumn {
     ROW,
     FIRST_TRANSITION,
-    /** 遷移の数（同値な打牌のうち、代表でない手は 0）。 */
+    /** 遷移の数（ほかの手の遷移を指す手は 0）。 */
     TRANSITIONS,
-    /** 価値グラフでの手の扱いの番号（形式の {@code roles()} の順）。 */
+    /** 手の扱いの番号（{@link InputFormat#roles} の順）。 */
     ROLE,
     /** 基準にする手（立直して x を切る手ならダマで x を切る手、応答なら PASS、ほかは −1）。 */
     BASE,
-    /** 同値な打牌の代表（代表の手では自分自身）。 */
+    /** 遷移を書いた手（自分の遷移を持つ手では自分自身、ほかでは同値な打牌の代表）。 */
     REPRESENTATIVE
   }
 

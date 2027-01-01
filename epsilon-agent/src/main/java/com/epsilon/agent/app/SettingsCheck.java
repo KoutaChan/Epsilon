@@ -22,26 +22,24 @@ import org.slf4j.LoggerFactory;
 public record SettingsCheck(
     @Key(doc = "Run directory whose latest settings row to check", presence = Presence.ABSENT)
         Path run)
-    implements BuiltinCommand {
+    implements BuiltinCommand, Catalog.OptionalRun {
 
   private static final Logger log = LoggerFactory.getLogger(SettingsCheck.class);
 
   @Override
   public Outcome run(Context<Record> context) throws Exception {
     Application<Record> application = context.application();
-    if (run != null) {
-      context.requireNoLayers();
-    }
+    RunDirectory directory = run == null ? null : new RunDirectory(run);
     Settings<Record> settings;
     try {
       settings =
           run == null
               ? context.settings()
-              : new SettingsRows(new RunDirectory(run)).latest().bind(application.schema());
+              : new SettingsRows(directory).latest().bind(application.schema());
     } catch (SettingsException invalid) {
       return problems(invalid.problems());
     }
-    List<String> problems = application.check().problems(settings.value());
+    List<String> problems = application.check().problems(settings.value(), directory);
     if (!problems.isEmpty()) {
       return problems(problems);
     }

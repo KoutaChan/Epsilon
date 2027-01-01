@@ -23,7 +23,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -97,7 +96,7 @@ public final class Runner<
   }
 
   /**
-   * @param checkInterval 一時停止している間と段の中で待つ間に、セーフポイントの確かめをやり直す間隔
+   * @param checkInterval 一時停止している間に、セーフポイントの確かめをやり直す間隔
    * @param heartbeat ハートビートの間隔
    */
   Runner(
@@ -115,18 +114,12 @@ public final class Runner<
     this.jobs = new Jobs(run.jobs(), run.report(RunDirectory.EVALUATIONS));
   }
 
-  /** 反復を回す（待っているジョブを先に回す）。 */
+  /**
+   * 待っているジョブを先に回してから反復を始める。
+   *
+   * @throws SettingsException run のディレクトリが無いとき
+   */
   public Ending train() throws Exception {
-    return held(true);
-  }
-
-  /** 止めた run の、待っているジョブだけを回す。 */
-  public Ending runJobs() throws Exception {
-    return held(false);
-  }
-
-  /** @throws SettingsException run のディレクトリが無い（作らずに止まる） */
-  private Ending held(boolean iterate) throws Exception {
     if (!Files.isDirectory(run.root())) {
       throw new SettingsException(
           List.of("The run " + run.root() + " does not exist: create it with settings create"));
@@ -134,7 +127,7 @@ public final class Runner<
     try (TrainLock lock = TrainLock.hold(run.trainLock());
         StatusFile status = new StatusFile(run, options.jar(), heartbeat)) {
       try {
-        return launch(status, iterate);
+        return launch(status);
       } catch (Exception | Error failure) {
         status.state(State.FAILED, null, oneLine(failure));
         throw failure;
@@ -142,7 +135,7 @@ public final class Runner<
     }
   }
 
-  private Ending launch(StatusFile status, boolean iterate) throws Exception {
+  private Ending launch(StatusFile status) throws Exception {
     RunControl control =
         new RunControl(
             new ControlRequests(run),
@@ -150,6 +143,7 @@ public final class Runner<
             status,
             stepNames(),
             options.signalled(),
+            () -> false,
             checkInterval);
     SettingsRow launchRow;
     R launchSettings;
@@ -171,7 +165,7 @@ public final class Runner<
     }
     Launch<R> launch = new Launch<>(run, control, launchRow.row(), launchSettings, options.jar());
     try (RunSession<R, S, I> session = kind.open(launch)) {
-      if (state == null && iterate) {
+      if (state == null) {
         state = session.begin(launchSettings);
         if (state.next() != 1) {
           throw new IllegalStateException("A new run starts at iteration 1, not " + state.next());
@@ -182,9 +176,7 @@ public final class Runner<
         status.iteration(state.next(), null);
       }
       try {
-        if (state != null) {
-          repair(session, state);
-        }
+        repair(session, state);
       } catch (SettingsException refused) {
         return refuse(status, refused);
       }
@@ -195,10 +187,6 @@ public final class Runner<
       halt = control.check(SafePoint.jobs());
       if (halt.isPresent()) {
         return halt.get().ending();
-      }
-      if (!iterate) {
-        status.state(State.FINISHED, null, null);
-        return Ending.FINISHED;
       }
       try {
         state = readState();
@@ -444,18 +432,7 @@ public final class Runner<
 
   /** 次の反復より前で、作業ディレクトリが残っている反復の番号（小さい順）。 */
   private List<Integer> closedWork(int next) throws IOException {
-    if (!Files.isDirectory(run.work())) {
-      return List.of();
-    }
-    try (Stream<Path> listed = Files.list(run.work())) {
-      return listed
-          .map(path -> path.getFileName().toString())
-          .filter(name -> name.matches("\\d+"))
-          .map(Integer::parseInt)
-          .filter(number -> number < next)
-          .sorted()
-          .toList();
-    }
+    return RunDirectory.numbers(run.work()).stream().filter(number -> number < next).toList();
   }
 
   /**

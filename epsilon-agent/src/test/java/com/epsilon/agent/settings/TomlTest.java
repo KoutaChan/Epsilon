@@ -121,61 +121,64 @@ public class TomlTest {
   @DataProvider
   public Object[][] errors() {
     return new Object[][] {
-      {"a = 1\na = 2", 2, "duplicate key a"},
-      {"a.b = 1\na.b = 2", 2, "duplicate key a.b"},
-      {"[a]\nb = 1\n[a]", 3, "duplicate table [a]"},
-      {"[a]\nb = 1\n\n[a.b]", 4, "duplicate table [a.b]"},
-      {"a.b = 1\n[a]", 2, "duplicate table [a]"},
-      {"[a]\nx.y = 1\n[a.x]", 3, "duplicate table [a.x]"},
-      {"a = 1\n[a.b]", 2, "a is not a table"},
-      {"[[t]]\n[t]", 2, "duplicate table [t]"},
-      {"[t]\n[[t]]", 2, "duplicate key t"},
-      {"a = {b = 1}\n[a]", 2, "duplicate table [a]"},
-      {"a = {b = 1}\na.c = 2", 2, "duplicate key a.c"},
-      {"a = {b = 1, b = 2}", 1, "duplicate key b"},
-      {"x = 1\ny = inf", 2, "inf and nan are not allowed"},
-      {"y = -nan", 1, "inf and nan are not allowed"},
-      {"\nd = 1979-05-27", 2, "dates are not supported"},
-      {"d = 1979-05-27T07:32:00Z", 1, "dates are not supported"},
-      {"d = 07:32:00", 1, "dates are not supported"},
-      {"s = \"\"\"x\"\"\"", 1, "multi-line strings are not supported"},
-      {"s = '''x'''", 1, "multi-line strings are not supported"},
-      {"a = [\n  1,\n  2", 3, "unterminated list"},
-      {"a = [1 2]", 1, "expected , or ] in the list but found '2'"},
-      {"a = {b = 1,\n c = 2}", 1, "an inline table must fit on one line"},
-      {"a = {b = 1\n}", 1, "an inline table must fit on one line"},
-      {"a = {b = 1,}", 1, "expected a key but found '}'"},
-      {"a = {b = 1 c = 2}", 1, "expected , or } in the inline table but found 'c'"},
-      {"a = 01", 1, "invalid number 01"},
-      {"a = 1__0", 1, "invalid number 1__0"},
-      {"a = 1.", 1, "invalid number 1."},
-      {"a = 0x1F", 1, "invalid number 0x1F"},
-      {"a = \"x\\q\"", 1, "invalid escape \\q"},
-      {"a = \"\\uD800\"", 1, "invalid escape \\uD800"},
-      {"a = \"\\u00g0\"", 1, "invalid escape \\u00g0"},
-      {"a = \"\\r\"", 1, "invalid escape \\r"},
-      {"a = bare", 1, "expected a value but found bare (strings need quotes)"},
-      {"a = \"open\nb = 1", 1, "unterminated string"},
-      {"a = 'open", 1, "unterminated string"},
-      {"a = \"tab\u0001\"", 1, "control character in a string"},
-      {"a 1", 1, "expected = but found '1'"},
-      {"a = 1 b = 2", 1, "expected the end of the line but found 'b'"},
-      {"= 1", 1, "expected a key but found '='"},
-      {"a =", 1, "expected a value"},
-      {"a = \nb = 1", 1, "expected a value but found the end of the line"},
-      {"[a", 1, "expected ] at the end"},
-      {"[[a]\n", 1, "expected ] but found the end of the line"},
-      {"a = 1\rb = 2", 1, "a carriage return must be followed by a line feed"},
-      {"# c\n\n  # d\nx = 1\n\nx = 2", 6, "duplicate key x"},
-      {"a = [\n  1, # one\n  2,\n]\nb = [", 5, "unterminated list"},
+      {"a = 1\na = 2", 2, 6, "duplicate key"},
+      {"a.b = 1\na.b = 2", 2, 8, "duplicate key"},
+      {"[a]\nb = 1\n[a]", 3, 4, "duplicate table"},
+      {"[a]\nb = 1\n\n[a.b]", 4, 6, "duplicate table"},
+      {"a.b = 1\n[a]", 2, 4, "duplicate table"},
+      {"[a]\nx.y = 1\n[a.x]", 3, 6, "duplicate table"},
+      {"a = 1\n[a.b]", 2, 6, "expected a table"},
+      {"[[t]]\n[t]", 2, 4, "duplicate table"},
+      {"[t]\n[[t]]", 2, 6, "duplicate key"},
+      {"a = {b = 1}\n[a]", 2, 4, "duplicate table"},
+      {"a = {b = 1}\na.c = 2", 2, 8, "duplicate key"},
+      {"a = {b = 1, b = 2}", 1, 18, "duplicate key"},
+      {"x = 1\ny = inf", 2, 5, "expected a finite number"},
+      {"y = -nan", 1, 5, "expected a finite number"},
+      {"\nd = 1979-05-27", 2, 5, "dates are not supported"},
+      {"d = 1979-05-27T07:32:00Z", 1, 5, "dates are not supported"},
+      {"d = 07:32:00", 1, 5, "dates are not supported"},
+      {"s = \"\"\"x\"\"\"", 1, 5, "multi-line strings are not supported"},
+      {"s = '''x'''", 1, 5, "multi-line strings are not supported"},
+      {"a = [\n  1,\n  2", 3, 4, "unterminated list"},
+      {"a = [1 2]", 1, 8, "expected , or ] in the list"},
+      {"a = {b = 1,\n c = 2}", 1, 12, "an inline table must fit on one line"},
+      {"a = {b = 1\n}", 1, 11, "an inline table must fit on one line"},
+      {"a = {b = 1,}", 1, 12, "expected a key"},
+      {"a = {b = 1 c = 2}", 1, 12, "expected , or } in the inline table"},
+      {"a = 1e9999999999", 1, 5, "invalid number"},
+      {"a = 01", 1, 5, "invalid number"},
+      {"a = 1__0", 1, 5, "invalid number"},
+      {"a = 1.", 1, 5, "invalid number"},
+      {"a = 0x1F", 1, 5, "invalid number"},
+      {"a = \"x\\q\"", 1, 8, "invalid escape"},
+      {"a = \"\\uD800\"", 1, 8, "invalid Unicode escape"},
+      {"a = \"\\u00g0\"", 1, 8, "expected four hexadecimal digits"},
+      {"a = \"\\r\"", 1, 7, "invalid escape"},
+      {"a = bare", 1, 5, "expected a value (strings need quotes)"},
+      {"a = \"open\nb = 1", 1, 10, "unterminated string"},
+      {"a = 'open", 1, 10, "unterminated string"},
+      {"a = \"tab\u0001\"", 1, 9, "control character in a string"},
+      {"a 1", 1, 3, "expected ="},
+      {"a = 1 b = 2", 1, 7, "expected the end of the line"},
+      {"= 1", 1, 1, "expected a key"},
+      {"a =", 1, 4, "expected a value"},
+      {"a = \nb = 1", 1, 5, "expected a value"},
+      {"[a", 1, 3, "expected ]"},
+      {"[[a]\n", 1, 5, "expected ]"},
+      {"a = 1\rb = 2", 1, 6, "a carriage return must be followed by a line feed"},
+      {"# c\n\n  # d\nx = 1\n\nx = 2", 6, 6, "duplicate key"},
+      {"a = [\n  1, # one\n  2,\n]\nb = [", 5, 6, "unterminated list"},
     };
   }
 
   @Test(dataProvider = "errors")
-  public void errorsNameTheLine(String text, int line, String detail) {
+  public void errorsNameTheLocation(String text, int line, int column, String detail) {
     SettingsException thrown =
         expectThrows(SettingsException.class, () -> Toml.read(text, "e.toml"));
-    assertEquals(thrown.problems(), List.of("Cannot read e.toml at line " + line + ": " + detail));
+    assertEquals(
+        thrown.problems(),
+        List.of("Cannot read e.toml at line " + line + ", column " + column + ": " + detail));
   }
 
   @Test
@@ -233,8 +236,9 @@ public class TomlTest {
       SettingsException thrown =
           expectThrows(SettingsException.class, () -> Toml.value(value, "--set"));
       assertTrue(
-          thrown.getMessage().startsWith("Cannot read " + value + " at --set: "),
+          thrown.getMessage().startsWith("Cannot read --set at line 1, column "),
           thrown.getMessage());
+      assertFalse(thrown.getMessage().contains(value));
     }
   }
 

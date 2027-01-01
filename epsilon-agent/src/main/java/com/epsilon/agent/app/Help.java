@@ -30,17 +30,9 @@ public record Help(
     }
     Catalog.Entry entry = catalog.named(command);
     if (entry == null) {
-      throw new SettingsException(
-          List.of(
-              "Unknown command "
-                  + command
-                  + Catalog.suggestion(
-                      command,
-                      catalog.entries().stream().map(Catalog.Entry::name).toList(),
-                      " (did you mean ",
-                      "?)")));
+      throw new SettingsException(List.of(catalog.unknownCommand(command, application.name())));
     }
     context.out().print(Usage.command(application, entry));
-    return Outcome.ok(entry.arguments().size() + " arguments of " + entry.name());
+    return Outcome.ok("help for " + entry.name());
   }
 }

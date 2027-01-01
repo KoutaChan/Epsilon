@@ -9,6 +9,9 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.epsilon.agent.app.DemoApp.Demo;
+import com.epsilon.agent.run.ControlRequest;
+import com.epsilon.agent.run.ControlRequests;
+import com.epsilon.agent.run.Request;
 import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.agent.run.SettingsRow;
 import com.epsilon.agent.run.SettingsRows;
@@ -44,7 +47,7 @@ public class AppTest {
   }
 
   private static Ran run(Application<?> application, Signals signals, String... args) {
-    Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
     appender.start();
     root.addAppender(appender);
@@ -104,12 +107,41 @@ public class AppTest {
     assertEquals(Catalog.argument("stopAfter"), "stop-after");
   }
 
+  /** 引数の record の中のキーは、パスを点でつないだ名前で書く。 */
+  @Test
+  public void theKeysOfANestedRecordAreArgumentsOfTheirOwn() throws Exception {
+    Ran move = run("move", "--speed.step-size", "3", "--speed.points", "a", "--speed.points", "b");
+    assertEquals(move.exit(), 0, move.logs().toString());
+    assertEquals(move.out(), "x 3 [a, b]");
+    assertEquals(run("move", "--name", "y").out(), "y 2 []");
+
+    Path file = Files.createTempDirectory("app-nested").resolve("demo.toml");
+    Files.writeString(file, "[move.speed]\nstepSize = 5\npoints = [\"c\"]\n");
+    Ran layered = run("move", "--settings", file.toString(), "--speed.step-size", "4");
+    assertEquals(layered.out(), "x 4 [c]");
+
+    Ran typo = run("move", "--speed.stepsize", "3");
+    assertEquals(typo.exit(), 2);
+    assertTrue(
+        typo.logged("Unknown argument at position 2 for move (did you mean --speed.step-size?)"),
+        typo.logs().toString());
+    Ran range = run("move", "--speed.step-size", "0");
+    assertEquals(range.exit(), 2);
+    assertTrue(range.loggedStart("Invalid argument --speed.step-size"), range.logs().toString());
+
+    Ran help = run("help", "move");
+    assertTrue(
+        help.out().startsWith("demo move [--name <string>] [--speed.<key> <value>] ...\n"),
+        help.out());
+    assertTrue(help.out().contains("  --speed.step-size <integer>  default 2, >= 1"), help.out());
+  }
+
   @Test
   public void everyArgumentProblemIsReportedAndExitsWithUsage() {
     Ran unknown = run("train", "--run", "/r", "--stop-aftr", "2");
     assertEquals(unknown.exit(), 2);
     assertTrue(
-        unknown.logged("Unknown argument --stop-aftr for train (did you mean --stop-after?)"),
+        unknown.logged("Unknown argument at position 4 for train (did you mean --stop-after?)"),
         unknown.logs().toString());
     Ran twice = run("train", "--run", "/a", "--run", "/b");
     assertEquals(twice.exit(), 2);
@@ -126,12 +158,20 @@ public class AppTest {
     Ran noValue = run("train", "--run");
     assertEquals(noValue.exit(), 2);
     assertTrue(noValue.logged("Argument --run needs a value"), noValue.logs().toString());
-    Ran extra = run("train", "extra", "--run", "/r");
+    Ran undeclared = run("train", "--run", "/r", "--bogus");
+    assertEquals(undeclared.exit(), 2);
+    assertTrue(
+        undeclared.logged("Argument at position 4 needs a value"), undeclared.logs().toString());
+    Ran extra = run("train", "extra", "--run", "/r", "more");
     assertEquals(extra.exit(), 2);
-    assertTrue(extra.logged("Unexpected argument extra for train"), extra.logs().toString());
+    for (int position : List.of(2, 5)) {
+      assertTrue(
+          extra.logged("Unexpected argument at position " + position + " (use --name value)"),
+          extra.logs().toString());
+    }
     Ran all = run("train", "--run", "/r", "--bogus", "1", "--stop-after", "1", "--stop-after", "2");
     assertEquals(all.exit(), 2);
-    assertTrue(all.logged("Unknown argument --bogus for train"), all.logs().toString());
+    assertTrue(all.logged("Unknown argument at position 4 for train"), all.logs().toString());
     assertTrue(all.logged("Argument --stop-after is given twice"), all.logs().toString());
     assertTrue(all.loggedStart("Command finished: demo train USAGE in "), all.logs().toString());
   }
@@ -141,14 +181,12 @@ public class AppTest {
     Ran one = run("eval");
     assertEquals(one.exit(), 2);
     assertTrue(
-        one.logged("Unknown command eval; run 'demo help' for the commands"),
-        one.logs().toString());
+        one.logged("Unknown command; run 'demo help' for the commands"), one.logs().toString());
     Ran typo = run("settings", "chnage", "--run", "/r");
     assertEquals(typo.exit(), 2);
     assertTrue(
         typo.logged(
-            "Unknown command settings chnage (did you mean settings change?); run 'demo help' for"
-                + " the commands"),
+            "Unknown command (did you mean settings change?); run 'demo help' for the commands"),
         typo.logs().toString());
     Ran none = run();
     assertEquals(none.exit(), 2);
@@ -175,7 +213,46 @@ public class AppTest {
     assertTrue(train.out().contains("Reads the settings recorded in the run"), train.out());
     Ran typo = run("help", "trian");
     assertEquals(typo.exit(), 2);
-    assertTrue(typo.logged("Unknown command trian (did you mean train?)"), typo.logs().toString());
+    assertTrue(
+        typo.logged("Unknown command (did you mean train?); run 'demo help' for the commands"),
+        typo.logs().toString());
+  }
+
+  @Test
+  public void helpListsOnlyTheSettingsSourcesAcceptedByEachCommand() {
+    for (String name :
+        List.of(
+            "status",
+            "settings change",
+            "control stop",
+            "control restart",
+            "control pause",
+            "control resume",
+            "control cancel")) {
+      Ran help = run("help", "--command", name);
+      assertEquals(help.exit(), 0, name);
+      for (String option : List.of("--settings", "--preset", "--set")) {
+        assertFalse(help.out().contains(option), help.out());
+      }
+      Ran refused = run((name + " --settings missing.toml").split(" "));
+      assertEquals(refused.exit(), 2);
+      assertTrue(refused.logs().stream().anyMatch(line -> line.contains("--settings")), name);
+    }
+    for (String command : List.of("show", "check")) {
+      Ran help = run("help", "settings", command);
+      assertTrue(help.out().contains("Settings (only without --run):"), help.out());
+      for (String option : List.of("--settings", "--preset", "--set")) {
+        assertTrue(help.out().contains(option), help.out());
+      }
+      assertEquals(run("settings", command, "--set", "workers=2").exit(), 0);
+      assertEquals(run("settings", command, "--run", "/r", "--set", "workers=2").exit(), 2);
+      assertEquals(run("settings", command, "--set", "settings." + command + ".run=/r").exit(), 2);
+    }
+    assertTrue(run("help", "settings", "create").out().contains("--settings FILE"));
+    Application<Demo> app = Application.of("demo", Demo.class, List.of(Keyed.class));
+    Ran secret = run(app, new Signals(), "help", "remote", "login");
+    assertFalse(secret.out().contains("--token"), secret.out());
+    assertTrue(secret.out().contains("Settings file only:\n  remote.login.token"), secret.out());
   }
 
   @Test
@@ -256,6 +333,54 @@ public class AppTest {
         two.logs().toString());
     assertFalse(two.logs().stream().anyMatch(line -> line.contains("abc")), two.logs().toString());
     assertEquals(two.exit(), 2);
+  }
+
+  @Test
+  public void onlyKnownPublicKeysAreLoggedEvenOnInvalidCommands() throws Exception {
+    Application<Demo> app = Application.of("demo", Demo.class, List.of(Keyed.class));
+    Ran normalized =
+        run(app, new Signals(), "login", "--set", " 'workers' = 3", "--set", "login . 'token'=xyz");
+    assertTrue(
+        normalized.logged(
+            "Command started: demo login --set workers=3 --set login.token=********"));
+    Ran other = run(app, new Signals(), "settings", "check", "--set", "login.token=xyz");
+    assertTrue(other.logged("Command started: demo settings check --set login.token=********"));
+    Ran shifted = run(app, new Signals(), "login", "--set", "login.token=", "xyz");
+    assertTrue(shifted.logged("Command started: demo login --set login.token=********"));
+    for (Ran result :
+        List.of(
+            normalized,
+            other,
+            shifted,
+            run(app, new Signals(), "login", "--set", "login.token=", "xyz=="),
+            run(app, new Signals(), "login", "--set", "login.token=", "--xyz"),
+            run(app, new Signals(), "login", "--set", "login.token=", "--xyz", "next"),
+            run(app, new Signals(), "login", "--token", "Bearer", "xyz"),
+            run(app, new Signals(), "--token", "Bearer", "xyz"),
+            run(app, new Signals(), "help", "login", "--set", "login.token=", "xyz"),
+            run(app, new Signals(), "login", "--set", "login={token='xyz'}"),
+            run(app, new Signals(), "login", "--set", "login={token='xyz'"),
+            run(app, new Signals(), "login", "--set", "login.token='xyz"),
+            run(app, new Signals(), "login", "--set", "login=xyz"),
+            run(app, new Signals(), "login", "--set", "login.typo=xyz"),
+            run(app, new Signals(), "login", "--token", "xyz"),
+            run("settings", "check", "--token", "xyz"),
+            run("settings", "check", "--token=xyz"),
+            run("settings", "check", "--token=xyz", "next"),
+            run("settings", "change", "--change", "token=xyz"))) {
+      assertFalse(result.logs().stream().anyMatch(line -> line.contains("xyz")));
+      assertFalse(result.out().contains("xyz"));
+    }
+    Path file = Files.createTempDirectory("app-secrets").resolve("demo.toml");
+    for (String value : List.of("xyz", "1xyz", "['xyz']", "\"\\uxyzz\"")) {
+      Files.writeString(file, "[login]\ntoken = " + value);
+      Ran bad = run(app, new Signals(), "login", "--settings", file.toString());
+      assertEquals(bad.exit(), 2);
+      assertFalse(bad.logs().stream().anyMatch(line -> line.contains("xyz")));
+      if (value.equals("xyz")) {
+        assertTrue(bad.loggedStart("Cannot read " + file + " at line 2, column 9: expected"));
+      }
+    }
   }
 
   @Test
@@ -344,12 +469,11 @@ public class AppTest {
     assertEquals(second.changes().getFirst().key(), "workers");
     assertEquals(second.changes().getFirst().change(), Change.MACHINE);
     assertTrue(
-        change.logged("Settings row 2 takes effect from iteration 1"), change.logs().toString());
+        change.logged("Settings row 2 takes effect when the run starts again"),
+        change.logs().toString());
     assertTrue(
         change.logged(
-            "  MACHINE: takes effect after restart: run 'demo control restart --run "
-                + dir
-                + " --at ITERATION'"),
+            "  MACHINE: takes effect after restart: run 'demo control restart --run " + dir + "'"),
         change.logs().toString());
 
     // 反復 1 が始まった後に足した設定の行は、反復 2 から効く
@@ -375,8 +499,7 @@ public class AppTest {
 
     Ran show = run("settings", "show", "--run", dir);
     assertEquals(show.exit(), 0, show.logs().toString());
-    assertTrue(
-        show.out().startsWith("# settings row 3 of 3 (from iteration 2), written "), show.out());
+    assertTrue(show.out().startsWith("# settings row 3 of 3, written "), show.out());
     assertTrue(show.out().contains("rate = 0.75  # settings row 3\n"), show.out());
     // 既定値と違う値には最後に変えた行を添え、既定値と同じ値（seed = 7）には何も添えない
     assertTrue(show.out().contains("workers = 6  # settings row 2\n"), show.out());
@@ -387,13 +510,31 @@ public class AppTest {
         layered.logged(
             "This command reads the run's settings: drop --settings, --preset and --set"));
 
+    Application<Demo> demo = DemoApp.application();
     Application<Demo> checked =
-        DemoApp.application()
-            .withCheck(
-                settings ->
-                    settings.workers() > 5
-                        ? List.of("Too many workers: " + settings.workers())
-                        : List.of());
+        new Application<>(
+            demo.name(),
+            demo.schema(),
+            demo.commands(),
+            demo.base(),
+            (settings, directory) ->
+                settings.workers() > 5
+                    ? List.of("Too many workers: " + settings.workers())
+                    : List.of(),
+            demo.runKind());
+    Path other = run.resolveSibling("refused");
+    Ran uncreated =
+        run(
+            checked,
+            new Signals(),
+            "settings",
+            "create",
+            "--run",
+            other.toString(),
+            "--set",
+            "workers=6");
+    assertEquals(uncreated.exit(), 4);
+    assertFalse(Files.exists(other));
     Ran problems = run(checked, new Signals(), "settings", "check", "--run", dir);
     assertEquals(problems.exit(), 4);
     assertTrue(problems.logged("Too many workers: 6"), problems.logs().toString());
@@ -411,6 +552,21 @@ public class AppTest {
             "x");
     assertEquals(refused.exit(), 4);
     assertEquals(rows.read().size(), 3);
+    // 変える前からある問題は、ほかのキーの変更を妨げない
+    Ran unrelated =
+        run(
+            checked,
+            new Signals(),
+            "settings",
+            "change",
+            "--run",
+            dir,
+            "--change",
+            "rate=0.5",
+            "--reason",
+            "x");
+    assertEquals(unrelated.exit(), 0, unrelated.logs().toString());
+    assertEquals(rows.read().size(), 4);
     assertEquals(run("settings", "check", "--run", dir).exit(), 0);
 
     Path absent = run.resolveSibling("absent");
@@ -433,6 +589,32 @@ public class AppTest {
     Ran empty = run("settings", "change", "--run", dir, "--reason", "x");
     assertEquals(empty.exit(), 2);
     assertTrue(empty.logged("settings change needs --change or --apply"));
+  }
+
+  @Test
+  public void controlRequestsWaitInTheRunUntilItObeys() throws Exception {
+    Path run = Files.createTempDirectory("app-control").resolve("run");
+    String dir = run.toString();
+    var requests = new ControlRequests(new RunDirectory(run));
+    assertEquals(run("control", "stop", "--run", dir).exit(), 2);
+    assertEquals(run("settings", "create", "--run", dir).exit(), 0);
+
+    assertEquals(run("control", "stop", "--run", dir).exit(), 0);
+    assertEquals(run("control", "restart", "--run", dir, "--at", "ITERATION").exit(), 0);
+    assertEquals(run("control", "pause", "--run", dir).exit(), 0);
+    var wanted =
+        List.of(
+            new Request.Stop(Request.At.STEP),
+            new Request.Restart(Request.At.ITERATION),
+            new Request.Pause(null));
+    assertEquals(requests.pending().stream().map(ControlRequest::request).toList(), wanted);
+
+    // 反復を段に分けないアプリでは、段や反復を選ぶ引数は無い
+    assertEquals(run("control", "pause", "--run", dir, "--before", "train").exit(), 2);
+    assertEquals(run("settings", "show", "--run", dir, "--iteration", "1").exit(), 2);
+    assertFalse(run("help", "control", "pause").out().contains("--before"));
+    assertFalse(run("help", "settings", "show").out().contains("--iteration"));
+    assertEquals(requests.pending().size(), 3);
   }
 
   @Test

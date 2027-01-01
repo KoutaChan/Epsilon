@@ -9,7 +9,7 @@ public class RoundStartTest {
   @Test
   public void firstRoundGivesEverySeatTheStartingPoints() {
     for (Variant variant : Variant.values()) {
-      RoundStart start = RoundStart.first(variant);
+      RoundStart start = RoundFixtures.first(variant);
       Assert.assertEquals(start.round(), 0);
       Assert.assertEquals(start.honba(), 0);
       Assert.assertEquals(start.kyotaku(), 0);

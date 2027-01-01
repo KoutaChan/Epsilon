@@ -1,17 +1,20 @@
 package com.epsilon.classic;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.nn.Parameter;
 import ai.djl.util.Pair;
+import com.epsilon.agent.policy.PolicyOptions;
+import com.epsilon.agent.settings.Settings;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.model.ClassicCheckpoint;
 import com.epsilon.classic.model.ClassicNetwork;
 import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -20,6 +23,9 @@ import java.util.Random;
  * 入り、ほかのモジュールのテストも Nano・Major のチェックポイントをこれで作る。
  */
 public final class RandomCheckpoints {
+
+  public static final PolicyOptions CPU =
+      Settings.section(PolicyOptions.class, "policy", List.of()).value();
 
   private RandomCheckpoints() {}
 
@@ -33,7 +39,7 @@ public final class RandomCheckpoints {
       throws IOException {
     RankUtility utility =
         architecture == Architecture.NANO ? RankUtility.TENHOU : RankUtility.AVERAGE_RANK;
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       ClassicNetwork network = new ClassicNetwork(architecture, variant, utility);
       network.initialize(manager);
       Random random = new Random(seed);

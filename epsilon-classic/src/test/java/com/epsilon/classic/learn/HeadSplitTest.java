@@ -3,7 +3,6 @@ package com.epsilon.classic.learn;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.Shape;
@@ -16,6 +15,7 @@ import ai.djl.util.Pair;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.RandomCheckpoints;
 import com.epsilon.classic.input.Buckets;
@@ -79,7 +79,7 @@ public class HeadSplitTest {
       Path checkpoint, Architecture architecture, Trajectories.Pool pool, Loss loss)
       throws IOException {
     int rows = PER_SEAT * VARIANT.seats();
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       ClassicNetwork network = ClassicCheckpoint.read(checkpoint, VARIANT, manager);
       for (Pair<String, Parameter> pair : network.getParameters()) {
         pair.getValue().getArray().setRequiresGradient(true);

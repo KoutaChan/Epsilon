@@ -119,6 +119,9 @@ public final class Tiles {
   public static final long HONORS = range(TON, CHUN);
   public static final long TERMINALS_AND_HONORS = TERMINALS | HONORS;
 
+  /** 緑一色を構成する牌の種類。 */
+  public static final long GREEN = bit(S2) | bit(S3) | bit(S4) | bit(S6) | bit(S8) | bit(HATSU);
+
   private Tiles() {}
 
   public static long bit(int kind) {

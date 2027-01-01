@@ -3,9 +3,10 @@ package com.epsilon.prism.input;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.ObservationBatch;
 import com.epsilon.agent.observe.ObservationWriter;
+import com.epsilon.agent.observe.codec.Bfloat16;
+import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
-import com.epsilon.prism.Limits;
 import com.epsilon.prism.input.FieldSpec.BoundedField;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
 import com.epsilon.prism.input.InputBlob.Tensor;
@@ -15,61 +16,76 @@ import com.epsilon.prism.input.InputSchema.RoundField;
 import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TileField;
 import com.epsilon.prism.input.InputSchema.TransitionField;
+import com.epsilon.prism.input.InputSchema.TransitionScalar;
 import com.epsilon.prism.input.InputSchema.WinExact;
-import java.nio.ByteBuffer;
 
-/** テスト用のヘルパー。判断する席の O を agent のライターで取り込み、{@link Tokenizer} で 1 行のバッチに書く（バッチは使い回す）。書いた行のフィールドを読むアクセサーも持つ。 */
-public final class RowEncoder {
-
-  static final BatchPlan.Capacity ONE_ROW =
-      new BatchPlan.Capacity(
-          1, Limits.MAX_EVENT_TOKENS, Limits.MAX_TRANSITIONS, Limits.MAX_LEGAL_ACTIONS);
+/** 判断を 1 行のバッチに書き、入力の列を読み出す。次の判断で同じ領域を使い回す。 */
+final class RowEncoder {
 
   final InputFormat format;
   private final ObservationWriter writer;
   private final ObservationBatch observations;
   private final Observation read;
-  public final InputFormat.RowWriter tokenizer;
-  public final HostBatch batch;
-  private final HostInputs host;
+  final Tokenizer tokenizer;
+  final HostBatch batch;
 
-  public RowEncoder(InputFormat format) {
+  RowEncoder(InputFormat format) {
     this.format = format;
     var variant = format.variant();
     writer = new ObservationWriter(variant);
     observations = new ObservationBatch(variant, 1 << 12);
     read = new Observation(variant);
-    tokenizer = format.writer();
-    host = HostInputs.allocate(format, ONE_ROW, ByteBuffer::allocate);
-    batch = host.input();
+    tokenizer = new Tokenizer(format);
+    batch = InputSamples.allocate(format, 1);
   }
 
-  /** 判断する席の O を取り込み、読み取れる形にして返す（バッチには書かない）。 */
-  public Observation capture(Engine engine, int slot) {
+  /** 判断する席の観測を返す。次の取り込みで同じ領域を使い回す。 */
+  Observation capture(Engine engine, int slot) {
     Decisions decisions = engine.decisions();
     observations.clear();
     int index = writer.capture(engine.view(decisions.seat(slot)), decisions, slot, observations);
     return read.bind(observations, index);
   }
 
-  /** 判断する席の O を取り込み、1 行のバッチに書く（ライターの確かめを通す）。 */
-  public Observation encode(Engine engine, int slot) {
-    capture(engine, slot);
+  /** 判断する席の観測を取り込み、1 行のバッチに書く。 */
+  Observation encode(Engine engine, int slot) {
+    return encode(capture(engine, slot));
+  }
+
+  Observation encode(Observation observation) {
     BatchPlan plan = batch.plan();
     plan.clear();
-    if (plan.add(read) != 0) {
+    if (plan.add(observation) != 0) {
       throw new IllegalStateException("one observation does not fit a one-row batch");
     }
     plan.seal();
-    tokenizer.write(read, host, 0);
-    return read;
+    tokenizer.write(observation, batch, 0);
+    return observation;
   }
 
-  /** テンソルの要素 [from, from + count) のバイトを返す。 */
-  byte[] bytes(Tensor tensor, int from, int count) {
-    int row = format.width(tensor) * tensor.element().bytes();
-    byte[] out = new byte[count * row];
-    batch.blob().get(batch.plan().offset(tensor) + from * row, out);
+  Observation at(PlayedScene scene, int seat) {
+    return encode(scene.engine, scene.engine.decisions().slotOf(seat));
+  }
+
+  static int action(Observation o, Action.Type type, int tile) {
+    for (int index = 0; index < o.legalActions(); index++) {
+      Action action = o.action(index);
+      if (action.type() == type && (tile < 0 || action.tile() == tile)) {
+        return index;
+      }
+    }
+    throw new AssertionError("no " + type + " of tile " + tile);
+  }
+
+  static int action(Observation o, Action.Type type) {
+    return action(o, type, -1);
+  }
+
+  /** テンソルの要素 1 つ分のバイトを返す。 */
+  byte[] bytes(Tensor tensor, int element) {
+    int width = format.width(tensor) * tensor.element().bytes();
+    byte[] out = new byte[width];
+    batch.blob().get(batch.plan().offset(tensor) + element * width, out);
     return out;
   }
 
@@ -114,6 +130,14 @@ public final class RowEncoder {
   /** 遷移のフィールドの値。 */
   int transition(int transition, TransitionField field) {
     return category(Tensor.TRANSITION_CATEGORY, transition, format.transition().column(field));
+  }
+
+  /** 遷移の数値のフィールドの値（正規化の後）。 */
+  float transitionScalar(int transition, TransitionScalar field) {
+    int at =
+        batch.plan().offset(Tensor.TRANSITION_SCALAR)
+            + (transition * format.width(Tensor.TRANSITION_SCALAR) + field.ordinal()) * Short.BYTES;
+    return Bfloat16.toFloat(batch.blob().getShort(at));
   }
 
   /** B に直接渡す遷移ごとの値（正規化の後）。 */

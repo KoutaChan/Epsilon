@@ -41,7 +41,10 @@ public class RiichiSessionTest {
   private static final String PON_HAND =
       "\"1m\",\"9m\",\"1p\",\"2p\",\"3p\",\"4p\",\"6p\",\"7p\",\"1s\",\"2s\",\"3s\",\"W\",\"W\"";
 
-  /** 引いた南（南の 4 枚のうち番号 1 の牌）。手にある南と合わせて 2 枚になる。 */
+  /** {@link #WAITING} の手にある南（南の 4 枚のうち番号 0 の牌）。 */
+  private static final int FIRST_SOUTH = Tiles.physicalId(Tiles.NAN, 0);
+
+  /** 引いた南（南の 4 枚のうち番号 1 の牌）。{@link #WAITING} では手にある南と合わせて 2 枚になる。 */
   private static final int SECOND_SOUTH = Tiles.physicalId(Tiles.NAN, 1);
 
   @DataProvider
@@ -97,18 +100,72 @@ public class RiichiSessionTest {
   }
 
   @DataProvider
+  public Object[][] booleans() {
+    return new Object[][] {{false}, {true}};
+  }
+
+  /**
+   * 手にある南と引いた南のどちらでも切れるとき、返す打牌の tsumogiri は Decider が選んだ方になる。その打牌のイベントを受けた後の手には、
+   * もう 1 枚の南が残る。
+   */
+  @Test(dataProvider = "booleans")
+  public void aDiscardNamesTheCopyTheDeciderChose(boolean tsumogiri) {
+    List<Integer> souths = new ArrayList<>();
+    RiichiSession session =
+        new RiichiSession(
+            TENHOU_4P,
+            (view, slots, slot) -> {
+              Assert.assertEquals(handSize(view), 14);
+              souths.add(view.count(Tiles.NAN));
+              boolean drawn = tsumogiri && souths.size() == 1;
+              return codes(slots, slot).indexOf(Action.discard(Tiles.NAN, false, drawn, false));
+            },
+            false);
+    JsonObject chosen =
+        object(
+            session.handle(
+                eitherSouth(1, startRound(0, WAITING), draw(0, "S")), System.nanoTime()));
+    Assert.assertEquals(chosen.get("type").getAsString(), "dahai");
+    Assert.assertEquals(chosen.get("pai").getAsString(), "S");
+    Assert.assertEquals(chosen.get("tsumogiri").getAsBoolean(), tsumogiri);
+
+    JsonObject left =
+        object(
+            session.handle(
+                request(
+                    2,
+                    0,
+                    Tiles.physicalId(Tiles.M9, 0),
+                    discardAction(tsumogiri ? FIRST_SOUTH : SECOND_SOUTH),
+                    dahai("S"),
+                    "{\"type\":\"dahai\",\"actor\":0,\"pai\":\"S\",\"tsumogiri\":"
+                        + tsumogiri
+                        + "}",
+                    "{\"type\":\"tsumo\",\"actor\":1,\"pai\":\"?\"}",
+                    "{\"type\":\"dahai\",\"actor\":1,\"pai\":\"N\",\"tsumogiri\":true}",
+                    "{\"type\":\"tsumo\",\"actor\":2,\"pai\":\"?\"}",
+                    "{\"type\":\"dahai\",\"actor\":2,\"pai\":\"W\",\"tsumogiri\":true}",
+                    "{\"type\":\"tsumo\",\"actor\":3,\"pai\":\"?\"}",
+                    "{\"type\":\"dahai\",\"actor\":3,\"pai\":\"9p\",\"tsumogiri\":true}",
+                    draw(0, "9m")),
+                System.nanoTime()));
+    Assert.assertFalse(left.get("tsumogiri").getAsBoolean());
+    Assert.assertEquals(souths, List.of(2, 1));
+  }
+
+  @DataProvider
   public Object[][] riichiConfirmations() {
-    return new Object[][] {{true}, {false}};
+    return new Object[][] {{true, true}, {true, false}, {false, true}, {false, false}};
   }
 
   /**
    * 立直するときは、まず宣言を返す。宣言が受け付けられた後（受け付けの通知か reach のイベントが届いた後）の打牌の要求には、
-   * 先に選んだ宣言牌を、Decider に聞かずに返す。
+   * 先に選んだ宣言牌を、Decider に聞かずに返す。同じ牌を手出しでもツモ切りでも切れるときは、選んだ方で切る。
    */
   @Test(dataProvider = "riichiConfirmations")
-  public void riichiSendsTheDeclarationThenTheChosenDiscard(boolean receipt) {
+  public void riichiSendsTheDeclarationThenTheChosenDiscard(boolean receipt, boolean tsumogiri) {
     AtomicInteger decisions = new AtomicInteger();
-    RiichiSession session = riichiPlayer(decisions);
+    RiichiSession session = riichiPlayer(decisions, tsumogiri);
     JsonObject declaration = object(session.handle(declaration(), System.nanoTime()));
     Assert.assertEquals(declaration.get("type").getAsString(), "reach");
     Assert.assertEquals(declaration.get("request_id").getAsLong(), 1L);
@@ -116,17 +173,88 @@ public class RiichiSessionTest {
       session.handle(acknowledge(1, "accepted"), System.nanoTime());
     }
     String[] events = receipt ? new String[0] : new String[] {"{\"type\":\"reach\",\"actor\":0}"};
-    JsonObject discard = object(session.handle(discard(2, 0, events), System.nanoTime()));
+    JsonObject discard = object(session.handle(eitherSouth(2, events), System.nanoTime()));
     Assert.assertEquals(discard.get("type").getAsString(), "dahai");
     Assert.assertEquals(discard.get("pai").getAsString(), "S");
-    Assert.assertTrue(discard.get("tsumogiri").getAsBoolean());
+    Assert.assertEquals(discard.get("tsumogiri").getAsBoolean(), tsumogiri);
     Assert.assertEquals(discard.get("request_id").getAsLong(), 2L);
     Assert.assertEquals(decisions.get(), 1);
   }
 
+  @DataProvider
+  public Object[][] lateReceipts() {
+    return new Object[][] {{"stale"}, {"defaulted"}};
+  }
+
+  @Test(dataProvider = "lateReceipts")
+  public void anOlderReceiptCannotCancelThePendingDeclaration(String status) {
+    AtomicInteger decisions = new AtomicInteger();
+    RiichiSession session = riichiPlayer(decisions, false);
+    JsonObject request = object(declaration());
+    request.addProperty("request_id", 7);
+    session.handle(request.toString(), System.nanoTime());
+    session.handle(acknowledge(7, "accepted"), System.nanoTime());
+    session.handle(acknowledge(6, status), System.nanoTime());
+    Assert.assertNull(session.handle(request.toString(), System.nanoTime()));
+    JsonObject discard = object(session.handle(eitherSouth(9), System.nanoTime()));
+    Assert.assertEquals(discard.get("request_id").getAsLong(), 9L);
+    Assert.assertEquals(discard.get("type").getAsString(), "dahai");
+    Assert.assertFalse(discard.get("tsumogiri").getAsBoolean());
+    Assert.assertEquals(decisions.get(), 1);
+  }
+
+  /** 南のツモ切りで立直し、1s・4s 待ち。宣言牌の通知より先に、下家の 4s への応答を求められる。 */
+  @Test(dataProvider = "booleans")
+  public void aDefaultDiscardLeavesTheNextRonToTheDecider(boolean expiredRequest) {
+    String hand =
+        "\"1m\",\"2m\",\"3m\",\"1p\",\"2p\",\"3p\",\"1s\",\"2s\",\"3s\",\"E\",\"E\",\"2s\",\"3s\"";
+    List<Type> decisions = new ArrayList<>();
+    RiichiSession session =
+        new RiichiSession(
+            TENHOU_4P,
+            (view, slots, slot) -> {
+              int code =
+                  decisions.isEmpty()
+                      ? Action.discard(Tiles.NAN, false, true, true)
+                      : Action.code(Type.RON_AGARI);
+              decisions.add(Action.of(code).type());
+              return codes(slots, slot).indexOf(code);
+            },
+            false);
+    session.handle(declaration(hand), System.nanoTime());
+    session.handle(acknowledge(1, "accepted"), System.nanoTime());
+    String reach = "{\"type\":\"reach\",\"actor\":0}";
+    List<String> events = new ArrayList<>();
+    if (expiredRequest) {
+      JsonObject late = object(discard(2, 0, reach));
+      late.getAsJsonObject("time").addProperty("deadline_ms", 0);
+      Assert.assertNull(session.handle(late.toString(), System.nanoTime()));
+    } else {
+      events.add(reach);
+    }
+    events.add("{\"type\":\"dahai\",\"actor\":0,\"pai\":\"S\",\"tsumogiri\":true}");
+    events.add("{\"type\":\"reach_accepted\",\"actor\":0}");
+    events.add(draw(1, "?"));
+    events.add("{\"type\":\"dahai\",\"actor\":1,\"pai\":\"4s\",\"tsumogiri\":true}");
+    String ron =
+        request(
+            3,
+            0,
+            -1,
+            "[{\"action_type\":\"Pass\",\"tile\":null,\"consume_tiles\":[]},"
+                + "{\"action_type\":\"Ron\",\"tile\":84,\"consume_tiles\":[]}]",
+            "[{\"type\":\"none\"},{\"type\":\"hora\"}]",
+            events.toArray(String[]::new));
+    JsonObject reply = object(session.handle(ron, System.nanoTime()));
+    Assert.assertEquals(reply.get("type").getAsString(), "hora");
+    Assert.assertEquals(reply.get("target").getAsInt(), 1);
+    Assert.assertEquals(reply.get("request_id").getAsLong(), 3L);
+    Assert.assertEquals(decisions, List.of(Type.RIICHI_DAHAI, Type.RON_AGARI));
+  }
+
   @Test
   public void aRiichiDiscardRequestedBeforeTheDeclarationIsAcceptedFails() {
-    RiichiSession session = riichiPlayer(new AtomicInteger());
+    RiichiSession session = riichiPlayer(new AtomicInteger(), true);
     session.handle(declaration(), System.nanoTime());
     Assert.assertThrows(
         IllegalStateException.class, () -> session.handle(discard(2, 0), System.nanoTime()));
@@ -252,9 +380,44 @@ public class RiichiSessionTest {
   @Test(dataProvider = "rejections")
   public void aRejectedActionEndsTheSession(String status) {
     RiichiSession session = new RiichiSession(TENHOU_4P, first(), false);
-    Assert.assertThrows(
-        IllegalArgumentException.class,
-        () -> session.handle(acknowledge(1, status), System.nanoTime()));
+    JsonObject receipt = object(acknowledge(1, status));
+    receipt.addProperty("reason", "private detail");
+    var failure =
+        Assert.expectThrows(
+            IllegalArgumentException.class,
+            () -> session.handle(receipt.toString(), System.nanoTime()));
+    Assert.assertTrue(failure.getMessage().contains("request 1"));
+    Assert.assertFalse(failure.getMessage().contains("private detail"));
+    Assert.assertNull(failure.getCause());
+  }
+
+  /** 整数として読めない書き方: 端数、long に収まらない値、文字列、項目の欠け。{@code %s} は項目の名前。 */
+  @DataProvider
+  public Object[][] unreadableIntegers() {
+    return new Object[][] {
+      {",\"%s\":0.5"}, {",\"%s\":18446744073709551616"}, {",\"%s\":\"0\""}, {""}
+    };
+  }
+
+  /** 席と番号は丸めずに読む。読めなければ、席を決める前に、値を載せないエラーにする。 */
+  @Test(dataProvider = "unreadableIntegers")
+  public void anUnreadableIntegerIsRefusedBeforeTheSeatIsTaken(String field) {
+    String request =
+        "{\"type\":\"request_action\",\"time\":{\"deadline_ms\":18000},\"observation\":\"";
+    String unseated = base64("{\"events\":[]" + field.formatted("player_id") + "}");
+    for (String message :
+        List.of(
+            "{\"type\":\"start_game\"" + field.formatted("id") + "}",
+            "{\"type\":\"action_ack\"" + field.formatted("request_id") + ",\"status\":\"stale\"}",
+            request + base64("{\"player_id\":0}") + "\"" + field.formatted("request_id") + "}",
+            request + unseated + "\",\"request_id\":1}")) {
+      RiichiSession session = new RiichiSession(TENHOU_4P, first(), false);
+      var failure =
+          Assert.expectThrows(
+              IllegalArgumentException.class, () -> session.handle(message, System.nanoTime()));
+      Assert.assertEquals(failure.getMessage(), "Invalid RiichiLab message field");
+      Assert.assertFalse(session.started());
+    }
   }
 
   @Test
@@ -474,28 +637,32 @@ public class RiichiSessionTest {
     };
   }
 
-  /** 引いた南をツモ切りして立直するセッション。 */
-  private static RiichiSession riichiPlayer(AtomicInteger decisions) {
+  /** 引いた南のツモ切りか、手にある南の手出しで立直するセッション。 */
+  private static RiichiSession riichiPlayer(AtomicInteger decisions, boolean tsumogiri) {
     return new RiichiSession(
         TENHOU_4P,
         (view, slots, slot) -> {
           decisions.incrementAndGet();
           List<Integer> codes = codes(slots, slot);
-          int riichi = codes.indexOf(Action.discard(Tiles.NAN, false, true, true));
-          Assert.assertTrue(riichi >= 0, "riichi on the drawn south is offered");
+          int riichi = codes.indexOf(Action.discard(Tiles.NAN, false, tsumogiri, true));
+          Assert.assertTrue(riichi >= 0, "riichi on either south is offered");
           return riichi;
         },
         false);
   }
 
   private static String declaration() {
+    return declaration(WAITING);
+  }
+
+  private static String declaration(String hand) {
     return request(
         1,
         0,
         SECOND_SOUTH,
         "[{\"action_type\":\"Riichi\",\"tile\":null,\"consume_tiles\":[]}]",
         "[{\"type\":\"reach\"}]",
-        startRound(0, WAITING),
+        startRound(0, hand),
         draw(0, "S"));
   }
 
@@ -508,6 +675,22 @@ public class RiichiSessionTest {
    */
   private static String discard(long id, int seat, String... events) {
     return request(id, seat, SECOND_SOUTH, discardAction(SECOND_SOUTH), dahai("S"), events);
+  }
+
+  /** 手にある南と引いた南のどちらでも切れる、席 0 への打牌の要求。 */
+  private static String eitherSouth(long id, String... events) {
+    return request(
+        id,
+        0,
+        SECOND_SOUTH,
+        "[{\"action_type\":\"Discard\",\"tile\":"
+            + FIRST_SOUTH
+            + ",\"consume_tiles\":[]},"
+            + "{\"action_type\":\"Discard\",\"tile\":"
+            + SECOND_SOUTH
+            + ",\"consume_tiles\":[]}]",
+        dahai("S"),
+        events);
   }
 
   private static String discardAction(int tile) {
@@ -534,11 +717,12 @@ public class RiichiSessionTest {
     JsonObject request = object("{\"type\":\"request_action\",\"time\":{\"deadline_ms\":18000}}");
     request.addProperty("request_id", id);
     request.add("possible_actions", JsonParser.parseString(possibleActions));
-    request.addProperty(
-        "observation",
-        Base64.getEncoder()
-            .encodeToString(observation.toString().getBytes(StandardCharsets.UTF_8)));
+    request.addProperty("observation", base64(observation.toString()));
     return request.toString();
+  }
+
+  private static String base64(String text) {
+    return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
   }
 
   /**

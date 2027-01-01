@@ -1,5 +1,6 @@
 package com.epsilon.agent.policy;
 
+import com.epsilon.agent.runtime.InferenceSettings;
 import com.epsilon.agent.runtime.Kernels;
 import com.epsilon.agent.runtime.NetworkDevices;
 import com.epsilon.agent.runtime.Precision;
@@ -7,8 +8,6 @@ import com.epsilon.agent.settings.Change;
 import com.epsilon.agent.settings.InvalidSetting;
 import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Range;
-import com.epsilon.agent.settings.Settings;
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -25,13 +24,10 @@ public record PolicyOptions(
     @Key(doc = "計算の型", value = "FLOAT32", change = Change.MACHINE) Precision precision,
     @Key(doc = "1 回の推論に入れる行の上限", value = "8", change = Change.MACHINE) @Range(min = 1) int maxBatch,
     @Key(
-            doc = "推論のバックエンド（専用のカーネルが無い系列で NATIVE にすると、開くときに拒む）",
+            doc = "推論のバックエンド（NATIVE は GPU の BFLOAT16 で V2 四麻・V3 三麻・V4 両方の対応する形のみ。ほかは EAGER）",
             value = "EAGER",
             change = Change.MACHINE)
         Kernels kernels) {
-
-  private static final PolicyOptions DEFAULTS =
-      Settings.section(PolicyOptions.class, "policy", List.of()).value();
 
   public PolicyOptions {
     Objects.requireNonNull(device, "device");
@@ -47,13 +43,16 @@ public record PolicyOptions(
     }
   }
 
-  /** 全てのキーを、アノテーションに書いた既定値にした設定。 */
-  public static PolicyOptions defaults() {
-    return DEFAULTS;
-  }
-
-  /** デバイスだけを替えた設定。 */
-  public PolicyOptions onDevice(String other) {
-    return new PolicyOptions(other, precision, maxBatch, kernels);
+  /**
+   * 推論の設定の 1 つのデバイスで方策を開く設定。
+   *
+   * @param device 推論の設定に書いたデバイスの番号（先頭が 0）
+   */
+  public static PolicyOptions of(InferenceSettings inference, int device) {
+    return new PolicyOptions(
+        inference.devices().get(device),
+        inference.precision(),
+        inference.maxBatch(),
+        inference.kernels());
   }
 }

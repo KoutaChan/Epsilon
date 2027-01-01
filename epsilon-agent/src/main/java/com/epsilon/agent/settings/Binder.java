@@ -259,7 +259,7 @@ final class Binder {
       case RecordCodec record ->
           node instanceof Node.Table table
               ? record(record, table, path, change, null, null)
-              : invalid(path, node, "a table");
+              : invalid(path, diagnostic(record, node), "a table");
       case ChoiceCodec choice -> choice(choice, node, path, change);
       case ListCodec list -> list(list, node, path, change);
       case MapCodec map -> map(map, node, path, change);
@@ -275,7 +275,15 @@ final class Binder {
     };
   }
 
+  /** 秘密のキーを持つ表の形が違うと、子のキーごとに伏せられないので値全体を伏せる。 */
+  static Node diagnostic(RecordCodec record, Node node) {
+    return Schema.secrets(record).isEmpty() ? node : new Node.Text(MASK, node.origin());
+  }
+
   private Bound scalar(ScalarCodec codec, Node node, String path, Change change, boolean secret) {
+    if (secret && (node instanceof Node.Array || node instanceof Node.Table)) {
+      return invalid(path, new Node.Text(MASK, node.origin()), "a string");
+    }
     Object value =
         switch (codec.kind()) {
           case INT -> integer(node, path, codec.range(), true);

@@ -107,7 +107,7 @@ public class TableStateTest {
         table.startsAt(
             new RoundStart(
                 Variant.TENHOU_4P, 5, 1, 2, new int[] {20_000, 30_000, 24_000, 24_000})));
-    Assert.assertFalse(table.startsAt(RoundStart.first(Variant.TENHOU_3P)));
+    Assert.assertFalse(table.startsAt(RoundFixtures.first(Variant.TENHOU_3P)));
     table.finish();
     Assert.assertFalse(table.startsAt(start));
   }
@@ -127,7 +127,7 @@ public class TableStateTest {
   public void variantsMustMatch() {
     TableState four = new TableState(Variant.TENHOU_4P);
     Assert.assertThrows(
-        IllegalArgumentException.class, () -> four.set(RoundStart.first(Variant.TENHOU_3P)));
+        IllegalArgumentException.class, () -> four.set(RoundFixtures.first(Variant.TENHOU_3P)));
     Assert.assertThrows(
         IllegalArgumentException.class, () -> four.copyFrom(new TableState(Variant.TENHOU_3P)));
   }

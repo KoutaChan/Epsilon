@@ -150,11 +150,6 @@ public final class AfterHand {
     return shape.count(kind);
   }
 
-  /** 純手牌にある種類のマスク。 */
-  public long concealedKinds() {
-    return shape.kinds();
-  }
-
   public int meldCount() {
     return meldCount;
   }

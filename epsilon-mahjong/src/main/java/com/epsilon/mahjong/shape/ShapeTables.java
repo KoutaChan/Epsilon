@@ -23,7 +23,6 @@ final class ShapeTables {
   private static final byte[] TERMINAL_MAN_KEY = (byte[]) section(ShapeSection.TERMINAL_MAN_KEY);
   private static final byte[] TWO_SUITS = (byte[]) section(ShapeSection.TWO_SUITS);
   private static final byte[] THREE_SUITS = (byte[]) section(ShapeSection.THREE_SUITS);
-  private static final byte[] DISTANCE = (byte[]) section(ShapeSection.DISTANCE);
   private static final char[] SUIT_STATE = (char[]) section(ShapeSection.SUIT_STATE);
   private static final char[] HONOR_STATE = (char[]) section(ShapeSection.HONOR_STATE);
   private static final int[] FIRST = (int[]) section(ShapeSection.FIRST);
@@ -35,6 +34,12 @@ final class ShapeTables {
 
   private static final int HONOR_KEYS = keys(HONOR_KEY);
 
+  /** 3 色のキーの数（足りない枚数の表の行の幅）。 */
+  private static final int THREE_SUITS_KEYS = keys(THREE_SUITS);
+
+  /** 足りない枚数。字牌のキーと面子の数の組ごとの行に、3 色のキーの順に並べる。 */
+  private static final byte[] DISTANCE = distanceRows((byte[]) section(ShapeSection.DISTANCE));
+
   /** 萬子のコードをこれで割ると、5 × 9m の枚数になる。1m の枚数は 5 未満なので、割ったときの切り捨てで消える。 */
   private static final int NINE_MAN_DIVISOR = Block.weight(Tiles.M9) / Block.RADIX;
 
@@ -44,10 +49,6 @@ final class ShapeTables {
     require(ShapeSection.TERMINAL_MAN_KEY, TERMINAL_MAN_KEY.length, Block.RADIX * Block.RADIX);
     require(ShapeSection.TWO_SUITS, TWO_SUITS.length, SUIT_KEYS * SUIT_KEYS);
     require(ShapeSection.THREE_SUITS, THREE_SUITS.length, keys(TWO_SUITS) * SUIT_KEYS);
-    require(
-        ShapeSection.DISTANCE,
-        DISTANCE.length,
-        keys(THREE_SUITS) * HONOR_KEYS * ShapeSection.MELD_TARGETS);
     require(ShapeSection.SUIT_STATE, SUIT_STATE.length, Block.MAN.codes());
     require(ShapeSection.HONOR_STATE, HONOR_STATE.length, Block.HONOR.codes());
     require(
@@ -87,7 +88,17 @@ final class ShapeTables {
    * @param melds 作る面子の数
    */
   static int distance(int threeSuits, int honorKey, int melds) {
-    return DISTANCE[(threeSuits * HONOR_KEYS + honorKey) * ShapeSection.MELD_TARGETS + melds];
+    return distance(distanceRow(honorKey, melds), threeSuits);
+  }
+
+  /** 字牌のキーと、作る面子の数が同じ手の行。{@link #distance(int, int)} に渡す。 */
+  static int distanceRow(int honorKey, int melds) {
+    return (honorKey * ShapeSection.MELD_TARGETS + melds) * THREE_SUITS_KEYS;
+  }
+
+  /** 行の中の、3 色のキーの手の足りない枚数。 */
+  static int distance(int row, int threeSuits) {
+    return DISTANCE[row + threeSuits];
   }
 
   /** ブロックのコードから分解の状態を引く。0 は分解が無いことを表す。 */
@@ -174,6 +185,23 @@ final class ShapeTables {
 
   private static Object section(ShapeSection section) {
     return SECTIONS[section.ordinal()];
+  }
+
+  /** 3 色のキー・字牌のキー・面子の数の順に並んだ足りない枚数を、{@link #distanceRow} の行の順に並べ直す。 */
+  private static byte[] distanceRows(byte[] distances) {
+    require(
+        ShapeSection.DISTANCE,
+        distances.length,
+        THREE_SUITS_KEYS * HONOR_KEYS * ShapeSection.MELD_TARGETS);
+    byte[] rows = new byte[distances.length];
+    for (int suits = 0, at = 0; suits < THREE_SUITS_KEYS; suits++) {
+      for (int honor = 0; honor < HONOR_KEYS; honor++) {
+        for (int melds = 0; melds < ShapeSection.MELD_TARGETS; melds++) {
+          rows[distanceRow(honor, melds) + suits] = distances[at++];
+        }
+      }
+    }
+    return rows;
   }
 
   /** キーの数（最大のキー ＋ 1）。 */

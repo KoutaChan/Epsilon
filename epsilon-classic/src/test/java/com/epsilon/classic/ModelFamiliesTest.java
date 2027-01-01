@@ -1,5 +1,6 @@
 package com.epsilon.classic;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
@@ -7,7 +8,6 @@ import static org.testng.Assert.expectThrows;
 import com.epsilon.agent.policy.InlinePolicy;
 import com.epsilon.agent.policy.ModelFamily;
 import com.epsilon.agent.policy.Policy;
-import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.classic.input.ClassicSchema;
@@ -29,7 +29,6 @@ import org.testng.annotations.Test;
 public class ModelFamiliesTest {
 
   private static final Variant VARIANT = Variant.TENHOU_4P;
-  private static final PolicyOptions CPU = PolicyOptions.defaults();
 
   @Test
   public void serviceLoaderFindsEveryClassicSeries() {

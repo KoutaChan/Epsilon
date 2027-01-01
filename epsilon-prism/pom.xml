@@ -9,17 +9,14 @@
   <artifactId>epsilon-prism</artifactId>
   <name>Epsilon Prism</name>
   <description>PRISM: Posterior-start Roll-in Information-Set Matching for Riichi Mahjong</description>
+  <properties>
+    <epsilon.mainClass>com.epsilon.prism.Main</epsilon.mainClass>
+  </properties>
   <dependencies>
     <dependency>
       <groupId>com.epsilon</groupId>
       <artifactId>epsilon-prism-kernel-common</artifactId>
       <version>${project.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>com.epsilon</groupId>
-      <artifactId>epsilon-prism-hip</artifactId>
-      <version>${project.version}</version>
-      <optional>true</optional>
     </dependency>
     <dependency>
       <groupId>com.epsilon</groupId>
@@ -45,6 +42,30 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+  <profiles>
+    <profile>
+      <id>native-hip</id>
+      <dependencies>
+        <dependency>
+          <groupId>com.epsilon</groupId>
+          <artifactId>epsilon-prism-hip</artifactId>
+          <version>${project.version}</version>
+          <scope>runtime</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+    <profile>
+      <id>native-cuda</id>
+      <dependencies>
+        <dependency>
+          <groupId>com.epsilon</groupId>
+          <artifactId>epsilon-prism-cuda</artifactId>
+          <version>${project.version}</version>
+          <scope>runtime</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
   <build>
     <plugins>
       <plugin>
@@ -58,6 +79,10 @@
             </goals>
           </execution>
         </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
       </plugin>
     </plugins>
   </build>

@@ -1,35 +1,47 @@
 package com.epsilon.prism.app;
 
+import com.epsilon.agent.app.Command;
 import com.epsilon.agent.app.Context;
+import com.epsilon.agent.app.Exit;
 import com.epsilon.agent.app.Named;
 import com.epsilon.agent.app.Outcome;
 import com.epsilon.agent.app.Reads;
-import com.epsilon.agent.app.Signals;
+import com.epsilon.agent.run.Ending;
 import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Range;
-import com.epsilon.prism.run.PrismRun;
-import com.epsilon.prism.settings.PrismSettings;
+import com.epsilon.prism.train.Supervisor;
+import com.epsilon.prism.train.TrainingSettings;
 import java.nio.file.Path;
+import java.time.Duration;
 
 /**
- * run の反復を、止めた所から回す（{@link PrismRun}）。設定は run の設定の行から読む。SIGTERM・SIGINT や control からの停止の要求を
- * 受けると、次のセーフポイントで止まる。
+ * {@code settings create} で作った run で学習する。止めた run なら、保存した所から続ける。SIGTERM・SIGINT と control の要求で、保存して止まる。
  *
  * @param run run のディレクトリ
- * @param stopAfter この呼び出しで終える反復の数の上限（無ければ最後まで回す）
+ * @param minutes この時間が過ぎたら、保存して終わる。無ければ、設定の行数まで学ぶ
  */
-@Named(value = "train", doc = "Run the run's iterations", reads = Reads.RUN)
+@Named(value = "train", doc = "Train the policy of a run directory", reads = Reads.RUN)
 public record Train(
     @Key(doc = "Run directory", presence = Presence.REQUIRED) Path run,
-    @Key(doc = "Cap on the iterations to finish in this call", presence = Presence.ABSENT)
-        @Range(min = 1)
-        Integer stopAfter)
-    implements PrismCommand {
+    @Key(doc = "Save and exit after this many minutes", presence = Presence.ABSENT) @Range(min = 1)
+        Integer minutes)
+    implements Command<TrainingSettings> {
 
   @Override
-  public Outcome run(Context<PrismSettings> context) throws Exception {
-    Signals signals = context.signals();
-    return PrismRun.outcome(PrismRun.runner(run, stopAfter, signals::requested).train());
+  public Outcome run(Context<TrainingSettings> context) throws Exception {
+    Duration limit = minutes == null ? null : Duration.ofMinutes(minutes);
+    return outcome(Supervisor.run(run, limit, context.signals()::requested));
+  }
+
+  private static Outcome outcome(Ending ending) {
+    return switch (ending) {
+      case FINISHED -> Outcome.ok("finished the training");
+      case LIMIT -> Outcome.ok("saved at the time limit");
+      case STOPPED -> new Outcome(Exit.STOPPED, "saved and stopped");
+      case RESTART -> new Outcome(Exit.RESTART, "saved and stopped to restart");
+      case YIELD -> new Outcome(Exit.YIELD, "saved and stopped to yield the GPUs");
+      case REFUSED -> new Outcome(Exit.USAGE, "the training cannot continue (see status.json)");
+    };
   }
 }

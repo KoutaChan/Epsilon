@@ -201,8 +201,6 @@ final class DuelJobs {
   static StopRule rule(StopSettings stop) {
     return switch (stop) {
       case StopSettings.Fixed fixed -> new StopRule.Fixed(FIXED_ALPHA);
-      case StopSettings.Precision precision ->
-          new StopRule.Precision(precision.error(), precision.alpha(), precision.checkEvery());
       case StopSettings.Test test ->
           new StopRule.Test(
               new Sequential(test.alpha(), test.spending(), test.checkEvery()),

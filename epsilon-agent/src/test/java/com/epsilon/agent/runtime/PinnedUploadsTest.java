@@ -6,15 +6,14 @@ import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 import ai.djl.Device;
-import ai.djl.engine.Engine;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
-import ai.djl.pytorch.engine.PtEngine;
 import ai.djl.pytorch.engine.PtNDManager;
 import ai.djl.pytorch.engine.PtPinnedBuffer;
 import ai.djl.pytorch.engine.PtStream;
+import com.epsilon.base.torch.Torch;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
@@ -25,7 +24,7 @@ import org.testng.annotations.Test;
 
 /**
  * ページ固定のバッファ（{@link PinnedUploads}）。型ごとのバッファを使い回し、足りなければ大きく取り直すが、小さい写しでは縮めない。型どうしは混ざらない。ほかに、CPU での写し、
- * 誤った順の呼び出しを拒むこと、閉じても写した配列が残ることを確かめる。GPU のテストのグループ（rocm）では、写しが終わる前にバッファを書き換えないことを、バッファの末尾から書き換えて
+ * 誤った順の呼び出しを拒むこと、閉じても写した配列が残ることを確かめる。GPU のテストのグループ（gpu）では、写しが終わる前にバッファを書き換えないことを、バッファの末尾から書き換えて
  * 確かめる（待たずに書けば、写しがまだ読んでいない末尾の値が変わる）。写しの途中でバッファを取り直すときと閉じるときは、写した値が変わらないことだけを確かめる。ページ固定のメモリの
  * 解放はデバイスの処理が終わるのを待つので、{@link PinnedUploads} が待たなくても値は変わらない。待つこと自体は、ここでは見えない。
  */
@@ -38,7 +37,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void aBufferIsReusedAcrossSends() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       float[] first = {1f, 2f, 3f, 4f};
       float[] second = {-5f, 6f, -7f, 8f};
@@ -56,7 +55,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void aLargerSendGrowsTheBufferAndASmallerOneKeepsIt() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       float[] small = {1f, 2f, 3f};
       float[] large = sequence(4096, 0.5f);
@@ -77,7 +76,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void eachDataTypeHasItsOwnBuffer() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       Map<DataType, ByteBuffer> raw = new EnumMap<>(DataType.class);
       raw.put(DataType.BOOLEAN, bytes(1, 0, 0, 1, 1, 0));
@@ -130,7 +129,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void enqueueOnTheCpuCopiesEveryWrittenType() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads region = PinnedUploads.on(manager)) {
       short[] shorts = {-1, 2, -3};
       float[] floats = {0.25f, -8f};
@@ -148,7 +147,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void aTypeNotWrittenAgainIsNotCopiedAgain() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads region = PinnedUploads.on(manager)) {
       region.write(DataType.INT16, 2).asShortBuffer().put(new short[] {1, 2});
       region.write(DataType.FLOAT32, 2).asFloatBuffer().put(new float[] {3f, 4f});
@@ -164,7 +163,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void theLastWriteOfATypeDecidesWhatIsCopied() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads region = PinnedUploads.on(manager)) {
       region.write(DataType.FLOAT32, 5).asFloatBuffer().put(new float[] {1f, 2f, 3f, 4f, 5f});
       region.write(DataType.FLOAT32, 2).asFloatBuffer().put(new float[] {6f, 7f});
@@ -176,7 +175,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void aSendIsRefusedWhileWrittenBuffersWaitToBeEnqueued() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads region = PinnedUploads.on(manager)) {
       float[] written = {1f, 2f};
       region.write(DataType.FLOAT32, written.length).asFloatBuffer().put(written);
@@ -196,7 +195,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void enqueueIsRefusedUntilSomethingIsWritten() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads region = PinnedUploads.on(manager)) {
       assertThrows(IllegalStateException.class, () -> region.enqueue(manager, null));
       region.write(DataType.FLOAT32, 1).asFloatBuffer().put(1f);
@@ -207,7 +206,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void aFailedEnqueueLeavesThePlaceUsable() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads region = PinnedUploads.on(manager)) {
       NDManager closed = manager.newSubManager();
       closed.close();
@@ -223,7 +222,7 @@ public class PinnedUploadsTest {
 
   @Test
   public void copiedArraysOutliveThePlace() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu())) {
+    try (NDManager manager = Torch.cpu()) {
       float[] values = {1f, 2f};
       PinnedUploads uploads = PinnedUploads.on(manager);
       NDArray sent =
@@ -243,17 +242,17 @@ public class PinnedUploadsTest {
 
   @Test
   public void closingTheOwnerFreesThePlace() {
-    NDManager owner = NDManager.newBaseManager(Device.cpu());
+    NDManager owner = Torch.cpu();
     PinnedUploads uploads = PinnedUploads.on(owner);
     uploads.send(owner, DataType.FLOAT32, new Shape(1), buffer -> buffer.asFloatBuffer().put(1f));
     owner.close();
     uploads.close();
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void sendsOnTheGpuComeFromPinnedMemoryAndKeepEarlierArrays() {
     requireGpu();
-    try (NDManager manager = NDManager.newBaseManager(Device.gpu(0));
+    try (NDManager manager = Torch.manager(Device.gpu(0));
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       try (PtPinnedBuffer probe = ((PtNDManager) manager).allocatePinned(8, DataType.FLOAT32)) {
         assertTrue(probe.isPinned(), "the GPU build gave unpinned host memory");
@@ -277,11 +276,11 @@ public class PinnedUploadsTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void enqueueOnTheGpuCopiesEveryWrittenType() {
     requireGpu();
     PtStream stream = transferStream();
-    try (NDManager manager = NDManager.newBaseManager(Device.gpu(0));
+    try (NDManager manager = Torch.manager(Device.gpu(0));
         PinnedUploads region = PinnedUploads.on(manager)) {
       short[] shorts = {-1, 2, -3};
       float[] floats = sequence(1 << 16, 0.25f);
@@ -298,21 +297,21 @@ public class PinnedUploadsTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void aRewriteWaitsForThePendingCopy() {
     rewriteDuringCopy(LONG_COPY);
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void growingDuringACopyKeepsTheCopiedValues() {
     rewriteDuringCopy(2 * LONG_COPY);
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void aSendWaitsForThePendingCopy() {
     requireGpu();
     PtStream stream = transferStream();
-    try (NDManager manager = NDManager.newBaseManager(Device.gpu(0));
+    try (NDManager manager = Torch.manager(Device.gpu(0));
         PinnedUploads region = PinnedUploads.on(manager)) {
       float[] values = sequence(LONG_COPY, 0.5f);
       region.write(DataType.FLOAT32, values.length).asFloatBuffer().put(values);
@@ -332,11 +331,11 @@ public class PinnedUploadsTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void closingDuringACopyKeepsTheCopiedValues() {
     requireGpu();
     PtStream stream = transferStream();
-    try (NDManager manager = NDManager.newBaseManager(Device.gpu(0))) {
+    try (NDManager manager = Torch.manager(Device.gpu(0))) {
       float[] values = sequence(LONG_COPY, -0.25f);
       PinnedUploads region = PinnedUploads.on(manager);
       region.write(DataType.FLOAT32, values.length).asFloatBuffer().put(values);
@@ -352,7 +351,7 @@ public class PinnedUploadsTest {
   private static void rewriteDuringCopy(int elements) {
     requireGpu();
     PtStream stream = transferStream();
-    try (NDManager manager = NDManager.newBaseManager(Device.gpu(0));
+    try (NDManager manager = Torch.manager(Device.gpu(0));
         PinnedUploads region = PinnedUploads.on(manager)) {
       float[] values = sequence(LONG_COPY, 0.75f);
       region.write(DataType.FLOAT32, values.length).asFloatBuffer().put(values);
@@ -426,13 +425,13 @@ public class PinnedUploadsTest {
   }
 
   private static void requireGpu() {
-    if (Engine.getEngine(PtEngine.ENGINE_NAME).getGpuCount() == 0) {
+    if (Torch.engine().getGpuCount() == 0) {
       throw new SkipException("no GPU");
     }
   }
 
   /** 計算とは別の、写し用のストリーム。 */
   private static PtStream transferStream() {
-    return ((PtEngine) Engine.getEngine(PtEngine.ENGINE_NAME)).newStream(Device.gpu(0));
+    return Torch.engine().newStream(Device.gpu(0));
   }
 }

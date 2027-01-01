@@ -49,6 +49,12 @@ public final class DurableFiles {
     write(target, RecordFile.json(record) + "\n");
   }
 
+  /** 書き手を 1 つに限っている record を、決まった一時ファイルから確定する。 */
+  public static void writeExclusive(Path target, Record record) throws IOException {
+    byte[] bytes = (RecordFile.json(record) + "\n").getBytes(StandardCharsets.UTF_8);
+    AtomicFiles.replaceExclusive(target, out -> out.write(bytes));
+  }
+
   public static void write(Path target, AtomicFiles.Writer writer) throws IOException {
     AtomicFiles.replace(target, writer);
   }

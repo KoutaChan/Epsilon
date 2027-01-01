@@ -1,19 +1,15 @@
 package com.epsilon.prism.input;
 
-import static com.epsilon.prism.input.InputSchema.UTILITY;
-
-import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.codec.SchemaDigest;
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.VariantScoped;
 import com.epsilon.mahjong.rules.Vocabulary;
 import com.epsilon.prism.Limits;
+import com.epsilon.prism.input.CandidateCodes.Slot;
 import com.epsilon.prism.input.EventTable.PublicEvent;
 import com.epsilon.prism.input.FieldSpec.BoundedField;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
-import com.epsilon.prism.input.InputBlob.Composition;
 import com.epsilon.prism.input.InputBlob.RowColumn;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputSchema.ActionRole;
@@ -45,55 +41,21 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** 対局ルールと入力機能に応じた列、語彙、コードと行ライターを提供する。 */
+/**
+ * 1 つのルールと入力の世代の、入力の形式。トークンの列、遷移のコード、テンソルの幅を決める。
+ *
+ * <p>同じルールと世代にはいつも同じインスタンスを返すので、形式は {@code ==} で比べてよい。
+ */
 public final class InputFormat {
-  private record Selection(Variant variant, Set<InputFeature> features) {}
 
-  private static final Map<Selection, InputFormat> FORMATS = new ConcurrentHashMap<>();
+  private record Key(Variant variant, InputGeneration generation) {}
 
-  /** ルールの基本入力形式を返す。 */
-  public static InputFormat of(Variant variant) {
-    return InputSchema.of(variant);
-  }
-
-  /** 指定した入力機能を持つ、ルールごとの形式を返す。 */
-  public static InputFormat of(Variant variant, Set<InputFeature> features) {
-    if (features.isEmpty()) return of(variant);
-    var selection = new Selection(variant, Set.copyOf(features));
-    return FORMATS.computeIfAbsent(
-        selection, key -> new InputFormat(key.variant(), key.features()));
-  }
-
-  public boolean has(InputFeature feature) {
-    return features.contains(feature);
-  }
-
-  public CandidateCodes candidateCodes() {
-    return candidateCodes;
-  }
-
-  public RowWriter writer() {
-    return new Tokenizer(this);
-  }
+  private static final Map<Key, InputFormat> FORMATS = new ConcurrentHashMap<>();
 
   /**
-   * イベントのトークンの全ての列が公開の時点で確定するか（公開順の形式）。確定するなら、同じ経路・観測席の後の判断でも、公開済みの
-   * イベントのバイトは変わらない（{@link HostBatch#eventPrefix}）。基本の形式は、判断ごとの色の正準化と、その席の今の位置を全ての
-   * イベントに書く関係の列があるので確定しない。
+   * {@link #publishedDescription} の記述で、{@code InputSchema$型名} の形で書く型。
    */
-  public boolean eventsSettleOnPublication() {
-    return has(InputFeature.PUBLIC_ORDER_EVENTS);
-  }
-
-  /**
-   * 配布済みの四人打ちモデル（v714・v760）と同じフィンガープリントを作る。計算には牌の並び・動かせる色・効用の値を含めず、
-   * {@link #MOVED} の型名には {@code InputSchema} の入れ子型としての名前を使う。
-   * ほかのルールでは全項目を使う。
-   */
-  private static final Variant LEGACY_DIGEST = Variant.TENHOU_4P;
-
-  /** {@link #LEGACY_DIGEST} のフィンガープリントで、{@code InputSchema$型名} の形で書く型。 */
-  private static final Set<Class<?>> MOVED =
+  private static final Set<Class<?>> NESTED_NAMES =
       Set.of(
           Tensor.class,
           RowColumn.class,
@@ -104,46 +66,55 @@ public final class InputFormat {
           PassGrade.class);
 
   private final Variant variant;
-  private final InputRules rules;
+  private final InputGeneration generation;
   private final Vocabulary<ActionRole> roles;
   private final Vocabulary<WinExact> winFields;
-  private final KeyRange[] blocks = new KeyRange[KeyBlock.values().length];
-  private final Keys keys;
-  private final TileKeyCode tileCode;
-  private final String description;
-  private final String fingerprint;
   private final TokenLayout<RoundField> round;
   private final TokenLayout<SeatField> seat;
   private final TokenLayout<TileField> tile;
   private final TokenLayout<EventField> event;
   private final TokenLayout<TransitionField> transition;
   private final TokenLayout<RelationAttribute> relation;
-
-  private final Set<InputFeature> features;
+  private final TileRelations tileRelations;
+  private final KeyRange[] blocks = new KeyRange[KeyBlock.values().length];
+  private final Keys keys;
+  private final TileKeyCode tileCode;
   private final CandidateCodes candidateCodes;
+  private final String description;
+  private final String fingerprint;
 
-  InputFormat(Variant variant, Set<InputFeature> features) {
-    this.features = features;
-    this.variant = variant;
-    rules = InputRules.of(variant);
+  /** ルールと入力の世代から、入力の形式を返す。 */
+  public static InputFormat of(Variant variant, InputGeneration generation) {
+    return FORMATS.computeIfAbsent(new Key(variant, generation), InputFormat::new);
+  }
+
+  private InputFormat(Key key) {
+    variant = key.variant();
+    generation = key.generation();
     roles = Vocabulary.of(ActionRole.class, variant);
     winFields = Vocabulary.of(WinExact.class, variant);
-    round = TokenLayout.of(RoundField.class, variant);
-    seat = TokenLayout.of(SeatField.class, variant);
-    tile = TokenLayout.of(TileField.class, variant);
-    event = TokenLayout.of(EventField.class, variant);
-    transition = TokenLayout.of(TransitionField.class, variant);
-    relation = TokenLayout.of(RelationAttribute.class, variant);
+    round = TokenLayout.of(RoundField.class, variant, generation);
+    seat = TokenLayout.of(SeatField.class, variant, generation);
+    tile = TokenLayout.of(TileField.class, variant, generation);
+    event = TokenLayout.of(EventField.class, variant, generation);
+    transition = TokenLayout.of(TransitionField.class, variant, generation);
+    relation = TokenLayout.of(RelationAttribute.class, variant, generation);
+    tileRelations =
+        switch (generation) {
+          case V2 -> TileRelations.STANDARD;
+          case V4 -> TileRelations.CROSS_SUIT_RANK_DELTA;
+        };
     int firstKey = 0;
     int firstCode = 0;
     for (KeyBlock block : KeyBlock.values()) {
-      var range = new Range(firstKey, firstCode, block.keys(variant), block.codes(variant));
+      var range = new KeyRange(firstKey, firstCode, block.keys(variant), block.codes(variant));
       blocks[block.ordinal()] = range;
       firstKey += range.keys();
       firstCode += range.codes();
     }
-    if (firstCode > FieldSpec.MAX_VOCABULARY)
+    if (firstCode > FieldSpec.MAX_VOCABULARY) {
       throw new IllegalStateException("Key codes exceed u8: " + firstCode);
+    }
     keys =
         new Keys(
             block(KeyBlock.ROUND).keys(),
@@ -152,52 +123,32 @@ public final class InputFormat {
             firstCode);
     tileCode = new TileKeyCode(block(KeyBlock.TILE).firstCode(), TileKeys.SPACE);
     candidateCodes = new CandidateCodes(this);
-    var digest = digest();
-    for (InputFeature feature : InputFeature.values()) {
-      if (has(feature)) feature.describe(digest, this);
-    }
+    SchemaDigest digest = digest();
     description = digest.toString();
     fingerprint = digest.hex();
-  }
-
-  public String description() {
-    return description;
-  }
-
-  public Vocabulary<WinExact> winFields() {
-    return winFields;
-  }
-
-  public int roleIndex(ActionRole role) {
-    return roles.index(role);
-  }
-
-  private record Range(int firstKey, int firstCode, int keys, int codes) implements KeyRange {}
-
-  public KeyRange block(KeyBlock block) {
-    return blocks[block.ordinal()];
-  }
-
-  public int seatCode(int seat, boolean involved) {
-    return block(KeyBlock.SEAT).firstCode()
-        + Objects.checkIndex(seat, variant.seats()) * 2
-        + (involved ? 1 : 0);
-  }
-
-  public int tileCode(int count, boolean ukeire, WaitClass wait, boolean discarded) {
-    return tileCode.encode(count, ukeire, wait == null ? 0 : wait.ordinal() + 1, discarded);
   }
 
   public Variant variant() {
     return variant;
   }
 
-  public RankUtility utility() {
-    return UTILITY;
+  public InputGeneration generation() {
+    return generation;
   }
 
+  /** 同じ牌の手出しとツモ切りを、別の遷移を持つ別の手として扱うなら true。 */
+  public boolean separateDiscards() {
+    return generation == InputGeneration.V4;
+  }
+
+  /** 列・語彙・並びを決める記述の、短いハッシュ。保存したモデルと照合する。 */
   public String fingerprint() {
     return fingerprint;
+  }
+
+  /** フィンガープリントの元にする記述。 */
+  String description() {
+    return description;
   }
 
   public TokenLayout<RoundField> round() {
@@ -224,6 +175,21 @@ public final class InputFormat {
     return relation;
   }
 
+  /** 牌のトークンどうしの関係の集合。 */
+  public TileRelations tileRelations() {
+    return tileRelations;
+  }
+
+  /** 牌のトークンの組ごとの、関係の種類の番号。添字は「クエリ × トークンの数 ＋ キー」。 */
+  public int[] tileRelationTable() {
+    return tileRelations.table(tileTokens());
+  }
+
+  public CandidateCodes candidateCodes() {
+    return candidateCodes;
+  }
+
+  /** 入力の領域の、軸の要素 1 つあたりの列の数。 */
   public int width(Tensor tensor) {
     return switch (tensor) {
       case ROUND_CATEGORY -> round.width();
@@ -244,38 +210,86 @@ public final class InputFormat {
     };
   }
 
-  public int eventCapacity() {
-    return rules.eventCapacity;
+  /** このルールにある、手の扱い。番号は {@link ActionColumn#ROLE} に書く値になる。 */
+  public List<ActionRole> roles() {
+    return roles.constants();
   }
 
-  public TileKeyCode tileKeyCode() {
-    return tileCode;
+  int roleIndex(ActionRole role) {
+    return roles.index(role);
+  }
+
+  /** このルールの、和了の手の厳密なフィールド。 */
+  public Vocabulary<WinExact> winFields() {
+    return winFields;
+  }
+
+  /** 行ごとの席のトークンの数。 */
+  public int seats() {
+    return keys.seat();
+  }
+
+  /** 行ごとの牌のトークンの数。 */
+  public int tiles() {
+    return keys.tile();
+  }
+
+  /** 行ごとに必ずあるトークン（局・席・牌）の数。 */
+  public int fixedTokens() {
+    return keys.count();
+  }
+
+  /** 行ごとのイベントのトークンの上限。公開のイベントの上限に、槓ドラの表示牌の数を足す。 */
+  public int maxEvents() {
+    return variant.maxPublicEvents() + Limits.MAX_INDICATORS - 1;
+  }
+
+  /** 牌のトークンの並び。 */
+  public TileTokens tileTokens() {
+    return TileTokens.of(variant);
   }
 
   public Keys keys() {
     return keys;
   }
 
-  public List<ActionRole> roles() {
-    return roles.constants();
+  public KeyRange block(KeyBlock block) {
+    return blocks[block.ordinal()];
   }
 
-  public ActionRole role(Action.Type type) {
-    if (!type.in(variant))
-      throw new IllegalArgumentException("No role for " + type + " in " + variant);
-    return ActionRole.of(type);
+  public TileKeyCode tileKeyCode() {
+    return tileCode;
   }
 
-  public ActionRole discard() {
-    return ActionRole.DISCARD;
+  int seatCode(int seat, boolean involved) {
+    return block(KeyBlock.SEAT).firstCode()
+        + Objects.checkIndex(seat, variant.seats()) * 2
+        + (involved ? 1 : 0);
   }
 
-  public ActionRole pass() {
-    return ActionRole.PASS;
+  int tileCode(int count, boolean ukeire, WaitClass wait, boolean discarded) {
+    return tileCode.encode(count, ukeire, wait == null ? 0 : wait.ordinal() + 1, discarded);
+  }
+
+  @Override
+  public String toString() {
+    return variant + " " + generation + " input " + fingerprint;
+  }
+
+  /**
+   * 配布済みの四人打ちの V2 と同じ記述を作るなら true。その記述は、牌の並び・並べ替える色・効用の値を省く。
+   */
+  private boolean publishedDescription() {
+    return variant == Variant.TENHOU_4P && generation == InputGeneration.V2;
   }
 
   private SchemaDigest digest() {
-    SchemaDigest digest = SchemaDigest.named(rules.schemaName);
+    SchemaDigest digest =
+        SchemaDigest.named(
+            switch (variant) {
+              case TENHOU_4P -> "epsilon-prism-v2-input";
+              case TENHOU_3P -> "epsilon-prism-3p-input";
+            });
     Map<Class<?>, Vocabulary<?>> valueTypes = new LinkedHashMap<>();
     for (Class<?> type : SchemaDigest.sorted(CategoryField.class.getPermittedSubclasses())) {
       appendBounded(digest, type, valueTypes);
@@ -284,20 +298,15 @@ public final class InputFormat {
     valueTypes.values().forEach(vocabulary -> values(digest, vocabulary));
     for (Class<?> type : SchemaDigest.sorted(ScalarField.class.getPermittedSubclasses())) {
       StringBuilder scalars = new StringBuilder();
-      for (Object constant : type.getEnumConstants()) {
-        if (constant instanceof VariantScoped scoped && !scoped.in(variant)) continue;
-        scalars
-            .append(constant)
-            .append('/')
-            .append(((ScalarField) constant).scale(variant))
-            .append(',');
+      for (Object constant : constants(type)) {
+        float scale = ((ScalarField) constant).scale(variant);
+        scalars.append(constant).append('/').append(scale).append(',');
       }
       digest.with(SchemaDigest.name(type), scalars);
     }
     for (Class<?> type : SchemaDigest.sorted(ExactField.class.getPermittedSubclasses())) {
       StringBuilder exact = new StringBuilder();
-      for (Object constant : type.getEnumConstants()) {
-        if (constant instanceof VariantScoped scoped && !scoped.in(variant)) continue;
+      for (Object constant : constants(type)) {
         exact.append(constant).append('/').append(((ExactField) constant).scale()).append(',');
       }
       digest.with(SchemaDigest.name(type), exact);
@@ -342,75 +351,63 @@ public final class InputFormat {
         .with(name(Tensor.class), tensors)
         .with(name(PassGrade.class), grades)
         .with(SchemaDigest.name(KeyBlock.class), blocks);
-    StringBuilder utility = new StringBuilder(UTILITY.name());
-    if (variant != LEGACY_DIGEST) {
+    StringBuilder ranks = new StringBuilder(generation.utility.name());
+    if (!publishedDescription()) {
       StringBuilder tiles = new StringBuilder();
       TileTokens tokens = tileTokens();
       for (int t = 0; t < tokens.count(); t++) tiles.append(tokens.kind(t)).append(',');
       digest.with("tiles", tiles).with("movableSuits", tokens.movableSuits());
       for (int rank = 0; rank < variant.seats(); rank++) {
-        utility.append(rank == 0 ? '=' : ',').append(UTILITY.value(variant, rank));
+        ranks.append(rank == 0 ? '=' : ',').append(generation.utility.value(variant, rank));
       }
     }
-    return digest
-        .with("events", eventCapacity())
+    digest
+        .with("events", InputSchema.eventCapacity(variant))
         .with("actions", Limits.MAX_LEGAL_ACTIONS)
         .with("transitions", Limits.MAX_TRANSITIONS)
         .with("alignment", BatchPlan.TENSOR_ALIGNMENT)
-        .with("utility", utility);
+        .with("utility", ranks);
+    if (generation == InputGeneration.V4) {
+      digest.with("generation", generation).with("tileRelations", tileRelations.describe());
+      for (Slot slot : candidateCodes.slots()) {
+        digest.with(
+            slot.parameter(),
+            slot.column() + "/" + slot.firstRow() + "/" + slot.space().describe());
+      }
+    }
+    return digest;
   }
 
-  /** 配布形式の記述で使う型名を返す。 */
+  /** このルールにある定数を、宣言の順に返す。 */
+  private List<?> constants(Class<?> type) {
+    return List.of(type.getEnumConstants()).stream()
+        .filter(constant -> !(constant instanceof VariantScoped scoped) || scoped.in(variant))
+        .toList();
+  }
+
   private String name(Class<?> type) {
-    return variant == LEGACY_DIGEST && MOVED.contains(type)
+    return publishedDescription() && NESTED_NAMES.contains(type)
         ? "InputSchema$" + type.getSimpleName()
         : SchemaDigest.name(type);
   }
 
-  /** 語彙の型の名前と値の並びを書く（{@link SchemaDigest#values} と同じ形）。 */
+  /** 語彙の型の名前と値の並びを書く。 */
   private void values(SchemaDigest digest, Vocabulary<?> vocabulary) {
     digest.with(name(vocabulary.type()), vocabulary);
   }
 
-  /** フィールドごとに名前・書き方・語彙・繰り返しを書き、値の enum（このクラスのものも外のものも）を集める。 */
+  /** フィールドごとに名前・書き方・語彙・繰り返しを書き、値の enum を集める。 */
   private void appendBounded(
       SchemaDigest digest, Class<?> type, Map<Class<?>, Vocabulary<?>> valueTypes) {
     StringBuilder fields = new StringBuilder();
-    for (Object constant : type.getEnumConstants()) {
-      if (constant instanceof VariantScoped scoped && !scoped.in(variant)) continue;
-      FieldSpec spec = ((BoundedField) constant).spec(variant);
-      fields.append(constant).append(':').append(spec.coding()).append(':');
-      fields.append(spec.vocabulary()).append('x').append(spec.repeats()).append(',');
-      if (spec.values() != null) {
-        valueTypes.putIfAbsent(spec.values().type(), spec.values());
-      }
+    for (Object constant : constants(type)) {
+      BoundedField field = (BoundedField) constant;
+      if (!field.in(generation)) continue;
+      FieldSpec spec = field.spec(variant);
+      fields.append(constant).append(':').append(spec.describe()).append(',');
+      if (spec.values() != null) valueTypes.putIfAbsent(spec.values().type(), spec.values());
     }
     digest.with(SchemaDigest.name(type), fields);
-  }
-
-  /** 行ごとの席のトークンの数（席の数）。 */
-  public int seats() {
-    return keys().seat();
-  }
-
-  /** 行ごとの牌のトークンの数。 */
-  public int tiles() {
-    return keys().tile();
-  }
-
-  /** 行ごとに必ずあるトークン（局・席・牌）の数。 */
-  public int fixedTokens() {
-    return keys().count();
-  }
-
-  /** 行ごとのイベントのトークンの上限（公開イベントの上限 ＋ 槓ドラの表示牌の数）。 */
-  public int maxEvents() {
-    return variant().maxPublicEvents() + Limits.MAX_INDICATORS - 1;
-  }
-
-  /** 牌のトークンの並び。 */
-  public TileTokens tileTokens() {
-    return TileTokens.of(variant());
   }
 
   /**
@@ -419,106 +416,23 @@ public final class InputFormat {
    * @param round 局のキーの数
    * @param seat 席のキーの数
    * @param tile 牌のキーの数
-   * @param codes コードの総数（Ek・Ev の行の数）
+   * @param codes コードの総数
    */
   public record Keys(int round, int seat, int tile, int codes) {
 
-    /** キーの総数（遷移のコードの領域の列の数）。 */
+    /** キーの総数。 */
     public int count() {
       return round + seat + tile;
     }
   }
 
-  /** 局・席・牌のどれか 1 つのキーの範囲。 */
-  public interface KeyRange {
-
-    /** 範囲のキーの数。 */
-    int keys();
-
-    /** 範囲のコードの数。 */
-    int codes();
-
-    /** 範囲の最初のキーの列。 */
-    int firstKey();
-
-    /** 範囲の最初のコード。 */
-    int firstCode();
-  }
-
-  /** BF16 で送る数値のフィールド。値は {@link #scale} で割ってから丸める。列は領域の中の {@link #ordinal} 番目。 */
-  public interface Scalar {
-
-    /** フィールドの領域（{@link Tensor#ROUND_SCALAR}・{@link Tensor#SEAT_SCALAR}・{@link Tensor#EVENT_SCALAR}・{@link Tensor#TRANSITION_SCALAR}）。 */
-    Tensor tensor();
-
-    /** 領域の中の列。 */
-    int ordinal();
-
-    /** 値を割る数。 */
-    float scale(Variant variant);
-  }
-
-  /** FP32 のままヘッドへ渡す厳密なフィールド。値は {@link #scale} で割ってから送る。列は領域の中の {@link #ordinal} 番目。 */
-  public interface Exact {
-
-    /** フィールドの領域（{@link Tensor#DISCARD_EXACT} か {@link Tensor#ACTION_EXACT}）。 */
-    Tensor tensor();
-
-    /** 領域の中の列。 */
-    int ordinal();
-
-    /** 値を割る数。 */
-    float scale();
-  }
-
-  /** 価値グラフでの手の扱い。番号は {@link InputFormat#roles()} の表の順。 */
-  public interface Role {
-
-    /** 表の中の番号。 */
-    int ordinal();
-
-    /** 扱いの名前。 */
-    String name();
-
-    /** ゲートのヘッドが値を出す手なら true。 */
-    boolean gate();
-
-    /** s の作り方。 */
-    Composition composition();
-
-    /** 局の終わり方が手で決まる（和了・九種九牌）なら true。 */
-    boolean endsHand();
-  }
-
-  /** 1 行分の入力を書くライター。スレッドセーフではない。 */
-  public interface RowWriter {
-
-    /**
-     * 1 行分の入力を、バッチの {@code row} 番目の行に書く。バッチの計画には、この行を {@code row} 番目に足してあること。
-     *
-     * @param o 行の判断の記録
-     * @param batch 書き先のバッチ
-     * @param row バッチの中の行の位置
-     */
-    void write(Observation o, HostInputs batch, int row);
-
-    /**
-     * {@link #write(Observation, HostInputs, int)} と同じ行を、同じ経路・観測席の前の判断の履歴の続きから書く。履歴の確定したイベントの
-     * 行を写し、新しいイベントだけを符号化して、履歴を書き足す。履歴が O と合わなければ、全てを書いて履歴を作り直す。出力のバイトは
-     * どちらでも同じ。
-     *
-     * @param history 履歴（null なら履歴を使わない）
-     */
-    default void write(Observation o, EventHistory history, HostInputs batch, int row) {
-      write(o, batch, row);
-    }
-
-    /**
-     * 物理の牌の種類を、色を正規化した順の牌のトークンに直す。色の置き換えは、直前に書いた行のものを使う。
-     *
-     * @param physicalTile 牌の種類
-     * @return 色を正規化した牌のトークンの番号（{@link TileTokens}）
-     */
-    int canonicalTile(int physicalTile);
-  }
+  /**
+   * 局・席・牌のどれか 1 つの、キーとコードの範囲。
+   *
+   * @param firstKey 範囲の最初のキーの列
+   * @param firstCode 範囲の最初のコード
+   * @param keys 範囲のキーの数
+   * @param codes 範囲のコードの数
+   */
+  public record KeyRange(int firstKey, int firstCode, int keys, int codes) {}
 }

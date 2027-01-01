@@ -8,7 +8,6 @@ import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
-import com.epsilon.agent.runtime.InferenceAdmission.Reason;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -54,12 +53,53 @@ public class InferenceAdmissionTest {
     assertTrue(wake.isDone());
     var batch = admission.admit(0, false);
     assertEquals(batch.rows(), List.of(1, 2));
-    assertEquals(batch.reason(), Reason.FULL);
     assertFalse(admission.waitingForIngress());
     admission.encodingFailed(batch);
     assertEquals(releases.get(), 1);
     assertFalse(admission.hasInFlightBatches());
     assertFalse(admission.hasQueuedRows());
+  }
+
+  /** 何度も断られても、つなぐ通知は 1 つだけで、取り消しはほかの待ちに及ばない。 */
+  @Test
+  public void repeatedRefusalsShareOneNotice() {
+    var available = new CompletableFuture<Void>();
+    InferenceAdmission<String, String, Integer> admission =
+        new InferenceAdmission<>(
+            WAIT,
+            (owner, key) -> 1,
+            (owner, key) -> DecisionInferenceIngress.Attempt.blocked(available),
+            owner -> true);
+    admission.add("model", "shape", 1, 0);
+    for (int attempt = 0; attempt < 100; attempt++) assertNull(admission.admit(0, false));
+    assertEquals(available.getNumberOfDependents(), 1);
+    DecisionInferenceIngress.Attempt.blocked(available).available().cancel(true);
+    assertFalse(admission.ingressAvailable().isDone());
+    available.complete(null);
+    assertTrue(admission.ingressAvailable().isDone());
+  }
+
+  /** 容量を区分ごとに持つ評価器では、後から待ち始めた区分の容量が空いた時にも起きる。 */
+  @Test
+  public void everyWaitingKeyOfAnEvaluatorWakesTheAdmission() {
+    var rare = new CompletableFuture<Void>();
+    var common = new CompletableFuture<Void>();
+    InferenceAdmission<String, String, Integer> admission =
+        new InferenceAdmission<>(
+            WAIT,
+            (owner, key) -> 2,
+            (owner, key) ->
+                DecisionInferenceIngress.Attempt.blocked(key.equals("rare") ? rare : common),
+            owner -> true);
+    admission.add("model", "rare", 1, 0);
+    admission.add("model", "common", 2, 500);
+    admission.add("model", "common", 3, 500);
+    assertNull(admission.admit(WAIT - 1, true));
+    assertNull(admission.admit(WAIT, false));
+    CompletableFuture<Void> wake = admission.ingressAvailable();
+    assertFalse(wake.isDone());
+    rare.complete(null);
+    assertTrue(wake.isDone());
   }
 
   @Test
@@ -76,7 +116,6 @@ public class InferenceAdmissionTest {
             owner -> true);
     admission.add(evaluator, "shape", 10, 0);
     var batch = admission.admit(0, false);
-    assertEquals(batch.reason(), Reason.SUPPLY);
     expectThrows(IllegalArgumentException.class, () -> batch.ingress().handoff(new Object()));
     var ownership = batch.ingress().handoff(evaluator);
     expectThrows(IllegalStateException.class, () -> batch.ingress().abort());
@@ -122,16 +161,13 @@ public class InferenceAdmissionTest {
       admission.add("model", "common", row, 500);
     }
     var full = admission.admit(999, false);
-    assertEquals(full.reason(), Reason.FULL);
-    assertEquals(full.key(), "common");
+    assertEquals(full.rows(), List.of(0, 1, 2, 3));
     admission.encodingFailed(full);
     for (int row = 0; row < 4; row++) {
       admission.add("model", "common", row, 999);
     }
     var rare = admission.admit(WAIT, false);
-    assertEquals(rare.key(), "rare");
-    assertEquals(rare.reason(), Reason.DEADLINE);
-    assertEquals(rare.queueWaitNanos(), WAIT);
+    assertEquals(rare.rows(), List.of(99));
     admission.encodingFailed(rare);
   }
 
@@ -144,7 +180,6 @@ public class InferenceAdmissionTest {
     assertFalse(admission.waitingForIngress());
     needsWork.set(true);
     var batch = admission.admit(500, false);
-    assertEquals(batch.reason(), Reason.SUPPLY);
     assertEquals(batch.rows(), List.of(1));
     admission.encodingFailed(batch);
   }
@@ -158,7 +193,6 @@ public class InferenceAdmissionTest {
       admission.add("model", "shape", row, 100);
     }
     var full = admission.admit(100, true);
-    assertEquals(full.reason(), Reason.FULL);
     assertEquals(full.rows(), List.of(0, 1, 2, 3));
     full.ingress().handoff("model").release();
 
@@ -166,19 +200,10 @@ public class InferenceAdmissionTest {
     assertNull(admission.admit(100, true));
     assertTrue(admission.hasInFlightBatches());
     var tail = admission.admit(200, false);
-    assertEquals(tail.reason(), Reason.SUPPLY);
     assertEquals(tail.rows(), List.of(99));
     admission.encodingFailed(tail);
     admission.inferenceFinished();
     assertFalse(admission.hasInFlightBatches());
-
-    InferenceAdmission.Metrics metrics = admission.metrics();
-    assertEquals(metrics.admitted().get(Reason.FULL), new InferenceAdmission.Metrics.Count(1, 4));
-    assertEquals(metrics.admitted().get(Reason.SUPPLY), new InferenceAdmission.Metrics.Count(1, 1));
-    assertEquals(
-        metrics.admitted().get(Reason.DEADLINE), new InferenceAdmission.Metrics.Count(0, 0));
-    assertEquals(metrics.batches(), 2);
-    assertEquals(metrics.maxOldestWaitNanos(), 100);
   }
 
   @Test
@@ -190,14 +215,15 @@ public class InferenceAdmissionTest {
     admission.add("b", "small", 4, 0);
     var first = admission.admit(20, false);
     assertEquals(first.evaluator(), "a");
-    assertEquals(first.key(), "large");
+    assertEquals(first.rows(), List.of(2, 3));
     admission.encodingFailed(first);
     var second = admission.admit(20, false);
     assertEquals(second.evaluator(), "b");
+    assertEquals(second.rows(), List.of(4));
     admission.encodingFailed(second);
     var third = admission.admit(20, false);
     assertEquals(third.evaluator(), "a");
-    assertEquals(third.key(), "small");
+    assertEquals(third.rows(), List.of(1));
     admission.encodingFailed(third);
     assertFalse(admission.hasQueuedRows());
   }

@@ -6,29 +6,34 @@ import ch.qos.logback.core.read.ListAppender;
 import com.epsilon.agent.app.App;
 import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.StoreEvent;
+import com.epsilon.agent.run.DurableFiles;
+import com.epsilon.agent.run.IterationFile;
 import com.epsilon.agent.run.RunDirectory;
+import com.epsilon.agent.run.SettingsRow;
+import com.epsilon.agent.run.SettingsRows;
 import com.epsilon.agent.runtime.Precision;
 import com.epsilon.agent.settings.Change;
 import com.epsilon.agent.settings.KeyInfo;
 import com.epsilon.agent.settings.Layer;
+import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.agent.settings.Toml;
 import com.epsilon.classic.Architecture;
+import com.epsilon.classic.CampaignRows;
 import com.epsilon.classic.input.ClassicSchema;
 import com.epsilon.classic.learn.GrpPretrain;
 import com.epsilon.grp.GrpCheckpoint;
 import com.epsilon.grp.GrpNetwork;
 import com.epsilon.grp.GrpShape;
 import com.epsilon.grp.GrpTensor;
-import com.epsilon.grp.GruShape;
-import com.epsilon.grp.GruSinkhorn;
-import com.epsilon.grp.GruTensor;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -101,7 +106,7 @@ public class CampaignCommandsTest {
     expected.put("learner.precision", Change.FIT);
     expected.put("selfPlay.championProbability", Change.COLLECT);
     expected.put("selfPlay.pool", Change.COLLECT);
-    expected.put("evaluation.alarmZ", Change.SCHEDULE);
+    expected.put("evaluation.onWorse.kind", Change.SCHEDULE);
     for (Map.Entry<String, Change> entry : expected.entrySet()) {
       Assert.assertEquals(changes.get(entry.getKey()), entry.getValue(), entry.getKey());
     }
@@ -143,9 +148,7 @@ public class CampaignCommandsTest {
     refused.put(
         SCHEDULED_TABLE,
         "the classic campaign schedules only the table that promotes the champion");
-    refused.put(
-        "[evaluation]\nonWorse = {kind = \"ROLLBACK\", streak = 1, maxRollbacks = 1, span = 10}\n",
-        "the classic campaign reports or pauses when the champion duels stay worse");
+    refused.put("[evaluation]\nonWorse = {kind = \"PAUSE\", streak = 0}\n", "onWorse.streak");
     for (Map.Entry<String, String> entry : refused.entrySet()) {
       SettingsException thrown =
           Assert.expectThrows(SettingsException.class, () -> bind(entry.getKey()));
@@ -153,6 +156,98 @@ public class CampaignCommandsTest {
           thrown.problems().stream().anyMatch(problem -> problem.contains(entry.getValue())),
           entry.getValue() + " in " + thrown.problems());
     }
+  }
+
+  @Test
+  public void changingARecordedCampaignDropsOnlyRetiredKeysAndKeepsThePinnedRow() throws Exception {
+    Path root = Files.createTempDirectory("campaign-settings");
+    try {
+      String dir = root.toString();
+      RunDirectory directory = new RunDirectory(root);
+      SettingsRows rows = new SettingsRows(directory);
+      Settings<ClassicSettings> settings =
+          Settings.bind(
+              ClassicSettings.class,
+              List.of(Layer.parse("campaign.toml", Layer.Source.FILE, CHAMPION_TABLE)));
+      Node.Table saved = CampaignRows.withRetiredDefaults(settings.tree());
+      try (var locked = rows.lock()) {
+        locked.append(1, "test", SettingsRow.CREATED, List.of(), saved);
+      }
+      DurableFiles.write(
+          directory.iterationFile(1), new IterationFile(1, 1, "test", Instant.EPOCH));
+      Assert.assertEquals(run("settings", "check", "--run", dir).exit(), 0);
+      Ran change =
+          run("settings", "change", "--run", dir, "--change", "table.workers=3", "--reason", "cpu");
+      Assert.assertEquals(change.exit(), 0, change.toString());
+      Assert.assertEquals(rows.row(1).settings(), saved);
+      Assert.assertEquals(rows.row(1).bind(ClassicSettings.class).tree(), settings.tree());
+      SettingsRow next = rows.latest();
+      Assert.assertEquals(next.row(), 2);
+      Assert.assertEquals(next.from(), 2);
+      Assert.assertEquals(next.changes().size(), 1);
+      Assert.assertEquals(next.changes().getFirst().key(), "table.workers");
+      Assert.assertEquals(
+          next.settings(),
+          Settings.bind(
+                  ClassicSettings.class,
+                  List.of(
+                      Layer.tree("base", settings.tree()),
+                      Layer.assignments("--change", List.of("table.workers=3"))))
+              .tree());
+      Ran fixed = run("settings", "show", "--run", dir, "--iteration", "1");
+      Assert.assertEquals(fixed.exit(), 0, fixed.toString());
+      Assert.assertEquals(bind(fixed.out()), settings.value());
+      Assert.assertEquals(
+          run("settings", "change", "--run", dir, "--change", "table.writers=1", "--reason", "test")
+              .exit(),
+          2);
+      Assert.assertEquals(rows.latest(), next);
+    } finally {
+      delete(root);
+    }
+  }
+
+  @Test
+  public void retiredKeysAreStillErrorsInFilesAndOverridesAndUnknownKeysFailInRows() {
+    for (String assignment :
+        List.of(
+            "inference.eventCache.mode='CAUSAL'",
+            "table.writers=4",
+            "evaluation.alarmZ=3.0",
+            "evaluation.dropMargin=0.01")) {
+      Assert.expectThrows(SettingsException.class, () -> bind(assignment));
+      Assert.expectThrows(
+          SettingsException.class,
+          () ->
+              Settings.bind(
+                  ClassicSettings.class, List.of(Layer.assignments("--set", List.of(assignment)))));
+    }
+    for (String key : List.of("table.writer", "inference.writers", "evaluation.anchor")) {
+      Node.Table tree = Layer.assignments("sample", List.of(key + "=test")).tree();
+      var row = new SettingsRow(1, 1, Instant.EPOCH, "test", "created", List.of(), tree);
+      var error =
+          Assert.expectThrows(SettingsException.class, () -> row.bind(ClassicSettings.class));
+      Assert.assertTrue(error.getMessage().contains(key), error.getMessage());
+      if (key.equals("evaluation.anchor")) {
+        Assert.assertTrue(error.getMessage().contains("no longer supported"));
+      }
+    }
+  }
+
+  @Test
+  public void savedRowsSkipOnlyTheUnreadableTablesThatNothingPlays() {
+    String readable = CHAMPION_TABLE + CONFIRM_TABLE;
+    Assert.assertEquals(saved(readable + UNREADABLE_TABLE), bind(readable));
+    for (String played :
+        List.of(
+            CHAMPION_TABLE + "confirm = \"ladder\"\n" + UNREADABLE_TABLE,
+            CHAMPION_TABLE + UNREADABLE_TABLE.replace("every = 0", "every = 10"))) {
+      SettingsException refused = Assert.expectThrows(SettingsException.class, () -> saved(played));
+      Assert.assertTrue(
+          refused.getMessage().contains("evaluation.tables.ladder.stop.kind=PRECISION"),
+          refused.getMessage());
+    }
+    Assert.expectThrows(SettingsException.class, () -> bind(readable + UNREADABLE_TABLE));
   }
 
   @Test
@@ -269,26 +364,31 @@ public class CampaignCommandsTest {
       Path run = root.resolve("run");
       Path missing = root.resolve("missing").toAbsolutePath();
       Path grp = root.resolve("grp").toAbsolutePath();
-      Ran created =
-          run(
-              "settings",
-              "create",
-              "--run",
-              run.toString(),
-              "--set",
-              "run.start=" + missing,
-              "--set",
-              "run.grp=" + grp);
-      Assert.assertEquals(created.exit(), 0, created.toString());
-      Ran checked = run("settings", "check", "--run", run.toString());
-      Assert.assertEquals(checked.exit(), 4, checked.toString());
+      String[] create = {
+        "settings",
+        "create",
+        "--run",
+        run.toString(),
+        "--set",
+        "run.start=" + missing,
+        "--set",
+        "run.grp=" + grp
+      };
+      Ran refused = run(create);
+      Assert.assertEquals(refused.exit(), 4, refused.toString());
       Assert.assertTrue(
-          checked.logged("The start network run.start " + missing), checked.toString());
+          refused.logged("The start network run.start " + missing), refused.toString());
       Assert.assertTrue(
-          checked.logged("The GRP run.grp " + grp + " is not a usable GRP checkpoint"),
-          checked.toString());
+          refused.logged("The GRP run.grp " + grp + " is not a usable GRP checkpoint"),
+          refused.toString());
+      Assert.assertFalse(Files.exists(run), "the refused settings made a run");
 
       checkpoint(missing, Variant.TENHOU_4P);
+      grp(grp, Variant.TENHOU_4P);
+      Ran created = run(create);
+      Assert.assertEquals(created.exit(), 0, created.toString());
+
+      delete(grp);
       grp(grp, Variant.TENHOU_3P);
       Ran foreign = run("settings", "check", "--run", run.toString());
       Assert.assertEquals(foreign.exit(), 4, foreign.toString());
@@ -301,26 +401,6 @@ public class CampaignCommandsTest {
       grp(grp, Variant.TENHOU_4P);
       Ran usable = run("settings", "check", "--run", run.toString());
       Assert.assertEquals(usable.exit(), 0, usable.toString());
-    } finally {
-      delete(root);
-    }
-  }
-
-  @Test
-  public void settingsCheckRefusesAGrpThatIsNotANetwork() throws Exception {
-    Path root = Files.createTempDirectory("classic-check-gru");
-    try {
-      Path run = root.resolve("run");
-      Path grp = root.resolve("gru").toAbsolutePath();
-      GruShape shape = new GruShape(Variant.TENHOU_4P, 4, 1);
-      GrpCheckpoint.write(GruSinkhorn.of(shape, new float[GruTensor.count(shape)]), grp);
-      Ran created = run("settings", "create", "--run", run.toString(), "--set", "run.grp=" + grp);
-      Assert.assertEquals(created.exit(), 0, created.toString());
-      Ran checked = run("settings", "check", "--run", run.toString());
-      Assert.assertEquals(checked.exit(), 4, checked.toString());
-      Assert.assertTrue(
-          checked.logged("The GRP run.grp " + grp + " must be a network GRP, not GruSinkhorn"),
-          checked.toString());
     } finally {
       delete(root);
     }
@@ -354,6 +434,22 @@ public class CampaignCommandsTest {
       score = "UTILITY"
       every = 0
       from = 0
+      """;
+
+  /** 相手・止め方・onPromotion が設定の形に合わない、予定では打たない卓。 */
+  private static final String UNREADABLE_TABLE =
+      """
+      [evaluation.tables.ladder]
+      opponent = "version:1"
+      onPromotion = false
+      seating = "BY_GAME"
+      draws = "SEAT_STREAMS"
+      wallSet = "FIXED"
+      walls = 1024
+      stop = {kind = "PRECISION", error = 0.01, alpha = 0.01, checkEvery = 512}
+      score = "RANK"
+      every = 0
+      from = 2
       """;
 
   /** 王者を替えずに予定で打つ卓。 */
@@ -391,6 +487,20 @@ public class CampaignCommandsTest {
     GrpShape shape = new GrpShape(variant, GrpPretrain.FIELDS, 4, false);
     float[] weights = new float[GrpTensor.starts(shape)[GrpTensor.values().length]];
     GrpCheckpoint.write(GrpNetwork.of(shape, weights), directory);
+  }
+
+  /** 保存した設定の行として読む。 */
+  private static ClassicSettings saved(String toml) {
+    return new SettingsRow(
+            1,
+            1,
+            Instant.EPOCH,
+            "test",
+            SettingsRow.CREATED,
+            List.of(),
+            Toml.read(toml, "settings.jsonl"))
+        .bind(ClassicSettings.class)
+        .value();
   }
 
   private static ClassicSettings bind(String toml) {

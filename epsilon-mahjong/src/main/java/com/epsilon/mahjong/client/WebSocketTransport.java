@@ -1,9 +1,11 @@
 package com.epsilon.mahjong.client;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Map;
@@ -19,17 +21,33 @@ import java.util.concurrent.TimeoutException;
 /**
  * JDK の WebSocket を使う接続。テキストのメッセージは受けた順に読む。接続が切れたら、残りのメッセージを読み終えた後で
  * IOException を投げる。Ping を送る間隔を指定した接続では、読むメッセージがその間隔だけ無いたびに read が Ping を送り、次の
- * 間隔のうちに相手から何も届かなければ、接続が切れたものとして IOException を投げる。
+ * 間隔のうちに相手から何も届かなければ、接続が切れたものとして IOException を投げる。時間を指定した read は、相手が Ping に応えて
+ * いても、その時間のうちにメッセージが届かなければ IOException を投げる。
  */
-public final class WebSocketTransport implements Transport, WebSocket.Listener {
+public final class WebSocketTransport implements Transport.Timed, WebSocket.Listener {
+
+  /** ハンドシェイクを拒まれたとき、認証ヘッダーを持つ要求や応答を残さずに HTTP の状態だけを伝える。 */
+  public static final class HandshakeFailure extends IOException {
+
+    private final int status;
+
+    private HandshakeFailure(int status) {
+      super("WebSocket handshake failed: HTTP " + status);
+      this.status = status;
+    }
+
+    public int status() {
+      return status;
+    }
+  }
 
   /** 接続・送信・切断の応答を待つ時間。 */
   private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
   private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(2);
 
-  /** Ping を送らない接続の、Ping を送るまでの間隔（来ることのない長さ）。 */
-  private static final Duration NO_PING = Duration.ofNanos(Long.MAX_VALUE);
+  /** 来ることのない長さ。Ping を送らない接続の間隔と、時間を指定しない read の上限に使う。 */
+  private static final Duration NEVER = Duration.ofNanos(Long.MAX_VALUE);
 
   /** 接続が切れたことを表す目印のフレーム。 */
   private static final Frame CLOSED = new Frame(null, 0);
@@ -59,7 +77,7 @@ public final class WebSocketTransport implements Transport, WebSocket.Listener {
   /** 指定のヘッダーを付けて接続する。Ping は送らない。接続に失敗したか時間切れなら IOException を投げる。 */
   public static WebSocketTransport connect(URI uri, Map<String, String> headers)
       throws IOException, InterruptedException {
-    return connect(uri, headers, NO_PING);
+    return connect(uri, headers, NEVER);
   }
 
   /**
@@ -81,34 +99,66 @@ public final class WebSocketTransport implements Transport, WebSocket.Listener {
       return transport;
     } catch (ExecutionException failure) {
       transport.close();
-      throw new IOException("WebSocket connection to " + uri + " failed", failure.getCause());
+      for (Throwable cause = failure.getCause(); cause != null; cause = cause.getCause()) {
+        if (cause instanceof WebSocketHandshakeException handshake) {
+          throw new HandshakeFailure(handshake.getResponse().statusCode());
+        }
+      }
+      throw failed("connection", failure.getCause());
     } catch (TimeoutException failure) {
       opening.cancel(true);
       transport.close();
-      throw new IOException("WebSocket connection to " + uri + " timed out", failure);
+      throw new IOException("WebSocket connection timed out");
     } catch (InterruptedException | RuntimeException failure) {
       if (opening != null) {
         opening.cancel(true);
       }
       transport.close();
-      throw failure;
+      if (failure instanceof InterruptedException interrupted) {
+        throw interrupted;
+      }
+      throw new IllegalArgumentException("Invalid WebSocket connection parameters");
     }
+  }
+
+  /** 下位の例外にはヘッダーや送受信の本文が含まれうるので、操作と例外の種類だけを伝える。 */
+  private static IOException failed(String operation, Throwable failure) {
+    return new IOException(
+        "WebSocket " + operation + " failed: " + failure.getClass().getSimpleName());
   }
 
   @Override
   public Frame read() throws IOException, InterruptedException {
-    if (!connected && incoming.isEmpty()) {
-      throw failure;
-    }
-    Frame frame = incoming.poll(pingInterval.toNanos(), TimeUnit.NANOSECONDS);
+    return read(NEVER);
+  }
+
+  /** メッセージが 1 つ届くまでの時間に上限を設ける。待つ間に Ping への応えが届いても、上限は延びない。 */
+  @Override
+  public Frame read(Duration timeout) throws IOException, InterruptedException {
+    long started = System.nanoTime();
+    long limit = timeout.toNanos();
+    long interval = pingInterval.toNanos();
+    Frame frame = poll(Math.min(limit, interval));
     while (frame == null) {
       long pinged = System.nanoTime();
+      if (pinged - started >= limit) {
+        throw new SocketTimeoutException("WebSocket received no message within " + timeout);
+      }
       ping();
-      frame = incoming.poll(pingInterval.toNanos(), TimeUnit.NANOSECONDS);
-      if (frame == null && heardNanos - pinged < 0) {
+      long left = limit - (System.nanoTime() - started);
+      frame = poll(Math.min(left, interval));
+      if (frame == null && left > interval && heardNanos - pinged < 0) {
         throw new IOException("WebSocket peer sent nothing within " + pingInterval + " of a ping");
       }
     }
+    return frame;
+  }
+
+  private Frame poll(long nanos) throws IOException, InterruptedException {
+    if (!connected && incoming.isEmpty()) {
+      throw failure;
+    }
+    Frame frame = incoming.poll(nanos, TimeUnit.NANOSECONDS);
     if (frame == CLOSED) {
       throw failure;
     }
@@ -122,8 +172,8 @@ public final class WebSocketTransport implements Transport, WebSocket.Listener {
     }
     try {
       socket.sendPing(ByteBuffer.allocate(0)).get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-    } catch (ExecutionException | TimeoutException | RuntimeException failed) {
-      throw new IOException("WebSocket ping failed", failed);
+    } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+      throw failed("ping", failure);
     }
   }
 
@@ -136,17 +186,21 @@ public final class WebSocketTransport implements Transport, WebSocket.Listener {
       socket.sendText(text, true).get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      throw new IOException("Interrupted while sending", interrupted);
-    } catch (ExecutionException | TimeoutException | RuntimeException failed) {
-      throw new IOException("WebSocket send failed", failed);
+      throw disconnect(new IOException("Interrupted while sending"));
+    } catch (ExecutionException | TimeoutException | RuntimeException failure) {
+      throw disconnect(failed("send", failure));
     }
   }
 
   /** 切断を送って相手の応答を少し待ち、ソケットと HTTP のリソースを解放する。 */
   @Override
   public synchronized void close() {
+    if (closing) {
+      return;
+    }
     closing = true;
     connected = false;
+    incoming.offer(CLOSED);
     if (socket != null) {
       try {
         socket
@@ -163,7 +217,6 @@ public final class WebSocketTransport implements Transport, WebSocket.Listener {
       }
     }
     client.shutdownNow();
-    incoming.offer(CLOSED);
   }
 
   @Override
@@ -217,9 +270,15 @@ public final class WebSocketTransport implements Transport, WebSocket.Listener {
 
   @Override
   public void onError(WebSocket webSocket, Throwable error) {
-    failure = new IOException("WebSocket receive failed", error);
-    connected = false;
     closed.countDown();
+    disconnect(failed("receive", error));
+  }
+
+  /** 送信と受信のどちらで失敗しても、待っている read に失敗を伝える。 */
+  private IOException disconnect(IOException error) {
+    failure = error;
+    connected = false;
     incoming.offer(CLOSED);
+    return error;
   }
 }

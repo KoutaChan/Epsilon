@@ -11,11 +11,6 @@ public final class GrpWorkspace {
   final double[] logits;
   final double[] probabilities;
 
-  /** 最後に求めた softmax の max z と Σ exp(z − max z)。 */
-  double logitMax;
-
-  double exponentSum;
-
   private GrpWorkspace(GrpShape shape, GrpEncoder encoder) {
     this.shape = shape;
     this.encoder = encoder;

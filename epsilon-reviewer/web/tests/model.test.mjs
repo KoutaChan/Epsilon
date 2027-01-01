@@ -15,7 +15,7 @@ const model = (modelId, revision, available = true, seats = 4) => ({
 const NANO = model("nano", "ppo17");
 const PRISM = model("prism", "v760");
 const SANMA_OLD = model("prism-3p", "v300", true, 3);
-const SANMA = model("prism-3p", "v355", true, 3);
+const SANMA = model("prism-3p", "v413", true, 3);
 const down = (entry) => ({ ...entry, available: false });
 const chosen = (models, seats, ...choices) =>
   modelFor(

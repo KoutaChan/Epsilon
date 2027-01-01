@@ -5,5 +5,7 @@ public enum RewardUnit {
   /** 天鳳の段位 pt。 */
   TENHOU_PT,
   /** 順位。平均の順位より何位良いか。 */
-  RANK
+  RANK,
+  /** そのほかの順位点。 */
+  POINTS
 }

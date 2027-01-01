@@ -8,6 +8,7 @@ import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.ObservationBatch;
 import com.epsilon.agent.observe.ObservationWriter;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.agent.settings.Settings;
 import com.epsilon.mahjong.engine.Boundary;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.DrawOrder;
@@ -28,7 +29,8 @@ import org.testng.annotations.Test;
 public class ModelFamilyTest {
 
   private static final Variant VARIANT = Variant.TENHOU_4P;
-  private static final PolicyOptions CPU = PolicyOptions.defaults();
+  private static final PolicyOptions CPU =
+      Settings.section(PolicyOptions.class, "policy", List.of()).value();
 
   @Test
   public void serviceLoaderFindsTheFamilyOfASeries() throws IOException {

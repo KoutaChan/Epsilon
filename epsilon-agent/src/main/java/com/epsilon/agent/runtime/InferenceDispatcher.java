@@ -36,8 +36,6 @@ public final class InferenceDispatcher implements AutoCloseable {
   private final ArrayDeque<Reservation<?, ?>> ready = new ArrayDeque<>();
   private CompletableFuture<Void> availability = new CompletableFuture<>();
   private int capacity;
-  private int peakReservations;
-  private int pending;
   private boolean closed;
 
   /**
@@ -67,30 +65,6 @@ public final class InferenceDispatcher implements AutoCloseable {
     return registration;
   }
 
-  /** 全てのモデルについて、符号化中・実行待ち・実行中のバッチが終わるまで待つ。新しいバッチを出すのを止めてから呼ぶ。 */
-  public synchronized void awaitIdle() {
-    boolean interrupted = false;
-    while (pending != 0) {
-      try {
-        wait();
-      } catch (InterruptedException ignored) {
-        interrupted = true;
-      }
-    }
-    if (interrupted) {
-      Thread.currentThread().interrupt();
-    }
-  }
-
-  public synchronized Metrics metrics() {
-    return new Metrics(capacity, peakReservations);
-  }
-
-  /** 次の計測の区間を始める。バッチを出すのを止め、全ての予約が返った後に呼ぶ。 */
-  public synchronized void resetMetrics() {
-    peakReservations = 0;
-  }
-
   /** 登録を全て閉じた後に呼ぶ。閉じていない登録が残っていれば IllegalStateException を投げる。 */
   @Override
   public void close() {
@@ -110,9 +84,7 @@ public final class InferenceDispatcher implements AutoCloseable {
     }
     Reservation<B, R> reservation = new Reservation<>(owner);
     host.add(reservation);
-    peakReservations = Math.max(peakReservations, host.size());
     owner.pending++;
-    pending++;
     return new Attempt<>(reservation, null);
   }
 
@@ -279,7 +251,6 @@ public final class InferenceDispatcher implements AutoCloseable {
     synchronized (this) {
       reservation.state = State.FINISHED;
       reservation.owner.pending--;
-      pending--;
       notifyAll();
     }
     DELIVERY.execute(
@@ -292,12 +263,19 @@ public final class InferenceDispatcher implements AutoCloseable {
         });
   }
 
+  private <R> void fail(Reservation<?, R> reservation, Throwable failure) {
+    synchronized (this) {
+      reservation.requireOpen();
+      reservation.state = State.DISPATCHED;
+    }
+    finish(reservation, null, failure);
+  }
+
   private void abort(Reservation<?, ?> reservation) {
     synchronized (this) {
       reservation.requireOpen();
       reservation.state = State.FINISHED;
       reservation.owner.pending--;
-      pending--;
       notifyAll();
     }
     releaseHost(reservation);
@@ -333,12 +311,6 @@ public final class InferenceDispatcher implements AutoCloseable {
     }
   }
 
-  /**
-   * @param hostCapacity 登録したデバイスのホストの容量の和
-   * @param peakReservations 計測の区間で同時に持った予約の数の最大
-   */
-  public record Metrics(int hostCapacity, int peakReservations) {}
-
   /** 1 つのモデルを 1 つのデバイスで動かすバックエンド。バッチの入力と出力はモデルの系列が扱う。 */
   public interface Backend<B, R> {
     Device device();
@@ -373,7 +345,7 @@ public final class InferenceDispatcher implements AutoCloseable {
     CompletableFuture<Void> capacityAvailable();
   }
 
-  /** 予約を試した結果。予約か、次に容量が空いたときの通知の、どちらか一方を持つ。 */
+  /** 予約を試した結果。予約か、次に容量が空いたときの通知の、どちらか一方を持つ。通知はほかの待ちと共有するので、取り消さない。 */
   public record Attempt<B, R>(Reservation<B, R> reservation, CompletableFuture<Void> available) {
     public boolean acquired() {
       return reservation != null;
@@ -403,11 +375,6 @@ public final class InferenceDispatcher implements AutoCloseable {
       return dispatcher.needsWork(this);
     }
 
-    /** このモデルの予約が全て終わるまで待つ。 */
-    public void awaitIdle() {
-      dispatcher.awaitIdle(this);
-    }
-
     /** 新しい予約を受け付けなくし、このモデルの予約が全て終わってから登録を外す。 */
     @Override
     public void close() {
@@ -415,7 +382,10 @@ public final class InferenceDispatcher implements AutoCloseable {
     }
   }
 
-  /** 1 つのバッチの予約。予約を持つ側は、バッチを出す（{@link #submit}）か予約を返す（{@link #close}）かのどちらかを行う。 */
+  /**
+   * 1 つのバッチの予約。予約を持つ側は、バッチを出す（{@link #submit}）か、失敗を知らせる（{@link #fail}）か、予約を返す（{@link #close}）
+   * かのどれかを行う。
+   */
   public static final class Reservation<B, R> implements AutoCloseable {
     private final Registration<B, R> owner;
     private final CompletableFuture<R> result = new CompletableFuture<>();
@@ -426,9 +396,22 @@ public final class InferenceDispatcher implements AutoCloseable {
       this.owner = owner;
     }
 
-    /** 符号化を終えたバッチを出す。結果は、実行先がリソースを返した後に完了する。 */
+    /**
+     * バッチの結果。出したバッチの実行先がリソースを返すか、失敗を知らせて予約を返した後に、受付のスレッドで完了する。{@link #submit} や
+     * {@link #fail} を呼んだスレッドでは完了しない。
+     */
+    public CompletableFuture<R> result() {
+      return result;
+    }
+
+    /** 符号化を終えたバッチを出し、{@link #result} を返す。 */
     public CompletableFuture<R> submit(B batch) {
       return owner.dispatcher.submit(this, batch);
+    }
+
+    /** 符号化に失敗したバッチを、出さずに終える。 */
+    public void fail(Throwable failure) {
+      owner.dispatcher.fail(this, failure);
     }
 
     /** 出していない予約を返す。 */

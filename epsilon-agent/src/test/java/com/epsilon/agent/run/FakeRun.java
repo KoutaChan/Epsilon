@@ -376,11 +376,8 @@ final class FakeRun {
           switch (kind) {
             case PHI -> iteration.state().value() + t;
             case COLLECT -> {
-              int[] calls = {0};
-              world
-                  .launch
-                  .control()
-                  .await(SafePoint.waiting(kind.name()), timeout -> ++calls[0] > 1);
+              Optional<Halt> halt = world.launch.control().check(SafePoint.waiting(kind.name()));
+              if (halt.isPresent()) throw new Halted(halt.get());
               yield input(iteration, Steps.PHI) * iteration.settings().factor()
                   + iteration.settings().seed();
             }

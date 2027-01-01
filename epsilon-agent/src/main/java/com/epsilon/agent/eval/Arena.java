@@ -3,9 +3,6 @@ package com.epsilon.agent.eval;
 import com.epsilon.agent.play.GameKey;
 import com.epsilon.agent.play.GameObserver;
 import com.epsilon.agent.play.PolicySeat;
-import com.epsilon.agent.play.Query;
-import com.epsilon.agent.play.Run;
-import com.epsilon.agent.play.RunHooks;
 import com.epsilon.agent.play.TableHooks;
 import com.epsilon.agent.play.TableLoop;
 import com.epsilon.agent.play.TablePlan;
@@ -24,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * 評価の卓。スロットごとの打ち手を、計画の割り当てどおりに席に置く。卓のコアで牌山を打ち、牌山ごとの結果を番号の順に流す。
- * 評価で牌山を打つのはこのクラスだけ。手は各席の打ち手の分布から引き（行動方策は使わない）、行も分岐も作らない。
+ * 評価で牌山を打つのはこのクラスだけ。手は各席の打ち手の分布から引く。
  *
  * <p>牌山と局のキーは、牌山の種の素に {@link #EVALUATION_SALT} を混ぜた種と、牌山の番号だけで作る。割り当ての番号は乱数に入らない。
  * そのため、同じ牌山の全ての割り当てが同じ牌山を配り、同じ判断の時点では同じ乱数を引く。収集の牌山は run の種そのもので作るので、
@@ -61,20 +58,20 @@ public final class Arena {
    * 打っている途中の半荘は打ち終えてから返し、その結果は捨てる。
    *
    * @param sink 牌山ごとの結果の受け取り先
-   * @param watcher 主経路の観測。null なら観測しない
+   * @param watcher 半荘の観測。null なら観測しない
    * @return 卓のコアの結果
    * @throws IllegalStateException 打ち切らずに終わったのに、結果がそろわない牌山があった
    */
   public static TableLoop.Result play(
       TableLoop table, ArenaPlan plan, WallSink sink, GameObserver watcher) {
     int[][] slotOfSeat = plan.slotTable();
-    List<TableSeat<Query>> slotSeats = new ArrayList<>(plan.slots().size());
+    List<TableSeat> slotSeats = new ArrayList<>(plan.slots().size());
     for (var policy : plan.slots()) {
       slotSeats.add(new PolicySeat(policy));
     }
-    List<List<TableSeat<Query>>> seatsOf = new ArrayList<>(slotOfSeat.length);
+    List<List<TableSeat>> seatsOf = new ArrayList<>(slotOfSeat.length);
     for (int[] slots : slotOfSeat) {
-      List<TableSeat<Query>> row = new ArrayList<>(slots.length);
+      List<TableSeat> row = new ArrayList<>(slots.length);
       for (int slot : slots) {
         row.add(slotSeats.get(slot));
       }
@@ -92,13 +89,12 @@ public final class Arena {
     long seed = plan.wallSeed() ^ EVALUATION_SALT;
     TableLoop.Result played =
         table.play(
-            new TablePlan<Query>(
+            new TablePlan(
                 plan.variant(),
                 seed,
                 seed,
                 games,
                 plan.drawOrder(),
-                null,
                 game -> {
                   walls.start(game);
                   return seatsOf.get(game.placement());
@@ -134,7 +130,7 @@ public final class Arena {
    * 牌山ごとの結果を集めて、番号の順に受け取り先へ渡す。卓の観測と卓のフックを兼ね、始めてよい数と打ち切りを卓に伝える。
    * 牌山の入れ物は、その牌山の最初の半荘を始めるときに作り、受け取り先に渡したら捨てる。
    */
-  private static final class Walls implements GameObserver, TableHooks<Query> {
+  private static final class Walls implements GameObserver, TableHooks {
     private final ArenaPlan plan;
     private final WallSink sink;
     private final GameObserver watcher;
@@ -142,7 +138,6 @@ public final class Arena {
     private final boolean oneGame;
     private final int perWall, seats, slots;
     private final AtomicReferenceArray<Wall> open;
-    private final TableHooks<Query> plain = TableHooks.plain();
 
     private volatile boolean stopped;
 
@@ -167,11 +162,6 @@ public final class Arena {
       if (open.get(index) == null) {
         open.compareAndSet(index, null, new Wall(perWall, seats, slots));
       }
-    }
-
-    @Override
-    public RunHooks<Query> main(Run<Query> run) {
-      return plain.main(run);
     }
 
     @Override

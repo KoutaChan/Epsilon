@@ -1,74 +1,53 @@
 package com.epsilon.prism.input;
 
 import static com.epsilon.mahjong.rules.Variant.TENHOU_3P;
-import static com.epsilon.prism.input.InputSchema.THREE_PLAYER;
+import static com.epsilon.prism.input.InputGeneration.V2;
+import static com.epsilon.prism.input.InputGeneration.V4;
 
+import com.epsilon.agent.facts.MahjongTileRelation;
 import com.epsilon.agent.observe.Observation;
-import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.rules.Variant;
-import com.epsilon.mahjong.rules.Vocabulary;
-import com.epsilon.mahjong.score.ScoringYaku;
 import com.epsilon.mahjong.tile.Tiles;
 import com.epsilon.prism.TableWalk;
-import com.epsilon.prism.auxiliary.TargetSchema;
-import com.epsilon.prism.auxiliary.TargetSchema.CandidateTarget;
-import com.epsilon.prism.auxiliary.TargetSchema.Condition;
-import com.epsilon.prism.auxiliary.TargetSchema.Outcome;
-import com.epsilon.prism.auxiliary.TargetSchema.ReadingTarget;
-import com.epsilon.prism.auxiliary.TargetSchema.Reduction;
 import com.epsilon.prism.input.EventTable.PublicEvent;
 import com.epsilon.prism.input.FieldSpec.BoundedField;
 import com.epsilon.prism.input.InputBlob.Axis;
 import com.epsilon.prism.input.InputBlob.Tensor;
-import com.epsilon.prism.input.InputSchema.ActionRole;
+import com.epsilon.prism.input.InputSchema.EventField;
 import com.epsilon.prism.input.InputSchema.KeyBlock;
-import com.epsilon.prism.input.InputSchema.OpenSuit;
-import com.epsilon.prism.input.InputSchema.WaitClass;
+import com.epsilon.prism.input.InputSchema.SeatField;
+import com.epsilon.prism.input.InputSchema.TileField;
 import com.epsilon.prism.input.TileKeyCode.Digit;
-import java.nio.ByteBuffer;
+import com.epsilon.prism.input.TileRelations.CrossSuitDelta;
 import java.util.Arrays;
-import java.util.Set;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
-/**
- * 入力、補助のヘッド、記録 O のスキーマのテスト。列と名前空間に隙間も重なりも無く、語彙が u8 に収まる。キーのコードが各ブロックを隙間なく
- * 埋めて u8 に収まる。候補のヘッドが隙間なく 58 列を覆う。役の列がエンジンの役の順と同じ。条件ごとに当てはまる結果の数が、手で数えた数と合う。
- */
 public class SchemaTest {
 
   @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
   public void encodedDecisionHistoryMatchesReference(Variant variant) throws Exception {
-    var base = InputFormat.of(variant);
-    if (variant == Variant.TENHOU_3P) {
-      var engine = PlayedScene.nukiResponse().engine;
-      InputSamples.assertHistory(
-          base,
-          base.description(),
-          new RowEncoder(base).capture(engine, engine.decisions().slotOf(1)));
-    } else {
-      InputSamples.assertHistory(base, base.description());
-    }
+    InputSamples.assertHistory(InputFormat.of(variant, V2));
   }
 
   @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
-  public void preservesBaseBytes(Variant variant) throws Exception {
+  public void v2BytesMatchThePublishedBatch(Variant variant) throws Exception {
     InputSamples.assertBaseBytes(
-        InputFormat.of(variant),
-        variant == Variant.TENHOU_3P
+        InputFormat.of(variant, V2),
+        variant == TENHOU_3P
             ? "c20bfc89177f020211a630d2af10254ffd63a119fda161395077457a8b3ecd8c"
             : "b07d232f9e7fc5734b8dd22f1f97f689c03026d456fa831d7c3aa36a293f3002");
   }
 
   @Test(dataProvider = "formats", dataProviderClass = InputFormatTest.class)
   public void columnsAndNamespacesHaveNoGapsOrOverlaps(InputFormat format) {
-    assertPartition(format.round(), InputSchema.RoundField.class);
-    assertPartition(format.seat(), InputSchema.SeatField.class);
-    assertPartition(format.tile(), InputSchema.TileField.class);
-    assertPartition(format.event(), InputSchema.EventField.class);
-    assertPartition(format.transition(), InputSchema.TransitionField.class);
-    assertPartition(format.relation(), InputSchema.RelationAttribute.class);
+    assertPartition(format.round());
+    assertPartition(format.seat());
+    assertPartition(format.tile());
+    assertPartition(format.event());
+    assertPartition(format.transition());
+    assertPartition(format.relation());
   }
 
   @Test(dataProvider = "formats", dataProviderClass = InputFormatTest.class)
@@ -89,51 +68,36 @@ public class SchemaTest {
     Assert.assertEquals(
         format.seatCode(format.seats() - 1, true),
         format.block(KeyBlock.SEAT).firstCode() + format.block(KeyBlock.SEAT).codes() - 1);
-    Assert.assertEquals(
-        format.tileCode(0, false, null, false), format.block(KeyBlock.TILE).firstCode());
-    Assert.assertEquals(
-        format.tileCode(Tiles.COPIES, true, WaitClass.HAN_6_PLUS, true),
-        format.block(KeyBlock.TILE).firstCode() + format.block(KeyBlock.TILE).codes() - 1);
   }
 
   @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
-  public void segmentedKeysMatchPublicTileAndSeatFactsAcrossRows(Variant variant) {
-    var baseFormat = InputFormat.of(variant);
-    var format = InputFormat.of(variant, Set.of(InputFeature.CANDIDATE_SEGMENTS));
-    var batch =
-        InputSamples.encode(
-            HostInputs.allocate(format, InputSamples.CAPACITY, ByteBuffer::allocate));
-    var base =
-        InputSamples.encode(
-            HostInputs.allocate(baseFormat, InputSamples.CAPACITY, ByteBuffer::allocate));
+  public void candidateCodesMatchPublicTileAndSeatFactsAcrossRows(Variant variant) {
+    var format = InputFormat.of(variant, V4);
+    var batch = InputSamples.encode(format);
     var plan = batch.plan();
     var blob = batch.blob();
     int keys = format.fixedTokens();
     int tiles = format.tiles();
     int keyWidth = format.width(Tensor.TRANSITION_CODE);
-    int ownRiver = baseFormat.tile().column(InputSchema.TileField.OWN_RIVER);
-    int dora = baseFormat.tile().column(InputSchema.TileField.DORA);
-    int riichi = baseFormat.seat().column(InputSchema.SeatField.RIICHI);
-    int doraRadix = baseFormat.tile().spec(InputSchema.TileField.DORA).vocabulary();
-    int north = variant == TENHOU_3P ? format.tileTokens().token(Tiles.PEI) : -1;
+    int ownRiver = format.tile().column(TileField.OWN_RIVER);
+    int dora = format.tile().column(TileField.DORA);
+    int riichi = format.seat().column(SeatField.RIICHI);
+    int doraRadix = format.tile().spec(TileField.DORA).vocabulary();
+    int north = format.tileTokens().nukiDoraToken();
     int usedUkeire = 0;
     for (int row = 0; row < plan.rows(); row++) {
       for (int tr = plan.firstTransition(row);
           tr < plan.firstTransition(row) + plan.transitions(row);
           tr++) {
         int start = plan.offset(Tensor.TRANSITION_CODE) + tr * keyWidth;
-        Assert.assertEquals(
-            blob.slice(start, keys),
-            base.blob().slice(base.plan().offset(Tensor.TRANSITION_CODE) + tr * keys, keys));
         for (int t = 0; t < tiles; t++) {
           int code =
               Byte.toUnsignedInt(blob.get(start + keys - tiles + t))
-                  - baseFormat.block(KeyBlock.TILE).firstCode();
+                  - format.block(KeyBlock.TILE).firstCode();
           var space = format.tileKeyCode().space();
           int ukeire = space.digit(code, Digit.UKEIRE);
           usedUkeire += ukeire;
-          int tile =
-              plan.offset(Tensor.TILE_CATEGORY) + (row * tiles + t) * baseFormat.tile().width();
+          int tile = plan.offset(Tensor.TILE_CATEGORY) + (row * tiles + t) * format.tile().width();
           Assert.assertEquals(blob.get(start + keys + t), ukeire * 2 + blob.get(tile + ownRiver));
           Assert.assertEquals(
               blob.get(start + keys + tiles + t),
@@ -141,7 +105,7 @@ public class SchemaTest {
           for (int s = 0; s < format.seats(); s++) {
             int seat =
                 plan.offset(Tensor.SEAT_CATEGORY)
-                    + (row * format.seats() + s) * baseFormat.seat().width();
+                    + (row * format.seats() + s) * format.seat().width();
             int ready = blob.get(seat + riichi) > 1 ? 1 : 0;
             int seg = Byte.toUnsignedInt(blob.get(start + keys + (2 + s) * tiles + t));
             Assert.assertEquals(seg & 1, ready);
@@ -151,8 +115,7 @@ public class SchemaTest {
                     + space.digit(code, Digit.DISCARDED));
             if (s > 0) {
               Assert.assertEquals(
-                  (seg >> 1) & 3,
-                  blob.get(tile + baseFormat.tile().column(InputSchema.TileField.SAFETY, s - 1)));
+                  (seg >> 1) & 3, blob.get(tile + format.tile().column(TileField.SAFETY, s - 1)));
             } else {
               Assert.assertEquals(((seg >> 1) & 3) == 1, blob.get(tile + ownRiver) != 0);
             }
@@ -164,12 +127,9 @@ public class SchemaTest {
   }
 
   @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
-  public void causalPublicHistoryOnlyAppendsAcrossDecisions(Variant variant) {
-    var baseFormat = InputFormat.of(variant);
-    var format = InputFormat.of(variant, Set.of(InputFeature.PUBLIC_ORDER_EVENTS));
-    var host = HostInputs.allocate(format, RowEncoder.ONE_ROW, ByteBuffer::allocate);
-    var writer = format.writer();
-    var capture = new RowEncoder(baseFormat);
+  public void publishedEventsStayUnchangedWhenMoreEventsArrive(Variant variant) {
+    var format = InputFormat.of(variant, V4);
+    var capture = new RowEncoder(format);
     int[] callsAndIndicators = new int[2];
     new TableWalk(variant, TableWalk.Policy.CALLS)
         .run(
@@ -185,13 +145,9 @@ public class SchemaTest {
 
               @Override
               public void decision(Engine engine, int slot) {
-                Observation o = capture.capture(engine, slot);
-                var plan = host.plan();
-                plan.clear();
-                Assert.assertEquals(plan.add(o), 0);
-                plan.seal();
-                writer.write(o, host, 0);
-                var blob = host.input().blob();
+                Observation o = capture.encode(engine, slot);
+                var plan = capture.batch.plan();
+                var blob = capture.batch.blob();
                 int cats = format.event().width();
                 int attrs = format.relation().width();
                 int stride = cats + Short.BYTES + attrs;
@@ -210,11 +166,9 @@ public class SchemaTest {
                       history,
                       at + cats + Short.BYTES,
                       attrs);
-                  if (blob.get(cat + baseFormat.event().column(InputSchema.EventField.CALLED_BY))
-                      != 0) {
-                    int kind =
-                        blob.get(cat + baseFormat.event().column(InputSchema.EventField.KIND));
-                    var kindValues = format.event().spec(InputSchema.EventField.KIND).values();
+                  if (capture.event(e, EventField.CALLED_BY) != 0) {
+                    int kind = capture.event(e, EventField.KIND);
+                    var kindValues = format.event().spec(EventField.KIND).values();
                     Enum<?> event = kindValues.get(kind - 1);
                     Assert.assertTrue(
                         event == PublicEvent.CHI
@@ -245,72 +199,23 @@ public class SchemaTest {
     Assert.assertTrue(callsAndIndicators[0] > 0 && callsAndIndicators[1] > 0);
   }
 
-  @Test
-  public void candidateHeadsSpanFiftyEightColumns() {
-    TargetSchema heads = TargetSchema.of(Variant.TENHOU_4P);
-    int offset = 0;
-    for (CandidateTarget target : CandidateTarget.values()) {
-      Assert.assertEquals(heads.offset(target), offset, target.name());
-      Assert.assertEquals(heads.width(target), target.width(Variant.TENHOU_4P), target.name());
-      offset += heads.width(target);
-    }
-    Assert.assertEquals(offset, 58);
-    Assert.assertEquals(heads.candidateWidth(), 58);
-    Assert.assertEquals(heads.width(CandidateTarget.WINNER), 3);
-    int reading = 0;
-    for (ReadingTarget target : ReadingTarget.values()) {
-      Assert.assertEquals(heads.offset(target), reading, target.name());
-      reading += heads.width(target);
-    }
-    Assert.assertEquals(heads.readingWidth(), reading);
-    Assert.assertEquals(heads.opponents(), 3);
-  }
-
-  /** 役はまとめない。役のヘッドの列はエンジンの役 42 種で、列 k は役のビットの k 番目。損失は列ごとの損失の和にする。 */
-  @Test
-  public void yakuColumnsFollowTheEngine() {
-    Assert.assertEquals(CandidateTarget.YAKU.width(Variant.TENHOU_4P), 42);
-    Assert.assertEquals(CandidateTarget.YAKU.width(Variant.TENHOU_4P), ScoringYaku.values().length);
-    for (ScoringYaku yaku : ScoringYaku.values()) {
-      Assert.assertEquals(yaku.bit(), 1L << yaku.ordinal(), yaku.name());
-    }
-    Assert.assertEquals(CandidateTarget.YAKU.reduction(), Reduction.SUM);
-    Assert.assertEquals(ReadingTarget.DANGER.reduction(), Reduction.MEAN);
-  }
-
-  @Test
-  public void conditionsSelectOutcomes() {
-    Assert.assertEquals(outcomes(Condition.ALWAYS), Outcome.values().length);
-    Assert.assertEquals(outcomes(Condition.SELF_WIN), 2);
-    Assert.assertEquals(outcomes(Condition.DEAL_IN), 1);
-    Assert.assertEquals(outcomes(Condition.OTHER_WIN), 3);
-    Assert.assertTrue(Condition.OTHER_WIN.holds(Outcome.DEAL_IN));
-  }
-
-  @Test
-  public void theFormatCarriesTheThreePlayerNumbers() {
-    InputFormat format = THREE_PLAYER;
-    Assert.assertEquals(format.variant(), TENHOU_3P);
-    Assert.assertEquals(format.seats(), 3);
-    Assert.assertEquals(format.tiles(), 27);
-    Assert.assertEquals(format.fixedTokens(), 31);
-    Assert.assertEquals(format.keys(), new InputFormat.Keys(1, 3, 27, 107));
-    Assert.assertEquals(format.maxEvents(), 91);
-    Assert.assertEquals(format.eventCapacity(), 96);
-    Assert.assertEquals(format.width(Tensor.TRANSITION_CODE), 31);
+  @Test(dataProvider = "formats", dataProviderClass = InputFormatTest.class)
+  public void fixedTokensCoverTheRoundSeatsAndPlayableTileKinds(InputFormat format) {
+    var variant = format.variant();
+    Assert.assertEquals(format.seats(), variant.seats());
+    Assert.assertEquals(format.tiles(), Long.bitCount(variant.tiles().kinds()));
+    Assert.assertEquals(format.fixedTokens(), 1 + format.seats() + format.tiles());
     Assert.assertEquals(
         format.width(Tensor.ACTION_EXACT),
-        Math.max(THREE_PLAYER.winFields().size(), InputSchema.RiichiExact.values().length));
+        Math.max(format.winFields().size(), InputSchema.RiichiExact.values().length));
   }
 
-  /** 牌のトークンは 2〜8 萬を除く 27 種類で、種類の番号の順に並ぶ。入れ替える色は筒子と索子だけ。 */
-  @Test
-  public void tileTokensLeaveOutTheMiddleManzu() {
-    TileTokens tokens = THREE_PLAYER.tileTokens();
-    Assert.assertEquals(tokens.count(), 27);
+  @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
+  public void tileTokensFollowThePlayableKindsInOrder(Variant variant) {
+    TileTokens tokens = TileTokens.of(variant);
     int expected = 0;
     for (int kind = 0; kind < Tiles.KINDS; kind++) {
-      if (kind >= Tiles.M2 && kind <= Tiles.M8) {
+      if (variant == TENHOU_3P && kind >= Tiles.M2 && kind <= Tiles.M8) {
         int absent = kind;
         Assert.expectThrows(IllegalArgumentException.class, () -> tokens.token(absent));
       } else {
@@ -319,46 +224,37 @@ public class SchemaTest {
         expected++;
       }
     }
-    Assert.assertEquals(tokens.token(Tiles.M1), 0);
-    Assert.assertEquals(tokens.token(Tiles.M9), 1);
-    Assert.assertEquals(tokens.token(Tiles.P1), 2);
-    Assert.assertEquals(tokens.token(Tiles.S1), 11);
-    Assert.assertEquals(tokens.token(Tiles.PEI), 23);
-    Assert.assertEquals(tokens.movableSuits(), 0b110);
+    Assert.assertEquals(tokens.count(), expected);
+    Assert.assertEquals(tokens.movableSuits(), variant == TENHOU_3P ? 0b110 : 0b111);
   }
 
-  /** 手の扱いは 9 つで、そのうちゲートは RIICHI・CALL・KAN・TSUMO・RON・KYUSHU・NUKI の 7 つ。チーには手の扱いが無い。 */
-  @Test
-  public void theActionRolesFollowTheThreePlayerTable() {
-    Assert.assertEquals(THREE_PLAYER.roles().size(), 9);
-    int gates = 0;
-    for (ActionRole role : THREE_PLAYER.roles()) {
-      gates += role.gate() ? 1 : 0;
+  @Test(dataProvider = "formats", dataProviderClass = InputFormatTest.class)
+  public void onlyV4DistinguishesNearbyRanksAcrossSuits(InputFormat format) {
+    var tokens = format.tileTokens();
+    int[] table = format.tileRelationTable();
+    for (int q = 0; q < tokens.count(); q++) {
+      int query = tokens.kind(q);
+      for (int k = 0; k < tokens.count(); k++) {
+        int key = tokens.kind(k);
+        var relation = MahjongTileRelation.between(query, key);
+        int expected = relation.ordinal();
+        if (format.generation() == V4 && relation == MahjongTileRelation.CROSS_SUIT_OTHER) {
+          int delta = Tiles.number(key) - Tiles.number(query);
+          for (var added : CrossSuitDelta.values()) {
+            if (added.delta() == delta) expected = added.id();
+          }
+        }
+        int code = table[q * tokens.count() + k];
+        Assert.assertEquals(code, expected);
+      }
     }
-    Assert.assertEquals(gates, 7);
-    Assert.assertTrue(ActionRole.NUKI.gate());
-    Assert.assertFalse(ActionRole.NUKI.endsHand());
-    Assert.expectThrows(IllegalArgumentException.class, () -> THREE_PLAYER.role(Action.Type.CHI));
-    Assert.assertEquals(THREE_PLAYER.role(Action.Type.NUKI), ActionRole.NUKI);
-    for (Action.Type type : Vocabulary.of(Action.Type.class, TENHOU_3P).constants()) {
-      Assert.assertNotEquals(type, Action.Type.CHI, "the three-player vocabulary has no chi");
-      Assert.assertNotNull(THREE_PLAYER.role(type));
-    }
-  }
-
-  /** イベントの語彙に北抜きがあり、チーが無い。副露の色は、正準の 2 色と萬子と字牌の 4 つ。 */
-  @Test
-  public void eventAndSuitVocabulariesAreThreePlayer() {
-    Vocabulary<PublicEvent> events = Vocabulary.of(PublicEvent.class, TENHOU_3P);
-    Assert.assertTrue(events.constants().contains(PublicEvent.NUKI));
-    Assert.assertFalse(events.constants().contains(PublicEvent.CHI));
-    Assert.assertEquals(Vocabulary.of(OpenSuit.class, TENHOU_3P).size(), 4);
   }
 
   /** 列が隙間なく 1 回ずつ使われ、名前空間が表の行を隙間なく 1 回ずつ覆うことを確かめる。語彙は u8 に収まる。 */
-  private static <E extends Enum<E> & BoundedField> void assertPartition(
-      TokenLayout<E> layout, Class<E> type) {
+  private static <E extends Enum<E> & BoundedField> void assertPartition(TokenLayout<E> layout) {
+    String type = layout.type().getSimpleName();
     int[] vocabularies = layout.columnVocabularies();
+    int[] offsets = layout.columnOffsets();
     boolean[] columns = new boolean[layout.width()];
     boolean[] rows = new boolean[layout.tableSize()];
     for (E field : layout.fields()) {
@@ -369,28 +265,17 @@ public class SchemaTest {
         Assert.assertFalse(columns[column], field.name() + " overlaps column " + column);
         columns[column] = true;
         Assert.assertEquals(vocabularies[column], spec.vocabulary(), field.name());
-        int offset = layout.offset(field, index);
-        for (int row = offset; row < offset + spec.vocabulary(); row++) {
+        for (int row = offsets[column]; row < offsets[column] + spec.vocabulary(); row++) {
           Assert.assertFalse(rows[row], field.name() + " overlaps row " + row);
           rows[row] = true;
         }
       }
     }
     for (int column = 0; column < columns.length; column++) {
-      Assert.assertTrue(columns[column], type.getSimpleName() + " gap at column " + column);
+      Assert.assertTrue(columns[column], type + " gap at column " + column);
     }
     for (int row = 0; row < rows.length; row++) {
-      Assert.assertTrue(rows[row], type.getSimpleName() + " gap at row " + row);
+      Assert.assertTrue(rows[row], type + " gap at row " + row);
     }
-  }
-
-  private static int outcomes(Condition condition) {
-    int count = 0;
-    for (Outcome outcome : Outcome.values()) {
-      if (condition.holds(outcome)) {
-        count++;
-      }
-    }
-    return count;
   }
 }

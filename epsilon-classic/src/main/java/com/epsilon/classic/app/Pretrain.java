@@ -2,7 +2,6 @@ package com.epsilon.classic.app;
 
 import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
-import ai.djl.pytorch.engine.PtEngine;
 import com.epsilon.agent.app.Context;
 import com.epsilon.agent.app.Exit;
 import com.epsilon.agent.app.Named;
@@ -15,13 +14,13 @@ import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Range;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.data.RowChunks;
 import com.epsilon.classic.learn.Pretrainer;
 import com.epsilon.classic.model.ClassicCheckpoint;
 import com.epsilon.classic.model.ClassicNetwork;
 import com.epsilon.grp.GrpCheckpoint;
-import com.epsilon.grp.GrpModel;
 import com.epsilon.grp.GrpNetwork;
 import com.google.gson.GsonBuilder;
 import java.io.IOException;
@@ -153,9 +152,9 @@ public record Pretrain(
                 || System.nanoTime() - deadline > 0
                 || (pauseFile != null && Files.exists(pauseFile));
     RowChunks loaded = RowChunks.read(rows);
-    GrpNetwork prior = grp == null ? null : network(grp);
+    GrpNetwork prior = grp == null ? null : GrpCheckpoint.read(grp);
     Device on = Networks.device(device, threads == null ? 0 : threads);
-    try (NDManager manager = NDManager.newBaseManager(on, PtEngine.ENGINE_NAME)) {
+    try (NDManager manager = Torch.manager(on)) {
       long startStep;
       ClassicNetwork network;
       if (from != null) {
@@ -180,15 +179,6 @@ public record Pretrain(
       }
       return result;
     }
-  }
-
-  private static GrpNetwork network(Path directory) throws IOException {
-    GrpModel model = GrpCheckpoint.read(directory);
-    if (!(model instanceof GrpNetwork network)) {
-      throw new IllegalArgumentException(
-          "The value prior needs a network GRP, not " + model.getClass().getSimpleName());
-    }
-    return network;
   }
 
   private static String summary(Pretrainer.Result result) {

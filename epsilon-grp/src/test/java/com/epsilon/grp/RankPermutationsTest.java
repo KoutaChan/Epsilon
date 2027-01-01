@@ -38,27 +38,6 @@ public class RankPermutationsTest {
     }
   }
 
-  /** {@code rotate(π, d)} の相対席 r の順位は、π の相対席 r − d の順位。d ずらしてから S − d ずらすと元に戻る。 */
-  @Test
-  public void rotationRenumbersTheSeats() {
-    for (Variant variant : Variant.values()) {
-      RankPermutations table = RankPermutations.of(variant);
-      int seats = variant.seats();
-      for (int permutation = 0; permutation < table.count(); permutation++) {
-        Assert.assertEquals(table.rotate(permutation, 0), permutation);
-        for (int shift = 1; shift < seats; shift++) {
-          int rotated = table.rotate(permutation, shift);
-          for (int seat = 0; seat < seats; seat++) {
-            Assert.assertEquals(
-                table.rank(rotated, seat),
-                table.rank(permutation, Math.floorMod(seat - shift, seats)));
-          }
-          Assert.assertEquals(table.rotate(rotated, seats - shift), permutation);
-        }
-      }
-    }
-  }
-
   @Test
   public void indexRejectsNonPermutations() {
     RankPermutations table = RankPermutations.of(Variant.TENHOU_4P);
@@ -115,7 +94,7 @@ public class RankPermutationsTest {
     int permutation = table.index(new int[] {3, 0, 2, 1});
     probabilities[permutation] = 1;
     double[] marginals = new double[16];
-    table.marginals(probabilities, marginals);
+    table.marginals(probabilities, 0, marginals);
     for (int seat = 0; seat < 4; seat++) {
       for (int rank = 0; rank < 4; rank++) {
         Assert.assertEquals(
@@ -141,7 +120,7 @@ public class RankPermutationsTest {
         probabilities[permutation] /= total;
       }
       double[] relative = new double[seats * seats];
-      table.marginals(probabilities, relative);
+      table.marginals(probabilities, 0, relative);
       double[] absolute = new double[seats * seats];
       for (int dealer = 0; dealer < seats; dealer++) {
         table.marginals(probabilities, dealer, absolute);

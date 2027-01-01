@@ -65,6 +65,7 @@ models/
 # Per-series local configuration and generated training artifacts
 /config/
 /checkpoints/
+/runs/
 
 # local settings
 /.codex/

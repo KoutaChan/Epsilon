@@ -27,6 +27,7 @@ import com.epsilon.agent.run.JobRunner;
 import com.epsilon.agent.run.JobWork;
 import com.epsilon.agent.run.Jobs;
 import com.epsilon.agent.run.RunControl;
+import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.mahjong.engine.DrawOrder;
@@ -157,7 +158,9 @@ public class DuelJobTest {
     Jobs jobs = new Jobs(root.resolve("jobs"), root.resolve("evaluations.jsonl"));
     JobFile job = JobFile.pending(1, "duel", 0, 1, RecordFile.tree(definition));
     jobs.create(job);
-    assertTrue(jobs.run(job, new Runner(table), RunControl.detached(() -> false)).isEmpty());
+    RunControl control =
+        RunControl.open(new RunDirectory(root), null, () -> false, null, RunControl.CHECK_INTERVAL);
+    assertTrue(jobs.run(job, new Runner(table), control).isEmpty());
     JobFile done = jobs.read(job.name());
     assertEquals(done.state(), JobFile.State.DONE, done.reason());
     Path home = root.resolve("jobs").resolve(job.name());
@@ -173,7 +176,7 @@ public class DuelJobTest {
   @Test(timeOut = 600_000)
   public void theRuleBotBeatsARandomPlayerAtTheFirstLook() throws Exception {
     Path root = Files.createTempDirectory("rulebot-duel");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       for (Variant variant : List.of(Variant.TENHOU_4P, Variant.TENHOU_3P)) {
         int seats = variant.seats();
         List<String> splits = List.of("1v" + (seats - 1), (seats - 1) + "v1");
@@ -202,7 +205,7 @@ public class DuelJobTest {
   @Test(timeOut = 600_000)
   public void theRuleBotAgainstItselfIsEvenAtTheFirstLook() throws Exception {
     Path root = Files.createTempDirectory("rulebot-even");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       DuelResult result =
           duel(table, root, new Table(Variant.TENHOU_4P, RULES, RULES, List.of("1v3", "3v1")), 8);
       assertEquals(result.verdict(), Verdict.EVEN, result.summary());

@@ -1,7 +1,6 @@
 package com.epsilon.grp;
 
 import com.epsilon.mahjong.rules.Placement;
-import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -23,9 +22,6 @@ public final class RankPermutations {
   /** 各順列で席が取る順位。並びは [順列 × S ＋ 席]。 */
   private final byte[] table;
 
-  /** {@link #rotate} の値を前もって求めた表。並びは [ずらす席の数 × S! ＋ 順列]。 */
-  private final int[] rotations;
-
   private RankPermutations(Variant variant) {
     this.variant = variant;
     seats = variant.seats();
@@ -40,15 +36,6 @@ public final class RankPermutations {
         table[permutation * seats + seat] = (byte) current[seat];
       }
       advance(current);
-    }
-    rotations = new int[seats * count];
-    for (int shift = 0; shift < seats; shift++) {
-      for (int permutation = 0; permutation < count; permutation++) {
-        for (int seat = 0; seat < seats; seat++) {
-          current[seat] = table[permutation * seats + Math.floorMod(seat - shift, seats)];
-        }
-        rotations[shift * count + permutation] = index(current);
-      }
     }
   }
 
@@ -125,59 +112,6 @@ public final class RankPermutations {
       index = index * (seats - seat) + smallerLater;
     }
     return index;
-  }
-
-  /**
-   * 親が d 席先へ移った卓の相対席で数えた順列 π を、元の卓の相対席で数えた順列 σ に直す。σ(r) = π((r − d) mod S)。次局を
-   * 数え上げるとき、親が移った後の卓でネットワークが出した値を、元の卓の相対席に直すのに使う。
-   *
-   * @param permutation 移った後の卓の相対席で数えた順列 π の番号
-   * @param shift 親が移った席の数 d
-   * @return σ の番号
-   */
-  public int rotate(int permutation, int shift) {
-    Objects.checkIndex(permutation, count);
-    return rotations[Math.floorMod(shift, seats) * count + permutation];
-  }
-
-  /**
-   * 順列の確率から、絶対席ごとの Φ_i = Σ_π p(π)·u_{π(i)} を求める。π の番号の順に、π の中では相対席の順に足す。
-   *
-   * @param probabilities 順列ごとの確率（長さ S!）。席は親を 0 とする相対席
-   * @param dealer 親の絶対席
-   * @param out 出力先（長さ S）
-   */
-  public void phi(double[] probabilities, int dealer, RankUtility utility, double[] out) {
-    if (probabilities.length != count || out.length != seats) {
-      throw new IllegalArgumentException(
-          "Expected "
-              + count
-              + " probabilities and "
-              + seats
-              + " values, got "
-              + probabilities.length
-              + " and "
-              + out.length);
-    }
-    Objects.checkIndex(dealer, seats);
-    Arrays.fill(out, 0);
-    for (int permutation = 0; permutation < count; permutation++) {
-      double probability = probabilities[permutation];
-      for (int seat = 0; seat < seats; seat++) {
-        out[Seats.absolute(dealer, seat, seats)] +=
-            probability * utility.value(variant, table[permutation * seats + seat]);
-      }
-    }
-  }
-
-  /**
-   * 順列の確率から、席ごとの順位の周辺確率を求める。席は順列と同じ相対席のまま。
-   *
-   * @param probabilities 順列ごとの確率（長さ S!）
-   * @param out 出力先（長さ S²。並びは [席 × S ＋ 順位]）
-   */
-  public void marginals(double[] probabilities, double[] out) {
-    marginals(probabilities, 0, out);
   }
 
   /**

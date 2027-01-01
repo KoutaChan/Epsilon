@@ -9,6 +9,7 @@ import com.epsilon.agent.play.GameKey;
 import com.epsilon.agent.play.GameObserver;
 import com.epsilon.agent.play.TableLoop;
 import com.epsilon.agent.play.TableSettings;
+import com.epsilon.agent.policy.BatchCompletion;
 import com.epsilon.agent.policy.BatchedPolicy;
 import com.epsilon.agent.policy.Evaluation;
 import com.epsilon.agent.policy.InlinePolicy;
@@ -179,7 +180,7 @@ public class ArenaTest {
   }
 
   private static List<Game> play(Hashed candidate, Hashed opponent, GameObserver watcher) {
-    return play(new TableSettings(4, 2, 1000L, 4), candidate, opponent, GAMES, watcher);
+    return play(new TableSettings(4, 2, 1000L), candidate, opponent, GAMES, watcher);
   }
 
   @Test(timeOut = 300_000)
@@ -238,16 +239,18 @@ public class ArenaTest {
     }
 
     @Override
-    public CompletableFuture<Void> choose(
+    public BatchCompletion choose(
         ObservationBatch batch, int[] chosen, DecisionInferenceIngress reservation) {
       var ownership = reservation.handoff(this);
-      return CompletableFuture.runAsync(
-          () -> {
-            Observation reader = new Observation(TENHOU_4P);
-            for (int row = 0; row < batch.size(); row++)
-              chosen[row] = inner.act(reader.bind(batch, row));
-            ownership.release();
-          });
+      var work =
+          CompletableFuture.runAsync(
+              () -> {
+                Observation reader = new Observation(TENHOU_4P);
+                for (int row = 0; row < batch.size(); row++)
+                  chosen[row] = inner.act(reader.bind(batch, row));
+                ownership.release();
+              });
+      return new BatchCompletion(work);
     }
 
     @Override
@@ -306,10 +309,10 @@ public class ArenaTest {
     int games = 8;
     var deals = new Deals();
     List<Game> reference =
-        play(new TableSettings(1, 1, 1000L, 4), new Hashed(1), new Hashed(2), games, deals);
+        play(new TableSettings(1, 1, 1000L), new Hashed(1), new Hashed(2), games, deals);
     var otherDeals = new Deals();
     List<Game> other =
-        play(new TableSettings(4, 2, 1000L, 4), new Hashed(9), new Hashed(2), games, otherDeals);
+        play(new TableSettings(4, 2, 1000L), new Hashed(9), new Hashed(2), games, otherDeals);
     Assert.assertEquals(deals.deals.size(), games);
     Assert.assertEquals(otherDeals.deals, deals.deals);
     boolean differs = false;
@@ -319,21 +322,16 @@ public class ArenaTest {
     }
     Assert.assertTrue(differs, "another candidate played the same games");
     assertSameGames(
-        play(new TableSettings(8, 4, 1000L, 4), new Hashed(1), new Hashed(2), games, null),
+        play(new TableSettings(8, 4, 1000L), new Hashed(1), new Hashed(2), games, null),
         reference,
         "8 games, 4 workers");
     assertSameGames(
-        play(
-            new TableSettings(6, 3, 200L, 4),
-            new Batched(new Hashed(1)),
-            new Hashed(2),
-            games,
-            null),
+        play(new TableSettings(6, 3, 200L), new Batched(new Hashed(1)), new Hashed(2), games, null),
         reference,
         "batched candidate");
     assertSameGames(
         play(
-            new TableSettings(6, 3, 200L, 4),
+            new TableSettings(6, 3, 200L),
             new Batched(new Hashed(1)),
             new Batched(new Hashed(2)),
             games,

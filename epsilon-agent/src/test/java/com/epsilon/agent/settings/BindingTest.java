@@ -12,12 +12,9 @@ import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
 import com.epsilon.agent.play.TableSettings;
-import com.epsilon.agent.runtime.EventCacheSettings;
 import com.epsilon.agent.runtime.InferenceSettings;
 import com.epsilon.agent.runtime.Kernels;
-import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.runtime.Precision;
-import com.epsilon.agent.runtime.RuntimeSettings;
 import com.epsilon.agent.settings.Fixtures.Cohort;
 import com.epsilon.agent.settings.Fixtures.Evaluation;
 import com.epsilon.agent.settings.Fixtures.Fit;
@@ -123,8 +120,7 @@ public class BindingTest {
                 List.of(List.of(), List.of(4))),
             new InferenceSettings(
                 List.of("gpu0", "gpu1"), Precision.BFLOAT16, Kernels.NATIVE, 8, 20, 2, 4),
-            new TableSettings(8192, 28, 100000, 4),
-            new RuntimeSettings(1),
+            new TableSettings(8192, 28, 100000),
             new Evaluation(
                 Map.of(
                     "x1n3",
@@ -149,33 +145,6 @@ public class BindingTest {
     assertEquals(settings.change("evaluation.tables.x1n3.stop.evenMargin"), Change.SCHEDULE);
     assertEquals(settings.change("riichi.token"), Change.MACHINE);
     assertNull(settings.change("fit"));
-  }
-
-  @Test
-  public void eventCacheSettingsReachTheInferenceRuntime() {
-    EventCacheSettings defaults = bind(minimal()).value().inference().eventCache();
-    assertEquals(defaults, new EventCacheSettings(EventCacheSettings.Mode.CAUSAL, 0, 1.0 / 16));
-    Settings<Root> bound =
-        bind(
-            minimal(),
-            set(
-                "inference.eventCache.mode=OFF",
-                "inference.eventCache.eventsPerLane=113",
-                "inference.eventCache.reserveFraction=0.25"));
-    var inference = bound.value().inference();
-    try (var runtime = new NetworkRuntime(inference)) {
-      assertEquals(
-          runtime.eventCache(), new EventCacheSettings(EventCacheSettings.Mode.OFF, 113, 0.25));
-    }
-    for (String key : List.of("mode", "eventsPerLane", "reserveFraction")) {
-      assertEquals(bound.change("inference.eventCache." + key), Change.MACHINE);
-    }
-    for (String invalid :
-        List.of("eventsPerLane=-1", "reserveFraction=-0.01", "reserveFraction=1.01", "mode=ON")) {
-      assertTrue(
-          problems(List.of(minimal(), set("inference.eventCache." + invalid))).stream()
-              .anyMatch(message -> message.contains("inference.eventCache." + invalid)));
-    }
   }
 
   @Test
@@ -375,8 +344,7 @@ public class BindingTest {
                 workers = 1.5
                 [inference]
                 precision = "float32"
-                [runtime]
-                torchThreads = []
+                maxBatch = []
                 """)),
         "Invalid setting fit.classes=[\"KAN\", \"KAN\"] at run.toml:11: KAN appears twice",
         "Invalid setting flags.verbose=yes at run.toml:5: expected true or false",
@@ -387,8 +355,8 @@ public class BindingTest {
         "Invalid setting flags.nested[0]=1 at run.toml:9: expected a list",
         "Invalid setting inference.precision=float32 at run.toml:15: expected one of [FLOAT32,"
             + " BFLOAT16]",
-        "Invalid setting table.workers=1.5 at run.toml:13: expected an integer >= 1",
-        "Invalid setting runtime.torchThreads=[] at run.toml:17: expected an integer >= 1");
+        "Invalid setting inference.maxBatch=[] at run.toml:16: expected an integer >= 1",
+        "Invalid setting table.workers=1.5 at run.toml:13: expected an integer >= 1");
     assertProblems(
         List.of(
             file(
@@ -593,8 +561,7 @@ public class BindingTest {
             root.cohorts(),
             root.flags(),
             root.inference(),
-            new TableSettings(0, 1, 0, 1),
-            root.runtime(),
+            new TableSettings(0, 1, 0),
             root.evaluation(),
             root.riichi());
     SettingsException thrown = expectThrows(SettingsException.class, () -> Settings.of(broken));

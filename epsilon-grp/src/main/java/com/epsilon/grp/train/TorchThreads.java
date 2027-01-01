@@ -1,7 +1,7 @@
 package com.epsilon.grp.train;
 
-import ai.djl.engine.Engine;
 import ai.djl.pytorch.jni.JniUtils;
+import com.epsilon.base.torch.Torch;
 import java.util.function.Supplier;
 
 /**
@@ -25,7 +25,7 @@ final class TorchThreads {
       throw new IllegalArgumentException("Training needs at least one thread: " + threads);
     }
     // スレッドの数を読む前に、torch のネイティブライブラリを読み込む
-    Engine.getEngine("PyTorch");
+    Torch.engine();
     int previous = JniUtils.getNumThreads();
     JniUtils.setNumThreads(threads);
     try {

@@ -213,7 +213,7 @@ public class ObservedFactsTest {
       for (int kind = 0; kind < Tiles.KINDS; kind++) {
         int danger = seats.danger(seat, kind, tiles);
         boolean safe = Tiles.contains(seats.safe(seat), kind);
-        if (danger < 0 || danger >= SeatFacts.DANGER_CLASSES || (danger == 0) != safe) {
+        if (danger < 0 || danger > 5 || (danger == 0) != safe) {
           fail(
               "Danger "
                   + danger

@@ -13,8 +13,9 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 /**
- * epsilon-grp の import と依存の決まりを確かめる。本体が import するのは java・slf4j・gson・base.io・mahjong・grp だけで、DJL（ai.djl）を
- * import するのは、本体でもテストでも grp.train の下だけ。ワイルドカードの import は使わない。pom には PRISM のモジュールを書かない。
+ * epsilon-grp の import と依存の決まりを確かめる。本体が import するのは java・slf4j・gson・base.io・mahjong・grp だけで、DJL（ai.djl）と
+ * それを開く base.torch を import するのは、本体でもテストでも grp.train の下だけ。ワイルドカードの import は使わない。pom には PRISM の
+ * モジュールを書かない。
  */
 public class ImportRuleTest {
 
@@ -34,7 +35,7 @@ public class ImportRuleTest {
           "com.epsilon.base.io.",
           "com.epsilon.mahjong.",
           "com.epsilon.grp.");
-  private static final String DJL = "ai.djl.";
+  private static final List<String> TRAIN_IMPORTS = List.of("ai.djl.", "com.epsilon.base.torch.");
   private static final Pattern DJL_NAME = Pattern.compile("\\bai\\.djl\\.[A-Za-z]");
 
   /** PRISM のモジュールの artifactId。 */
@@ -55,14 +56,13 @@ public class ImportRuleTest {
       while (matcher.find()) {
         String imported = matcher.group(1);
         boolean allowed =
-            MAIN_IMPORTS.stream().anyMatch(imported::startsWith)
-                || train && imported.startsWith(DJL);
+            MAIN_IMPORTS.stream().anyMatch(imported::startsWith) || train && usesDjl(imported);
         if (matcher.group(2) != null || !allowed) {
           violations.add(file + ": " + matcher.group());
         }
       }
     }
-    Assert.assertEquals(violations, List.of());
+    Assert.assertEquals(String.join("\n", violations), "");
   }
 
   @Test
@@ -72,14 +72,14 @@ public class ImportRuleTest {
       for (Path file : javaFiles(root)) {
         Matcher matcher = IMPORT.matcher(Files.readString(file));
         while (matcher.find()) {
-          boolean djl = matcher.group(1).startsWith(DJL);
+          boolean djl = usesDjl(matcher.group(1));
           if (matcher.group(2) != null || djl && !root.relativize(file).startsWith(TRAIN)) {
             violations.add(file + ": " + matcher.group());
           }
         }
       }
     }
-    Assert.assertEquals(violations, List.of());
+    Assert.assertEquals(String.join("\n", violations), "");
   }
 
   /** 完全修飾の名前でも、DJL の型を書くのは grp.train の下だけ。 */
@@ -94,7 +94,7 @@ public class ImportRuleTest {
         }
       }
     }
-    Assert.assertEquals(violations, List.of());
+    Assert.assertEquals(String.join("\n", violations), "");
   }
 
   @Test
@@ -107,7 +107,11 @@ public class ImportRuleTest {
         named.add(matcher.group(1));
       }
     }
-    Assert.assertEquals(named, List.of());
+    Assert.assertEquals(String.join("\n", named), "");
+  }
+
+  private static boolean usesDjl(String imported) {
+    return TRAIN_IMPORTS.stream().anyMatch(imported::startsWith);
   }
 
   private static List<Path> javaFiles(Path root) throws IOException {

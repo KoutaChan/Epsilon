@@ -222,7 +222,7 @@ public class JobsTest {
     IllegalArgumentException notFailed =
         expectThrows(IllegalArgumentException.class, () -> jobs.retry(JOB));
     assertEquals(notFailed.getMessage(), "Job " + JOB + " is PENDING, not FAILED");
-    assertEquals(world.runner(world.options(() -> false)).runJobs(), Ending.FINISHED);
+    assertEquals(world.train(), Ending.FINISHED);
     assertEquals(world.outcome(), expected);
     assertEquals(world.plans, 1);
   }
@@ -338,7 +338,8 @@ public class JobsTest {
     FakeRun world = new FakeRun(Files.createTempDirectory("jobs-broken-run"));
     FragileJobs fragile = new FragileJobs(new FakeRun.FakeJobs(world));
     fragile.breaksAtNextChunk = true;
-    RunControl control = RunControl.detached(() -> false);
+    RunControl control =
+        RunControl.open(world.run, null, () -> false, null, RunControl.CHECK_INTERVAL);
     IllegalStateException stopped = null;
     try {
       jobs.runAll(fragile, control);

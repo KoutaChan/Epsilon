@@ -1,5 +1,6 @@
 package com.epsilon.agent.app;
 
+import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.agent.run.RunKind;
 import com.epsilon.agent.settings.BaseLayer;
 import com.epsilon.agent.settings.Layer;
@@ -21,9 +22,9 @@ import java.util.regex.Pattern;
  * @param commands コマンドの sealed インターフェース。アプリのものと、あればルールごとのもの。アプリ全体の設定を読まない
  *     コマンドのインターフェース（{@code Command<Record>}）も渡せる。使い方の表示はこの順に並び、組み込みのコマンドが先に来る
  * @param base ルールごとの既定の層の選び方。ルールで既定値が変わらないアプリでは null
- * @param check 設定が参照するファイルの確かめ。{@code settings check} と {@code settings change} が呼ぶ
- * @param runKind アプリの run の種類（{@code settings change} が、変更の前と後で、次に公開するバージョンのジョブを比べる）。run を
- *     持たないアプリでは null
+ * @param check 設定が参照するファイルの確かめ。{@code settings create}・{@code settings check}・{@code settings change} が呼ぶ
+ * @param runKind 反復を段に分けて回すアプリの、run の種類（{@code settings change} が、変更の前と後で、次に公開するバージョンのジョブを比べる）。
+ *     反復に分けないアプリでは null
  */
 public record Application<R extends Record>(
     String name,
@@ -35,11 +36,14 @@ public record Application<R extends Record>(
 
   private static final Pattern PRESET = Pattern.compile("[a-z0-9][a-z0-9-]*");
 
-  /** 設定が参照するファイル（checkpoint と sha、Φ の項目など）を確かめる。設定をバインドするときには見ない点を見る。 */
+  /** 設定が参照するファイルを確かめる。設定をバインドするときには見ない点を見る。 */
   @FunctionalInterface
   public interface Check<R extends Record> {
-    /** @return 見つけた問題。英語で 1 つにつき 1 行。無ければ空 */
-    List<String> problems(R settings) throws IOException;
+    /**
+     * @param run この設定を使う run のディレクトリ。まだ作っていないこともある。run の設定でなければ null
+     * @return 見つけた問題。英語で 1 つにつき 1 行。無ければ空
+     */
+    List<String> problems(R settings, RunDirectory run) throws IOException;
   }
 
   public Application {
@@ -54,11 +58,7 @@ public record Application<R extends Record>(
   /** ルールごとの既定の層と run の種類が無く、参照するファイルも確かめないアプリを作る。 */
   public static <R extends Record> Application<R> of(
       String name, Class<R> schema, List<? extends Class<? extends Command<? super R>>> commands) {
-    return new Application<>(name, schema, commands, null, settings -> List.of(), null);
-  }
-
-  public Application<R> withCheck(Check<R> check) {
-    return new Application<>(name, schema, commands, base, check, runKind);
+    return new Application<>(name, schema, commands, null, (settings, run) -> List.of(), null);
   }
 
   /**

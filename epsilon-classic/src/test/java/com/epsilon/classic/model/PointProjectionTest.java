@@ -2,13 +2,13 @@ package com.epsilon.classic.model;
 
 import static org.testng.Assert.assertEquals;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.training.ParameterStore;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.input.ClassicFields.RoundInt;
 import com.epsilon.classic.input.ClassicFields.WinFact;
@@ -47,7 +47,7 @@ public class PointProjectionTest {
 
   @BeforeClass(groups = "native")
   public void open() {
-    manager = NDManager.newBaseManager(Device.cpu(), "PyTorch");
+    manager = Torch.cpu();
   }
 
   @AfterClass(groups = "native", alwaysRun = true)

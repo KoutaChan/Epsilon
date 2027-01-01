@@ -1,7 +1,6 @@
 package com.epsilon.prism.input;
 
 import com.epsilon.mahjong.rules.Vocabulary;
-import com.epsilon.mahjong.tile.Tiles;
 import java.util.Objects;
 
 /** 入力のフィールドに書く値（ID と個数）の求め方。入力を書くコードはここだけを使い、{@code + 1} をあちこちに書かない。 */
@@ -24,16 +23,6 @@ public final class Ids {
   @SuppressWarnings({"unchecked", "rawtypes"})
   public static int of(Vocabulary values, Enum<?> value) {
     return value == null ? NONE : values.index((Enum) value) + 1;
-  }
-
-  /** 牌の種類の ID を返す（種類 + 1、負なら {@link #NONE}）。 */
-  public static int tile(int kind) {
-    return kind < 0 ? NONE : Objects.checkIndex(kind, Tiles.KINDS) + 1;
-  }
-
-  /** 自分から見た相対の席の ID を返す（相対の席 + 1、負なら {@link #NONE}）。 */
-  public static int seat(int relativeSeat, int seats) {
-    return relativeSeat < 0 ? NONE : Objects.checkIndex(relativeSeat, seats) + 1;
   }
 
   /**

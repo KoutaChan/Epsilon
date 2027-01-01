@@ -8,7 +8,7 @@ import com.epsilon.mahjong.engine.Boundary;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Engine;
 import com.epsilon.mahjong.engine.RuleWorkspace;
-import com.epsilon.mahjong.rules.RoundStart;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.TileSet;
 import com.epsilon.mahjong.tile.Tiles;
@@ -101,7 +101,7 @@ public final class RuleScene {
         wall[position] = rest.get(next++);
       }
     }
-    engine.startRecordedRound(RoundStart.first(VARIANT), wall);
+    engine.startRecordedRound(RoundFixtures.first(VARIANT), wall);
     boundary = engine.advance(ws);
     return this;
   }

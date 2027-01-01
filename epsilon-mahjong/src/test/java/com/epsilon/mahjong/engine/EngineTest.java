@@ -125,18 +125,21 @@ public class EngineTest {
 
   /**
    * 判断の時点で取ったコピーは、全てのフィールドが元と等しく、元と何も共有しない。同じ手を選べば元と同じ所へ着き、コピーを進めても
-   * 元は変わらない。
+   * 元は変わらない。使った後のエンジンへ上書きしても同じ。
    */
   @Test(dataProvider = "variants")
   public void aCopyContinuesLikeTheOriginalAndLeavesItAlone(Variant variant) {
     Random random = new Random(64);
     RandomGames original = RandomGames.start(variant, 3);
+    Engine used = new Engine(variant);
     for (int trial = 0; trial < 30; trial++) {
       int steps = random.nextInt(150);
       for (int step = 0; step < steps || original.boundary() != Boundary.DECISIONS; step++) {
         original.step();
       }
-      Engine copy = original.engine.copy();
+      Engine copy = trial % 2 == 0 ? original.engine.copy() : used;
+      copy.copyFrom(original.engine);
+      used = copy;
       Fields.assertSameFields(original.engine, copy);
       Engine snapshot = original.engine.copy();
       long rest = random.nextLong();

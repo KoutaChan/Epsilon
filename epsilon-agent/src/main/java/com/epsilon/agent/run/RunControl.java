@@ -8,8 +8,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +18,7 @@ import org.slf4j.LoggerFactory;
  * <p>1 回の確かめでは、まず取り消しと再開の要求を片付け、次の順に見る。
  *
  * <ol>
- *   <li>このセーフポイントで効く停止と再起動の要求（番号の順で最初のもの）と、停止のシグナル
+ *   <li>このセーフポイントで効く停止と再起動の要求（番号の順で最初のもの）と、停止のシグナルと、時間の上限
  *   <li>要求したプロセスが生きている GPU の要求（GPU の使用権を持つときだけ）
  *   <li>このセーフポイントで効く一時停止の要求。あれば {@link #CHECK_INTERVAL} ごとに、同じ順で見直しながら待つ
  * </ol>
@@ -31,7 +29,7 @@ import org.slf4j.LoggerFactory;
  */
 public final class RunControl {
 
-  /** 一時停止している間と段の中で待っている間に、セーフポイントの確かめをやり直す間隔。 */
+  /** 一時停止している間に、セーフポイントの確かめをやり直す間隔。 */
   public static final Duration CHECK_INTERVAL = Duration.ofSeconds(10);
 
   private static final Logger LOG = LoggerFactory.getLogger(RunControl.class);
@@ -41,20 +39,19 @@ public final class RunControl {
   private final StatusFile status;
   private final Set<String> steps;
   private final BooleanSupplier signalled;
+  private final BooleanSupplier expired;
   private final Duration interval;
   private final Set<Integer> warned = new HashSet<>();
-  private final ReentrantLock lock = new ReentrantLock();
-  private final Condition resumed = lock.newCondition();
 
-  private boolean paused;
   private volatile Halt halt;
 
   /**
-   * @param requests run の制御の要求（run を持たない呼び出しでは null）
+   * @param requests run の制御の要求
    * @param gpu GPU の要求（GPU の使用権を持たなければ null。そのときは GPU を譲らない）
-   * @param status status.json のライター（run を持たない呼び出しでは null）
+   * @param status status.json のライター（状態を書かないときは null）
    * @param steps 段の名前（段の前で待つ一時停止の要求を確かめるのに使う）
    * @param signalled 停止のシグナルが来たか
+   * @param expired 時間の上限を過ぎたか
    * @param interval 確かめをやり直す間隔
    */
   RunControl(
@@ -63,18 +60,34 @@ public final class RunControl {
       StatusFile status,
       Set<String> steps,
       BooleanSupplier signalled,
+      BooleanSupplier expired,
       Duration interval) {
     this.requests = requests;
     this.gpu = gpu;
     this.status = status;
     this.steps = Set.copyOf(steps);
     this.signalled = signalled;
+    this.expired = expired;
     this.interval = interval;
   }
 
-  /** run を持たない呼び出し（評価を出力ディレクトリに書くだけのもの）に使う確かめを作る。停止のシグナルだけを見る。 */
-  public static RunControl detached(BooleanSupplier signalled) {
-    return new RunControl(null, null, null, Set.of(), signalled, CHECK_INTERVAL);
+  /**
+   * 自分で子のプロセスを起こして run を進める JVM の確かめを作る。GPU は、使用権を持つときだけ譲る。
+   *
+   * @param limit 今からこの時間が過ぎたら止まる。上限が無ければ null
+   * @param interval 一時停止している間に、確かめをやり直す間隔
+   */
+  public static RunControl open(
+      RunDirectory run,
+      StatusFile status,
+      BooleanSupplier signalled,
+      Duration limit,
+      Duration interval) {
+    GpuRequests gpu = GpuRequests.leaseHeld() ? GpuRequests.standard() : null;
+    long start = System.nanoTime();
+    BooleanSupplier expired = () -> limit != null && System.nanoTime() - start >= limit.toNanos();
+    return new RunControl(
+        new ControlRequests(run), gpu, status, Set.of(), signalled, expired, interval);
   }
 
   /**
@@ -90,7 +103,7 @@ public final class RunControl {
     ControlRequest pausing = null;
     try {
       while (true) {
-        List<ControlRequest> pending = requests == null ? List.of() : settle(requests.pending());
+        List<ControlRequest> pending = settle(requests.pending());
         Optional<Halt> stop = decide(point, pending);
         if (stop.isPresent()) {
           return stop;
@@ -113,38 +126,27 @@ public final class RunControl {
   }
 
   /**
-   * 段の中で、条件が成り立つまで待つ。待つ間は {@link #CHECK_INTERVAL} ごとにセーフポイントの確かめを行う。
-   *
-   * @param point 待っている間のセーフポイント（{@link SafePoint#waiting}）
-   * @param ready 待つ条件。渡した時間だけ、成り立つのを待つ
-   * @throws Halted 待っている間に止まると決まった（段は完了マーカーを置かずに抜ける）
+   * {@link #check} が、このセーフポイントで止まるか、一時停止して待つか。先に区切りを付ける仕事があるときに見る。取り消しと再開の要求
+   * だけを片付け、ほかの要求は {@link #check} まで残す。
    */
-  public void await(SafePoint point, Ready ready) throws IOException, InterruptedException, Halted {
-    while (!ready.await(interval)) {
-      Optional<Halt> stop = check(point);
-      if (stop.isPresent()) {
-        throw new Halted(stop.get());
+  public boolean due(SafePoint point) throws IOException {
+    if (halt != null || signalled.getAsBoolean() || expired.getAsBoolean()) {
+      return true;
+    }
+    List<ControlRequest> pending = settle(requests.pending());
+    for (ControlRequest request : pending) {
+      boolean reached =
+          switch (request.request()) {
+            case Request.Stop stop -> point.reaches(stop.at());
+            case Request.Restart restart -> point.reaches(restart.at());
+            case Request.Pause pause -> point.pauses(pause);
+            default -> false;
+          };
+      if (reached) {
+        return true;
       }
     }
-  }
-
-  /** 段の中で待つ条件。 */
-  @FunctionalInterface
-  public interface Ready {
-    /** @return 待つ時間のうちに条件が成り立てば true */
-    boolean await(Duration timeout) throws InterruptedException;
-  }
-
-  /** 一時停止している間は待つ。裏で動く処理が、作業の区切りごとに呼ぶ。止まると決まっていれば待たずに戻る。 */
-  public void awaitRunning() throws InterruptedException {
-    lock.lock();
-    try {
-      while (paused && halt == null) {
-        resumed.await();
-      }
-    } finally {
-      lock.unlock();
-    }
+    return gpu != null && !gpu.alive().isEmpty();
   }
 
   /** 止まると決めた理由。まだ決めていなければ空。 */
@@ -223,10 +225,12 @@ public final class RunControl {
     }
     if (signalled.getAsBoolean()) {
       String reason = "Stopped at " + point + " by a signal";
-      if (requests != null) {
-        requests.markStopped(reason);
-      }
+      requests.markStopped(reason);
       return Optional.of(decided(new Halt(Ending.STOPPED, null, reason), State.STOPPED));
+    }
+    if (expired.getAsBoolean()) {
+      String reason = "Stopped at " + point + " by the time limit";
+      return Optional.of(decided(new Halt(Ending.LIMIT, null, reason), State.STOPPED));
     }
     if (gpu != null) {
       List<GpuRequests.Request> alive = gpu.alive();
@@ -269,13 +273,7 @@ public final class RunControl {
   }
 
   private Halt decided(Halt decision, State state) throws IOException {
-    lock.lock();
-    try {
-      halt = decision;
-      resumed.signalAll();
-    } finally {
-      lock.unlock();
-    }
+    halt = decision;
     if (status != null) {
       status.state(state, decision.request(), decision.reason());
     }
@@ -284,12 +282,6 @@ public final class RunControl {
   }
 
   private void enterPause(SafePoint point, ControlRequest pause) throws IOException {
-    lock.lock();
-    try {
-      paused = true;
-    } finally {
-      lock.unlock();
-    }
     String reason = "Paused at " + point + " by request " + pause.number();
     if (status != null) {
       status.state(State.PAUSED, pause.number(), reason);
@@ -298,13 +290,6 @@ public final class RunControl {
   }
 
   private void leavePause(SafePoint point) throws IOException {
-    lock.lock();
-    try {
-      paused = false;
-      resumed.signalAll();
-    } finally {
-      lock.unlock();
-    }
     if (halt == null) {
       if (status != null) {
         status.state(State.RUNNING, null, null);

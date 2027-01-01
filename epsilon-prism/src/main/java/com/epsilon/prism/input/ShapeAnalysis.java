@@ -12,7 +12,7 @@ import java.util.Arrays;
 
 /**
  * 手を選んだ後の手牌の形を求める。求めるのは、4 種類の向聴、受け入れ、形の上の待ち、受け入れの残り枚数、1〜3 ツモ以内に受け入れを
- * 引く確率。形は {@link ShapeAnalyzer} で求め、判断と分岐をまたいでルールごとの共有の表（{@link ShapeCache}）に覚える。面子を
+ * 引く確率。形は、ブロックごとのキーを判断をまたいで覚える表（{@link ShapeCache}）から求める。面子を
  * 晒した手か北を抜いた手では、晒した面子・抜いた北と合わせて 5 枚目になる牌を受け入れと待ちから除く（{@link #possibleDraws}）。
  * 引く確率は、見えていない牌から引くとして超幾何分布で求める。
  *
@@ -64,7 +64,7 @@ public final class ShapeAnalysis {
   private int slot;
 
   public ShapeAnalysis(Variant variant) {
-    cache = ShapeCache.shared(variant);
+    cache = new ShapeCache(variant);
   }
 
   /** 判断の初めに、共有していた結果を捨てる。 */

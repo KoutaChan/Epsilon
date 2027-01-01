@@ -1,5 +1,6 @@
 package com.epsilon.mahjong.engine;
 
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.tile.Tiles;
@@ -29,7 +30,7 @@ public class WallReplayTest {
     int uraMoves = 0;
     for (int game = 0; game < 40; game++) {
       int[] wall = Scenes.first(variant).wall(random.nextLong());
-      WallReplay replay = new WallReplay(RoundStart.first(variant), wall);
+      WallReplay replay = new WallReplay(RoundFixtures.first(variant), wall);
       while (replay.boundary() == Boundary.DECISIONS) {
         Engine engine = replay.engine();
         if (random.nextInt(3) == 0) {
@@ -71,7 +72,7 @@ public class WallReplayTest {
   @Test
   public void aReplayNeedsAKnownWallAndADecision() {
     Variant variant = Variant.TENHOU_4P;
-    RoundStart start = RoundStart.first(variant);
+    RoundStart start = RoundFixtures.first(variant);
     int[] wall = Scenes.first(variant).wall(1);
     int[] unknown = wall.clone();
     unknown[100] = Wall.UNKNOWN;

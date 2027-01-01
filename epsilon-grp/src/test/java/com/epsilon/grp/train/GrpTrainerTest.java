@@ -1,11 +1,10 @@
 package com.epsilon.grp.train;
 
-import ai.djl.Device;
-import ai.djl.engine.Engine;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.pytorch.jni.JniUtils;
 import ai.djl.training.GradientCollector;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.grp.GrpFixtures;
 import com.epsilon.grp.GrpNetwork;
 import com.epsilon.grp.GrpShape;
@@ -15,6 +14,7 @@ import com.epsilon.grp.GrpWorkspace;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.SplittableRandom;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -75,7 +75,7 @@ public class GrpTrainerTest {
       Assert.assertEquals(graph.step(batch, 1e-9, 0, 10).loss(), updated, 1e-5);
       Assert.assertTrue(updated < before, updated + " after " + before);
     }
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       NDArray x = manager.create(new float[] {1, 2, 3});
       x.setRequiresGradient(true);
       backward(manager, x, 2);
@@ -97,6 +97,7 @@ public class GrpTrainerTest {
     GrpWorkspace workspace = GrpWorkspace.of(shape);
     List<GameRecord> games = TrainFixtures.simulated(Variant.TENHOU_3P, 40, 0, 7);
     RowBatch batch = new RowBatch(shape, 256);
+    double[] probabilities = new double[shape.outputs()];
     double expected = 0;
     float weight = 0.25f;
     outer:
@@ -108,7 +109,8 @@ public class GrpTrainerTest {
         GrpState state = game.handEnds().get(handEnd);
         int permutation = game.realizedPermutation(handEnd);
         batch.add(state, permutation, weight);
-        expected -= weight * network.logProbability(state, permutation, workspace);
+        network.permutations(state, workspace, probabilities);
+        expected -= weight * Math.log(probabilities[permutation]);
         weight = weight == 0.25f ? 1f : 0.25f;
       }
     }
@@ -221,7 +223,7 @@ public class GrpTrainerTest {
     Variant variant = Variant.TENHOU_4P;
     GrpRows.Split rows = rows(variant, new RecencyWindow(10, 1, 64), 100);
     GrpShape shape = GrpFixtures.shape(variant, 8, false);
-    Engine.getEngine("PyTorch");
+    Torch.engine();
     int before = JniUtils.getNumThreads();
     int threads = before == 1 ? 2 : 1;
     GrpTrained trained =
@@ -278,7 +280,7 @@ public class GrpTrainerTest {
    * @param games コホートごとの半荘の数
    */
   private static GrpRows.Split rows(Variant variant, RecencyWindow window, int games) {
-    GrpRows.Builder builder = GrpRows.builder(variant, window, GateCohort.NEXT);
+    GrpRows.Builder builder = GrpRows.builder(variant, window);
     for (int cohort = window.first(); cohort <= window.newest(); cohort++) {
       builder.add(cohort, TrainFixtures.simulated(variant, games, cohort * 100_000L, cohort));
     }
@@ -310,10 +312,12 @@ public class GrpTrainerTest {
   /** 検証用の行での重み付きの同時 NLL を、純 Java のネットワークで求める。 */
   private static double stopNll(GrpNetwork network, GrpRows stop) {
     GrpWorkspace workspace = GrpWorkspace.of(network.shape());
+    double[] probabilities = new double[network.shape().outputs()];
     double sum = 0;
     for (int row = 0; row < stop.size(); row++) {
       GrpState state = GrpState.ofKey(stop.variant(), stop.key(row));
-      sum -= stop.weight(row) * network.logProbability(state, stop.permutation(row), workspace);
+      network.permutations(state, workspace, probabilities);
+      sum -= stop.weight(row) * Math.log(probabilities[stop.permutation(row)]);
     }
     return sum / stop.totalWeight();
   }
@@ -391,6 +395,98 @@ public class GrpTrainerTest {
       probabilities[k] /= sum;
     }
     return probabilities;
+  }
+
+  /**
+   * 学習率の動かし方を、検証の損失が一度も良くならない学習で確かめる。PLATEAU は、良くならない回が 2 回続くと学習率を半分にし、4 回で
+   * 止める。LINEAR は、学習率を始めの値から最後のステップの後の 0 まで一次で下げ、エポックの上限まで進む。どちらも、始めの重みを
+   * 最良の重みとして返す。
+   */
+  @Test
+  public void theScheduleMovesTheRate() {
+    int rows = 10;
+    int batchRows = 4;
+    int steps = 3;
+    int epochs = 4;
+    List<Double> plateau =
+        rates(new GrpTrainingRule(GrpInit.SCRATCH, 0.5, 0, epochs, batchRows, 10, 2, 4, 1), rows);
+    Assert.assertEquals(plateau.size(), 2 * steps, "four stale half-epochs stop the training");
+    for (int step = 0; step < plateau.size(); step++) {
+      Assert.assertEquals(plateau.get(step), step < steps ? 0.5 : 0.25, "step " + step);
+    }
+    GrpTrainingRule linear =
+        new GrpTrainingRule(
+            GrpInit.SCRATCH, 0.5, 0, epochs, batchRows, 10, 2, 4, 1, RateSchedule.LINEAR);
+    List<Double> decayed = rates(linear, rows);
+    int total = steps * epochs;
+    Assert.assertEquals(decayed.size(), total, "the linear schedule runs every epoch");
+    for (int step = 0; step < total; step++) {
+      Assert.assertEquals(decayed.get(step), 0.5 * (total - step) / total, "step " + step);
+    }
+    Assert.assertEquals(decayed.getFirst(), 0.5);
+    Assert.assertTrue(decayed.getLast() > 0);
+    Assert.assertThrows(
+        NullPointerException.class,
+        () -> new GrpTrainingRule(GrpInit.SCRATCH, 0.5, 0, 1, 1, 10, 2, 4, 1, null));
+  }
+
+  /** 検証の損失がいつも同じ学習を回し、ステップごとの学習率を返す。 */
+  private static List<Double> rates(GrpTrainingRule rule, int rows) {
+    List<Double> rates = new ArrayList<>();
+    float[] initial = {1f};
+    TrainingLoop.Rows data =
+        new TrainingLoop.Rows() {
+          @Override
+          public int size() {
+            return rows;
+          }
+
+          @Override
+          public double totalWeight() {
+            return rows;
+          }
+        };
+    TrainingLoop.Batch<TrainingLoop.Rows> batch =
+        new TrainingLoop.Batch<>() {
+          @Override
+          public int capacity() {
+            return rule.batchRows();
+          }
+
+          @Override
+          public void clear() {}
+
+          @Override
+          public void add(TrainingLoop.Rows from, int index, float scale) {}
+        };
+    TrainingLoop.Graph<TrainingLoop.Batch<TrainingLoop.Rows>> graph =
+        new TrainingLoop.Graph<>() {
+          @Override
+          public TrainingStep step(
+              TrainingLoop.Batch<TrainingLoop.Rows> filled,
+              double learningRate,
+              double hiddenDecay,
+              double clipNorm) {
+            rates.add(learningRate);
+            return new TrainingStep(1, false);
+          }
+
+          @Override
+          public double weightedNll(TrainingLoop.Batch<TrainingLoop.Rows> filled) {
+            return 1;
+          }
+
+          @Override
+          public float[] weights() {
+            return new float[] {2f};
+          }
+        };
+    TrainingLoop.Result result =
+        TrainingLoop.run(
+            "test", graph, batch, data, data, initial, rule, new SplittableRandom(1), () -> false);
+    Assert.assertSame(result.weights(), initial, "no half-epoch beat the start");
+    Assert.assertEquals(result.ending(), TrainingEnding.COMPLETED);
+    return rates;
   }
 
   /**

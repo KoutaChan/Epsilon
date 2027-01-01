@@ -11,13 +11,10 @@ import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.nn.Parameter;
 import ai.djl.nn.ParameterList;
-import ai.djl.pytorch.engine.PtCopyEvent;
 import ai.djl.pytorch.engine.PtEngine;
 import ai.djl.pytorch.engine.PtEvent;
 import ai.djl.pytorch.engine.PtFlatGradientPacker;
 import ai.djl.pytorch.engine.PtNDArray;
-import ai.djl.pytorch.engine.PtNDManager;
-import ai.djl.pytorch.engine.PtPinnedBuffer;
 import ai.djl.pytorch.engine.PtStream;
 import ai.djl.pytorch.engine.PtStreamScope;
 import ai.djl.pytorch.engine.PtTensorCopyPlan;
@@ -26,7 +23,6 @@ import ai.djl.training.GradientCollector;
 import ai.djl.training.optimizer.Optimizer;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import java.io.IOException;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -474,9 +470,6 @@ public class DataParallelGroup<L extends DataParallelGroup.Lane> implements Auto
     final PtStream computeStream;
     final PtEvent stepCompletion;
     final PtEvent parametersReady;
-    private PtPinnedBuffer metricBuffer;
-    private PtCopyEvent metricEvent;
-    private int metricCount;
 
     /**
      * @param ownsModel レーンを閉じるときにネットワークも閉じるか（レプリカは true、主のレーンは false）
@@ -511,75 +504,8 @@ public class DataParallelGroup<L extends DataParallelGroup.Lane> implements Auto
       return model.getNDManager();
     }
 
-    /** 計算用のストリーム（CPU のレーンは null）。自前の演算を、DJL の演算と同じストリームに積むために使う。 */
-    public final PtStream computeStream() {
-      return computeStream;
-    }
-
     public GradientCollector newGradientCollector() {
       return manager().getEngine().newGradientCollector();
-    }
-
-    /**
-     * 1 次元の FP32 の指標を、使い回すページ固定のバッファへ非同期に転送する（GPU のレーンで使う）。前の転送を読み終える前に
-     * 呼ぶと IllegalStateException を投げる。PyTorch の配列でなければ IllegalArgumentException を投げる。
-     */
-    public void enqueueMetricReadback(NDArray metrics) {
-      if (metricEvent != null) {
-        throw new IllegalStateException("A metric readback is already pending");
-      }
-      if (metrics.getShape().dimension() != 1 || metrics.getDataType() != DataType.FLOAT32) {
-        throw new IllegalArgumentException(
-            "Metrics must be one-dimensional FLOAT32: "
-                + metrics.getShape()
-                + " "
-                + metrics.getDataType());
-      }
-      if (!(metrics instanceof PtNDArray pytorch) || !(manager() instanceof PtNDManager pinned)) {
-        throw new IllegalArgumentException("An asynchronous metric readback needs PyTorch arrays");
-      }
-      int count = Math.toIntExact(metrics.size());
-      if (metricBuffer == null || metricBuffer.size() < count) {
-        if (metricBuffer != null) {
-          metricBuffer.close();
-        }
-        metricBuffer = pinned.allocatePinned(count, DataType.FLOAT32);
-      }
-      metricEvent = pytorch.copyToPinnedBufferAsync(metricBuffer);
-      metricCount = count;
-    }
-
-    /** 出した指標の転送が終わるのを待って、値を読む。 */
-    public float[] awaitMetricReadback() {
-      if (metricEvent == null) {
-        throw new IllegalStateException("No metric readback is pending");
-      }
-      try {
-        metricEvent.synchronize();
-        float[] values = new float[metricCount];
-        metricBuffer
-            .getByteBuffer()
-            .duplicate()
-            .order(ByteOrder.nativeOrder())
-            .asFloatBuffer()
-            .get(values);
-        return values;
-      } finally {
-        closeMetricReadback();
-      }
-    }
-
-    /** 失敗したときに、まだ読んでいない指標の転送を捨てる。 */
-    public void closeMetricReadback() {
-      if (metricEvent == null) {
-        return;
-      }
-      try {
-        metricEvent.close();
-      } finally {
-        metricEvent = null;
-        metricCount = 0;
-      }
     }
 
     /** 計算が終わったことを確かめた後に呼ばれ、モデルの系列ごとに持つデバイスのリソースを解放する。 */
@@ -587,7 +513,7 @@ public class DataParallelGroup<L extends DataParallelGroup.Lane> implements Auto
 
     @Override
     public void close() {
-      Throwable failure = closeAfter(this::closeMetricReadback, null);
+      Throwable failure = null;
       if (stepCompletion != null) {
         try {
           stepCompletion.synchronize();
@@ -600,9 +526,6 @@ public class DataParallelGroup<L extends DataParallelGroup.Lane> implements Auto
         failure = closeAfter(transfer, failure);
       }
       failure = closeAfter(this::closeRuntime, failure);
-      if (metricBuffer != null) {
-        failure = closeAfter(metricBuffer, failure);
-      }
       if (stepCompletion != null) {
         failure = closeAfter(stepCompletion, failure);
         failure = closeAfter(parametersReady, failure);

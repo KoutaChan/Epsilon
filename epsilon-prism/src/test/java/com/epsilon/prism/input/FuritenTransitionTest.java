@@ -1,13 +1,13 @@
 package com.epsilon.prism.input;
 
 import static com.epsilon.mahjong.rules.Variant.TENHOU_3P;
+import static com.epsilon.prism.input.RowEncoder.action;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.mahjong.action.Action;
-import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
 import com.epsilon.prism.input.InputSchema.DiscardExact;
 import com.epsilon.prism.input.InputSchema.Furiten;
@@ -28,24 +28,9 @@ public class FuritenTransitionTest {
   private static final String NOTEN_B = "19m369p258s147p57z";
   private static final String NOTEN_C = "19m369p258s369s57z";
 
-  private final RowEncoder r = new RowEncoder(InputFormat.of(TENHOU_3P));
-
-  private Observation at(PlayedScene scene, int seat) {
-    return r.encode(scene.engine, scene.engine.decisions().slotOf(seat));
-  }
-
-  private static int action(Observation o, Action.Type type) {
-    for (int index = 0; index < o.legalActions(); index++) {
-      if (o.action(index).type() == type) {
-        return index;
-      }
-    }
-    throw new AssertionError("no " + type);
-  }
-
   /** 1 索と北のシャンポンで立直した席が、北をツモる。 */
-  @Test
-  public void aRiichiSeatThatTakesOutAWinningNorthIsNotFuriten() {
+  @Test(dataProvider = "generations", dataProviderClass = InputFormatTest.class)
+  public void aRiichiSeatThatTakesOutAWinningNorthIsNotFuriten(InputGeneration generation) {
     PlayedScene scene =
         PlayedScene.first(TENHOU_3P)
             .hand(0, "123p456p789s11s4z4z")
@@ -56,14 +41,14 @@ public class FuritenTransitionTest {
             .start();
     scene.play("0:RIICHI_TSUMOGIRI(C)");
     scene.passUntil(s -> s.turnOf(0));
-    assertNukiOfAWinningNorth(scene);
+    assertNukiOfAWinningNorth(scene, generation);
   }
 
   /**
    * 北を 1 枚抜いた後に 1 索と北のシャンポンで立直した席が、4 枚目の北をツモる。抜いた後の手は北を 4 枚とも持つので、待ちは 1 索だけになる。
    */
-  @Test
-  public void theFourthNorthTakenOutInRiichiIsNotFuritenEither() {
+  @Test(dataProvider = "generations", dataProviderClass = InputFormatTest.class)
+  public void theFourthNorthTakenOutInRiichiIsNotFuritenEither(InputGeneration generation) {
     PlayedScene scene =
         PlayedScene.first(TENHOU_3P)
             .hand(0, "123p456p789s11s4z4z")
@@ -76,15 +61,16 @@ public class FuritenTransitionTest {
     scene.play("0:NUKI");
     scene.play("0:RIICHI_TSUMOGIRI(C)");
     scene.passUntil(s -> s.turnOf(0));
-    assertNukiOfAWinningNorth(scene);
+    assertNukiOfAWinningNorth(scene, generation);
   }
 
   /**
    * 立直中の席 0 が、ツモ和了できる北を引いた手番を確かめる。天鳳の振聴は河の牌だけで見るので、北を抜く遷移は振聴にならず、ロンの見込みも
    * 残る。北を抜いても、エンジンはその席を振聴にしない。
    */
-  private void assertNukiOfAWinningNorth(PlayedScene scene) {
-    Observation o = at(scene, 0);
+  private static void assertNukiOfAWinningNorth(PlayedScene scene, InputGeneration generation) {
+    var r = new RowEncoder(InputFormat.of(TENHOU_3P, generation));
+    Observation o = r.at(scene, 0);
     action(o, Action.Type.TSUMO_AGARI);
     int transition = r.column(action(o, Action.Type.NUKI), ActionColumn.FIRST_TRANSITION);
     assertEquals(
@@ -96,7 +82,7 @@ public class FuritenTransitionTest {
     scene.play("0:NUKI");
     assertFalse(scene.engine.view(0).furiten(), "a north taken out is not in the river");
     assertTrue(scene.turnOf(0));
-    at(scene, 0);
+    r.at(scene, 0);
     assertEquals(r.round(RoundField.FURITEN_RIICHI), 0);
   }
 
@@ -104,9 +90,10 @@ public class FuritenTransitionTest {
    * 3 索と白のシャンポンのダマの手は、3 索のロンに役が無い。上家が 3 索を打つと合法手はポンと見送りだけになる。見送りの遷移の振聴は同巡の
    * 見逃しで、見送ると、エンジンも次の自分の打牌までその席を振聴にする。
    */
-  @Test(dataProvider = "variants", dataProviderClass = InputFormatTest.class)
-  public void passingAWinningTileWithoutYakuIsATemporaryFuriten(Variant variant) {
-    var row = new RowEncoder(InputFormat.of(variant));
+  @Test(dataProvider = "formats", dataProviderClass = InputFormatTest.class)
+  public void passingAWinningTileWithoutYakuIsATemporaryFuriten(InputFormat format) {
+    var variant = format.variant();
+    var row = new RowEncoder(format);
     PlayedScene scene = PlayedScene.first(variant).hand(0, NOTEN_B);
     if (variant == TENHOU_3P) {
       scene.hand(1, "111p456p789s33s55z").hand(2, NOTEN_C);
@@ -117,7 +104,7 @@ public class FuritenTransitionTest {
     scene.draws("3s").start();
     scene.play("0:DAHAI_TSUMOGIRI(3s)");
     assertEquals(scene.legal(1), List.of("PON(3s)", "PASS"));
-    Observation o = row.encode(scene.engine, scene.engine.decisions().slotOf(1));
+    Observation o = row.at(scene, 1);
     int transition = row.column(action(o, Action.Type.PASS), ActionColumn.FIRST_TRANSITION);
     assertEquals(
         row.transition(transition, TransitionField.FURITEN),
@@ -126,7 +113,7 @@ public class FuritenTransitionTest {
     scene.step();
     assertTrue(scene.engine.view(1).furiten(), "the engine puts the seat in furiten");
     assertTrue(scene.turnOf(1));
-    row.encode(scene.engine, scene.engine.decisions().slotOf(1));
+    row.at(scene, 1);
     assertEquals(row.round(RoundField.FURITEN_TEMPORARY), 1);
   }
 }

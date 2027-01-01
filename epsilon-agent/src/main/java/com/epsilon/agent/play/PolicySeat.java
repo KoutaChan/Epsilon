@@ -11,12 +11,12 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * agent の方策を卓の席に座らせる。打ち手の分布は方策が選んだ手だけを 1 にしたもので、価値は書かない。
+ * agent の方策を卓の席に座らせる。打ち手の分布は方策が選んだ手だけを 1 にする。
  *
  * <p>まとめて推論する方策では、受付の区分、区分ごとの上限、予約、実行先の空きの判断を方策に任せる。卓が集めたバッチの記録を
  * 送り出し用のバッチにコピーして、方策に選ばせる。その場で答える方策は、進行のスレッドで問い合わせの記録から手を選ぶ。
  */
-public final class PolicySeat implements TableSeat<Query> {
+public final class PolicySeat implements TableSeat {
 
   /** 送り出し用のバッチを確保するときに見込む、1 行あたりの {@code long} の数。 */
   private static final int LONGS_PER_ROW = 64;
@@ -30,11 +30,6 @@ public final class PolicySeat implements TableSeat<Query> {
   public PolicySeat(Policy policy) {
     this.policy = Objects.requireNonNull(policy, "policy");
     readers = ThreadLocal.withInitial(() -> new Observation(policy.variant()));
-  }
-
-  /** 結果の行に付ける名前。 */
-  public String label() {
-    return policy.label();
   }
 
   @Override
@@ -53,12 +48,6 @@ public final class PolicySeat implements TableSeat<Query> {
   @Override
   public int admission(Observation observation) {
     return policy instanceof BatchedPolicy batched ? batched.admission(observation) : 0;
-  }
-
-  /** 牌山の番号も方策に渡す。予約と実行には、方策が返した区分をそのまま使う。 */
-  @Override
-  public int admission(Observation observation, long wall) {
-    return policy instanceof BatchedPolicy batched ? batched.admission(observation, wall) : 0;
   }
 
   @Override

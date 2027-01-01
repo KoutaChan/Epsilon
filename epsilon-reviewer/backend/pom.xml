@@ -25,22 +25,10 @@
       <version>${project.version}</version>
       <scope>runtime</scope>
     </dependency>
-    <!-- PRISM の ModelFamily と、四人打ち・三人打ちの入力の形式。classic と同じく実行時に ServiceLoader で見つける。 -->
+    <!-- PRISM の ModelFamily。classic と同じく実行時に ServiceLoader で見つける。 -->
     <dependency>
       <groupId>com.epsilon</groupId>
       <artifactId>epsilon-prism</artifactId>
-      <version>${project.version}</version>
-      <scope>runtime</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.epsilon</groupId>
-      <artifactId>epsilon-prism-4p</artifactId>
-      <version>${project.version}</version>
-      <scope>runtime</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.epsilon</groupId>
-      <artifactId>epsilon-prism-3p</artifactId>
       <version>${project.version}</version>
       <scope>runtime</scope>
     </dependency>

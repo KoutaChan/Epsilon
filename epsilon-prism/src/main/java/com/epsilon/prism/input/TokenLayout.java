@@ -12,6 +12,8 @@ import java.util.Objects;
  * <p>列はフィールドの宣言の順に置き、繰り返しのあるフィールドは繰り返しの数だけ列を続ける。名前空間は列ごとの語彙の累積和で、列 c の値 v
  * は埋め込みの表の {@code columnOffsets()[c] + v} 行を引く。列にも名前空間にも、隙間や重なりはない。
  *
+ * <p>片方の入力の世代だけが持つフィールド（{@link FieldSpec.BoundedField#generation}）は、その世代の形式でだけ列を持つ。
+ *
  * <p>作った後は変わらないので、複数のスレッドから読んでよい。列を引くメソッドはメモリを割り当てない。
  *
  * @param <E> フィールドの enum
@@ -27,12 +29,16 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
   private final int[] columnVocabulary;
   private final int[] columnOffset;
   private final FieldSpec.Coding[] columnCoding;
+  private final int[] columnUnit;
   private final int tableSize;
 
-  private TokenLayout(Class<E> type, Variant variant) {
+  private TokenLayout(Class<E> type, Variant variant, InputGeneration generation) {
     this.type = Objects.requireNonNull(type, "type");
     fields = type.getEnumConstants();
-    present = Vocabulary.of(type, variant).constants();
+    present =
+        Vocabulary.of(type, variant).constants().stream()
+            .filter(field -> field.in(generation))
+            .toList();
     specs = new FieldSpec[fields.length];
     firstColumn = new int[fields.length];
     int columns = 0;
@@ -45,6 +51,7 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
     columnVocabulary = new int[columns];
     columnOffset = new int[columns];
     columnCoding = new FieldSpec.Coding[columns];
+    columnUnit = new int[columns];
     int column = 0;
     int offset = 0;
     for (E field : present) {
@@ -54,6 +61,7 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
         columnVocabulary[column] = spec.vocabulary();
         columnOffset[column] = offset;
         columnCoding[column] = spec.coding();
+        columnUnit[column] = spec.unit();
         offset = Math.addExact(offset, spec.vocabulary());
       }
     }
@@ -61,60 +69,47 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
   }
 
   /**
-   * フィールドの enum から配置を作る。
+   * フィールドの enum から、ルールと入力の世代の配置を作る。
    *
    * @param type フィールドの enum
    * @param <E> フィールドの enum
-   * @return 配置
    */
-  public static <E extends Enum<E> & FieldSpec.BoundedField> TokenLayout<E> of(
-      Class<E> type, Variant variant) {
-    return new TokenLayout<>(type, variant);
+  static <E extends Enum<E> & FieldSpec.BoundedField> TokenLayout<E> of(
+      Class<E> type, Variant variant, InputGeneration generation) {
+    return new TokenLayout<>(type, variant, generation);
   }
 
-  /**
-   * フィールドの enum を返す。
-   *
-   * @return フィールドの enum のクラス
-   */
+  /** フィールドの enum。 */
   public Class<E> type() {
     return type;
   }
 
+  /** この形式が持つフィールド。宣言の順。 */
   public List<E> fields() {
     return present;
   }
 
+  /** @throws IllegalArgumentException この形式に無いフィールド */
   public FieldSpec spec(E field) {
     var value = specs[field.ordinal()];
     if (value == null) throw new IllegalArgumentException("Absent input field: " + field);
     return value;
   }
 
-  /**
-   * 1 トークンの列の数を返す。
-   *
-   * @return 列の数
-   */
+  /** 1 トークンの列の数。 */
   public int width() {
     return columnVocabulary.length;
   }
 
-  /**
-   * 埋め込みの表の行の数（列ごとの語彙の和）を返す。
-   *
-   * @return 行の数
-   */
+  /** 埋め込みの表の行の数。列ごとの語彙の和。 */
   public int tableSize() {
     return tableSize;
   }
 
   /**
-   * 繰り返しのないフィールドの列を返す。
+   * 繰り返しのないフィールドの列。
    *
-   * @param field フィールド
-   * @return 列
-   * @throws IllegalArgumentException フィールドに繰り返しがあるとき（そのときは {@link #column(Enum, int)} を使う）
+   * @throws IllegalArgumentException フィールドに繰り返しがある。その時は {@link #column(Enum, int)} を使う
    */
   public int column(E field) {
     if (spec(field).repeats() != 1) {
@@ -124,76 +119,36 @@ public final class TokenLayout<E extends Enum<E> & FieldSpec.BoundedField> {
   }
 
   /**
-   * フィールドの何番目かの繰り返しの列を返す。
+   * フィールドの繰り返しの 1 つの列。
    *
-   * @param field フィールド
-   * @param index 繰り返しの番号（0 始まり）
-   * @return 列
+   * @param index 繰り返しの番号。0 から数える
    */
   public int column(E field, int index) {
     return firstColumn[field.ordinal()] + Objects.checkIndex(index, spec(field).repeats());
   }
 
-  /**
-   * フィールドの何番目かの繰り返しについて、埋め込みの表での先頭の行を返す。値 v は、この行 + v の行を引く。
-   *
-   * @param field フィールド
-   * @param index 繰り返しの番号（0 始まり）
-   * @return 表の行
-   */
-  public int offset(E field, int index) {
-    return columnOffset[column(field, index)];
-  }
-
-  /**
-   * 列ごとの語彙の写しを返す（ネットワークの表と推論カーネルの定数を作るときに使う）。
-   *
-   * @return 列の順の語彙
-   */
+  /** 列ごとの、値の種類の数。 */
   public int[] columnVocabularies() {
     return columnVocabulary.clone();
   }
 
-  /**
-   * 列の値の書き方を返す（ネットワークの表と推論カーネルの定数を作るときに使う）。
-   *
-   * @param column 列
-   * @return 書き方
-   */
+  /** 列の値の書き方。 */
   public FieldSpec.Coding coding(int column) {
     return columnCoding[column];
   }
 
-  /**
-   * 列ごとの名前空間の先頭の行の写しを返す（ネットワークの表と推論カーネルの定数を作るときに使う）。
-   *
-   * @return 列の順の表の行
-   */
+  /** 列の値の刻み（{@link FieldSpec#unit}）。数値として読む列は、値をこの数で割って読む。 */
+  public int unit(int column) {
+    return columnUnit[column];
+  }
+
+  /** 列ごとの、名前空間の先頭の行。値 v は、この行 + v の行を引く。 */
   public int[] columnOffsets() {
     return columnOffset.clone();
   }
 
-  /**
-   * 1 トークン分の値（u8）が、どれも列の語彙の中にあるかを確かめる。行ごとに 1 回呼ぶ。
-   *
-   * @param values 値を並べた配列
-   * @param from このトークンの最初の列の添字
-   * @throws IllegalStateException 語彙の外の値があるとき
-   */
-  public void requireValid(byte[] values, int from) {
-    for (int column = 0; column < columnVocabulary.length; column++) {
-      int value = values[from + column] & 0xFF;
-      if (value >= columnVocabulary[column]) {
-        E field = fields[columnField[column]];
-        throw new IllegalStateException(
-            type.getSimpleName()
-                + "."
-                + field.name()
-                + "["
-                + (column - firstColumn[field.ordinal()])
-                + "] out of range: "
-                + value);
-      }
-    }
+  /** 列のフィールド。 */
+  public E field(int column) {
+    return fields[columnField[column]];
   }
 }

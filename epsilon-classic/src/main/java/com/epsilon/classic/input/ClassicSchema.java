@@ -74,12 +74,6 @@ public final class ClassicSchema {
   public static final int YAKU_CHUNKS =
       (ClassicVocabulary.Yaku.values().length + YAKU_CHUNK_BITS - 1) / YAKU_CHUNK_BITS;
 
-  /** 待ちの役をまとめた値の幅（14 ビットで表せる値の数 ＋ 1。0 はパディング）。 */
-  public static final int YAKU_CHUNK_VALUES = (1 << YAKU_CHUNK_BITS) + 1;
-
-  /** 待ちの種類の値の幅（種類の数 ＋ 1。0 はパディング）。 */
-  public static final int WAIT_TILE_VALUES = Tiles.KINDS + 1;
-
   /** 公開の履歴で、クエリの席（相対席）1 つに置くトークンの数（河と面子のトークンを合わせた数）。 */
   public static final int HISTORY_TOKENS = SEATS * (RIVER_TOKENS + MELD_TOKENS);
 

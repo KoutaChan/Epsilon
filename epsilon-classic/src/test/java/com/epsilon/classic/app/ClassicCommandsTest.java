@@ -1,5 +1,7 @@
 package com.epsilon.classic.app;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
+
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -7,7 +9,6 @@ import com.epsilon.agent.app.App;
 import com.epsilon.agent.learn.GrpTraining;
 import com.epsilon.agent.policy.ModelFamily;
 import com.epsilon.agent.policy.Policy;
-import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.runtime.Precision;
 import com.epsilon.agent.settings.Change;
@@ -26,7 +27,6 @@ import com.epsilon.classic.learn.KlLearningRate;
 import com.epsilon.classic.learn.SelfPlayLearner;
 import com.epsilon.classic.model.ClassicCheckpoint;
 import com.epsilon.grp.GrpCheckpoint;
-import com.epsilon.grp.GrpNetwork;
 import com.epsilon.grp.train.GrpSlice;
 import com.epsilon.grp.train.LogGames;
 import com.epsilon.grp.train.TrainingEnding;
@@ -260,8 +260,11 @@ public class ClassicCommandsTest {
       Assert.assertTrue(campaign.out().contains(expected), expected + " in " + campaign.out());
     }
     Ran champion = run("help", "champion");
-    for (String expected : List.of("--run", "--initial", "[champion]")) {
+    for (String expected : List.of("--run", "--initial", "classic settings change --run DIR")) {
       Assert.assertTrue(champion.out().contains(expected), expected + " in " + champion.out());
+    }
+    for (String invalid : List.of("[champion]", "--settings", "--preset", "--set")) {
+      Assert.assertFalse(champion.out().contains(invalid), invalid + " in " + champion.out());
     }
     Ran unknown = run("no-such");
     Assert.assertEquals(unknown.exit(), 2, unknown.toString());
@@ -457,7 +460,7 @@ public class ClassicCommandsTest {
       Assert.assertTrue(grpRun.number("half-epochs") <= 16, grpRun.toString());
       Assert.assertTrue(
           grpRun.number("trained") <= grpRun.number("frequency") + 1e-9, grpRun.toString());
-      Assert.assertTrue(GrpCheckpoint.read(grp) instanceof GrpNetwork);
+      Assert.assertEquals(GrpCheckpoint.read(grp).variant(), Variant.TENHOU_4P);
       Assert.assertFalse(grpRun.summary().containsKey("sha256"), grpRun.toString());
       Ran again = run("pretrain-grp", "--records", all.toString(), "--out", grp.toString());
       Assert.assertEquals(again.exit(), 2, again.toString());
@@ -501,8 +504,7 @@ public class ClassicCommandsTest {
       Assert.assertEquals(header.architecture(), Architecture.NANO);
       Assert.assertEquals(String.valueOf(header.step()), summary.get("steps"));
       Assert.assertTrue(Files.isRegularFile(root.resolve("nano" + Pretrain.REPORT_SUFFIX)));
-      try (Policy policy =
-          ModelFamily.of(Series.NANO).open(nano, VARIANT, PolicyOptions.defaults())) {
+      try (Policy policy = ModelFamily.of(Series.NANO).open(nano, VARIANT, CPU)) {
         Assert.assertEquals(policy.label(), "nano:nano");
       }
     } finally {
@@ -706,7 +708,7 @@ public class ClassicCommandsTest {
   }
 
   private static Ran run(String... args) {
-    Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+    Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     ListAppender<ILoggingEvent> appender = new ListAppender<>();
     appender.start();
     root.addAppender(appender);

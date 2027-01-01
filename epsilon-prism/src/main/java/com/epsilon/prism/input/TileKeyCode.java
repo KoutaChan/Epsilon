@@ -54,10 +54,6 @@ public final class TileKeyCode {
     return new CodeSpace<>(Digit.class, digit -> digit.radix(waitDigits));
   }
 
-  public int waitDigits() {
-    return space.radix(Digit.WAIT_CLASS);
-  }
-
   public int encode(int afterCount, boolean ukeire, int wait, boolean discarded) {
     return counts[afterCount]
         + waits[wait]

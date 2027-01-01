@@ -67,7 +67,7 @@ public final class App {
     Catalog catalog = Catalog.of(application);
     Invocation invocation;
     try {
-      invocation = Invocation.parse(args);
+      invocation = Invocation.parse(args, catalog);
     } catch (SettingsException invalid) {
       invalid.problems().forEach(log::error);
       return Exit.USAGE.code();
@@ -80,23 +80,14 @@ public final class App {
     }
     Catalog.Match match = catalog.find(invocation.words());
     if (match == null) {
-      String unknown = String.join(" ", invocation.words());
-      log.error(
-          "Unknown command {}{}; run '{} help' for the commands",
-          unknown,
-          Catalog.suggestion(
-              unknown,
-              catalog.entries().stream().map(Catalog.Entry::name).toList(),
-              " (did you mean ",
-              "?)"),
-          application.name());
+      log.error(catalog.unknownCommand(String.join(" ", invocation.words()), application.name()));
       return Exit.USAGE.code();
     }
     Catalog.Entry entry = match.entry();
     log.info(
         "Command started: {} {}",
         application.name(),
-        invocation.describe(match, Invocation.secretPatterns(application.schema(), entry)));
+        invocation.describe(entry, application.schema()));
     long started = System.nanoTime();
     Outcome outcome = execute(application, catalog, match, invocation, out, signals);
     out.flush();
@@ -123,7 +114,10 @@ public final class App {
       Record arguments = invocation.command(match, layers.sections());
       @SuppressWarnings("unchecked")
       Command<R> command = (Command<R>) arguments;
-      Context<R> context = new Invoked<>(application, entry.named().reads(), layers, out, signals);
+      Context<R> context = new Invoked<>(application, entry.reads(), layers, out, signals);
+      if (arguments instanceof Catalog.OptionalRun option && option.run() != null) {
+        context.requireNoLayers();
+      }
       return Objects.requireNonNull(command.run(context), "outcome");
     } catch (SettingsException invalid) {
       invalid.problems().forEach(log::error);
@@ -150,8 +144,13 @@ public final class App {
   private static Layers layers(
       Application<?> application, Catalog catalog, Invocation invocation, Catalog.Entry entry)
       throws IOException {
-    if (entry.named().reads() == Reads.RUN) {
+    if (entry.reads() == Reads.RUN) {
       if (invocation.hasLayers()) {
+        if (entry.type() == SettingsChange.class) {
+          throw new SettingsException(
+              List.of(
+                  "settings change takes --change and --apply, not --settings, --preset or --set"));
+        }
         throw new SettingsException(
             List.of(
                 "Use '"

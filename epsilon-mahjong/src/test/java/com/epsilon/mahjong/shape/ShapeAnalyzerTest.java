@@ -10,8 +10,8 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
- * 表を引く解析器を総当たり（{@code BruteShape}）と照合し、よく知られた手の待ち、三人打ちの萬子、受け入れも確かめる。共有の表
- * （{@link ShapeCache}）の値が解析器と同じことも確かめる。
+ * 表を引く解析器を総当たり（{@code BruteShape}）と照合し、よく知られた手の待ち、三人打ちの萬子、受け入れも確かめる。ブロックごとに
+ * 覚える表（{@link ShapeCache}）の結果が解析器と同じことも確かめる。
  */
 public class ShapeAnalyzerTest {
 
@@ -56,7 +56,7 @@ public class ShapeAnalyzerTest {
   public void improvingAndWaitsMatchBruteForce(Variant variant) {
     ShapeAnalyzer analyzer = new ShapeAnalyzer(variant);
     ShapeAnalyzer.Analysis analysis = new ShapeAnalyzer.Analysis();
-    ShapeCache cache = ShapeCache.shared(variant);
+    ShapeCache cache = new ShapeCache(variant);
     ShapeAnalyzer.Analysis remembered = new ShapeAnalyzer.Analysis();
     BruteShape brute = new BruteShape(variant.tiles());
     Random random = new Random(47 + variant.ordinal());
@@ -93,39 +93,22 @@ public class ShapeAnalyzerTest {
   }
 
   @Test(dataProvider = "variants")
-  public void sharedCacheMatchesAnalyzeAcrossThreadsAndOverwrites(Variant variant)
-      throws Exception {
+  public void cacheMatchesAnalyzeAfterOverwrites(Variant variant) {
     ShapeAnalyzer analyzer = new ShapeAnalyzer(variant);
-    ShapeCache cache = ShapeCache.shared(variant);
-    var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
-    try {
-      var futures = new java.util.ArrayList<java.util.concurrent.Future<?>>();
-      for (int thread = 0; thread < 8; thread++) {
-        long seed = 61 + 8L * variant.ordinal() + thread;
-        futures.add(
-            pool.submit(
-                () -> {
-                  Random random = new Random(seed);
-                  ShapeAnalyzer.Analysis expected = new ShapeAnalyzer.Analysis();
-                  ShapeAnalyzer.Analysis remembered = new ShapeAnalyzer.Analysis();
-                  // 表の位置の数より多い形を、全てのスレッドが同じ順で何度も引き、書き合いと上書きを起こす。
-                  for (int sample = 0; sample < 60_000; sample++) {
-                    Random hands = new Random(random.nextInt(200_000));
-                    int melds = hands.nextInt(Variant.MAX_MELDS + 1);
-                    HandShape hand =
-                        ShapeFixtures.shape(
-                            randomHand(
-                                hands, variant.tiles(), melds, sample, HandShape.MAX_SIZE - 1),
-                            melds);
-                    analyzer.analyze(hand, expected);
-                    cache.analyze(hand, remembered);
-                    assertSameAnalysis(remembered, expected, hand);
-                  }
-                }));
-      }
-      for (var future : futures) future.get();
-    } finally {
-      pool.shutdownNow();
+    ShapeCache cache = new ShapeCache(variant);
+    ShapeAnalyzer.Analysis expected = new ShapeAnalyzer.Analysis();
+    ShapeAnalyzer.Analysis remembered = new ShapeAnalyzer.Analysis();
+    Random random = new Random(61 + variant.ordinal());
+    // 表の位置の数より多いブロックを何度も引き、上書きした後も同じ結果になることを確かめる。
+    for (int sample = 0; sample < 400_000; sample++) {
+      Random hands = new Random(random.nextInt(100_000));
+      int melds = hands.nextInt(Variant.MAX_MELDS + 1);
+      HandShape hand =
+          ShapeFixtures.shape(
+              randomHand(hands, variant.tiles(), melds, sample, HandShape.MAX_SIZE - 1), melds);
+      analyzer.analyze(hand, expected);
+      cache.analyze(hand, remembered);
+      assertSameAnalysis(remembered, expected, hand);
     }
   }
 

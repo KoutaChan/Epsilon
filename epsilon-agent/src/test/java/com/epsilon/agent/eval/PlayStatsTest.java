@@ -138,7 +138,7 @@ public class PlayStatsTest {
   public void candidateRatesMatchARecount() {
     var recount = new Recount();
     var stats = new PlayStats(2);
-    try (var table = new TableLoop(new TableSettings(4, 2, 1000L, 4))) {
+    try (var table = new TableLoop(new TableSettings(4, 2, 1000L))) {
       var plan =
           ArenaTest.byGame(new Closed(new ArenaTest.Hashed(3)), new ArenaTest.Hashed(4), 16, 77, 0);
       Arena.play(

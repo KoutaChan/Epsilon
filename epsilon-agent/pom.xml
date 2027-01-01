@@ -17,6 +17,11 @@
     </dependency>
     <dependency>
       <groupId>com.epsilon</groupId>
+      <artifactId>epsilon-torch</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.epsilon</groupId>
       <artifactId>epsilon-mahjong</artifactId>
       <version>${project.version}</version>
     </dependency>

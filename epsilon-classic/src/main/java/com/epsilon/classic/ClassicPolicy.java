@@ -1,17 +1,16 @@
 package com.epsilon.classic;
 
 import ai.djl.Device;
-import ai.djl.engine.Engine;
 import ai.djl.engine.InferenceMode;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
-import ai.djl.pytorch.engine.PtEngine;
 import ai.djl.pytorch.engine.PtNDArray;
 import ai.djl.pytorch.engine.PtStream;
 import ai.djl.pytorch.engine.PtStreamScope;
 import ai.djl.training.ParameterStore;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.ObservationBatch;
+import com.epsilon.agent.policy.BatchCompletion;
 import com.epsilon.agent.policy.BatchedPolicy;
 import com.epsilon.agent.policy.Evaluation;
 import com.epsilon.agent.policy.InlinePolicy;
@@ -22,6 +21,7 @@ import com.epsilon.agent.runtime.InferenceDispatcher;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.input.Buckets;
 import com.epsilon.classic.input.Buckets.Bucket;
 import com.epsilon.classic.input.ClassicExtras;
@@ -341,9 +341,9 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
      * @throws IllegalStateException 予約を渡し済みか、方策が閉じているとき
      */
     @Override
-    public CompletableFuture<Void> choose(
+    public BatchCompletion choose(
         ObservationBatch batch, int[] chosen, DecisionInferenceIngress reservation) {
-      return submit(batch, new Greedy(chosen), reservation);
+      return new BatchCompletion(submit(batch, new Greedy(chosen), reservation));
     }
 
     /**
@@ -356,9 +356,9 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
      *     合わない
      * @throws IllegalStateException 渡し済みの予約か、閉じた方策
      */
-    public CompletableFuture<Void> probabilities(
+    public BatchCompletion probabilities(
         ObservationBatch batch, float[][] probabilities, DecisionInferenceIngress reservation) {
-      return submit(batch, new Probabilities(probabilities), reservation);
+      return new BatchCompletion(submit(batch, new Probabilities(probabilities), reservation));
     }
 
     /** バッチを推論して答えを書く。予約は方策が受け取り、受け付けないバッチでは予約を返してから例外を投げる。 */
@@ -420,8 +420,9 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
       }
       Throwable failure = null;
       if (registration != null) {
-        failure = closeAfter(registration, failure);
-        failure = closeAfter(lease, failure);
+        registration.close();
+        // GPU が使い終えたと確かめられなければ、ここで例外になる。まだ読み書きされているかもしれないので、以下は解放しない。
+        lease.close();
         failure = closeAfter(this::closeRegions, failure);
         failure = closeAfter(this::closeStreams, failure);
         if (ownsRuntime) {
@@ -475,35 +476,16 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
       }
     }
 
-    /** エンコードのスレッドで入力を書き、予約した容量でバッチを GPU へ出す。書けなければ予約を返す。 */
+    /**
+     * エンコードのスレッドで入力を書き、予約した容量でバッチを GPU へ出す。書けなければ、受付から失敗を知らせる。容量を数えない予約のように、
+     * 受付の予約でなければ、書かずに IllegalArgumentException で完了する。
+     */
     private CompletableFuture<Void> run(
         DecisionInferenceIngress.Ownership ownership,
         ObservationBatch batch,
         Encoding encoding,
         int rows,
         Answer answer) {
-      CompletableFuture<Void> encoded;
-      try {
-        encoded = runtime.encodeRows(rows, (from, to) -> encode(batch, encoding, from, to));
-      } catch (RuntimeException | Error failure) {
-        releaseReservation(ownership, failure);
-        return CompletableFuture.failedFuture(failure);
-      }
-      return encoded
-          .handle(
-              (ignored, failure) -> {
-                if (failure != null) {
-                  releaseReservation(ownership, failure);
-                  return CompletableFuture.<Void>failedFuture(failure);
-                }
-                return dispatch(ownership, new Job(encoding, rows, answer));
-              })
-          .thenCompose(future -> future);
-    }
-
-    /** 予約を実行先へ移してバッチを出す。容量を数えない予約のように、受付の予約でなければ IllegalArgumentException で完了する。 */
-    private static CompletableFuture<Void> dispatch(
-        DecisionInferenceIngress.Ownership ownership, Job job) {
       if (!(ownership.move() instanceof InferenceDispatcher.Reservation<?, ?> route)) {
         return CompletableFuture.failedFuture(
             new IllegalArgumentException(
@@ -512,7 +494,21 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
       @SuppressWarnings("unchecked")
       InferenceDispatcher.Reservation<Job, Void> reservation =
           (InferenceDispatcher.Reservation<Job, Void>) route;
-      return reservation.submit(job);
+      try {
+        runtime
+            .encodeRows(rows, (from, to) -> encode(batch, encoding, from, to))
+            .whenComplete(
+                (ignored, failure) -> {
+                  if (failure == null) {
+                    reservation.submit(new Job(encoding, rows, answer));
+                  } else {
+                    reservation.fail(failure);
+                  }
+                });
+      } catch (RuntimeException | Error failure) {
+        reservation.fail(failure);
+      }
+      return reservation.result();
     }
 
     /** 渡されなかった予約を返す。返すときに出た例外は、先の失敗に付ける。 */
@@ -543,7 +539,7 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
     private synchronized PtStream stream(DecisionDevicePipeline.Slot slot) {
       PtStream stream = streams.get(slot);
       if (stream == null) {
-        stream = ((PtEngine) Engine.getEngine(PtEngine.ENGINE_NAME)).newStream(device);
+        stream = Torch.stream(device);
         streams.put(slot, stream);
       }
       return stream;
@@ -713,12 +709,6 @@ public abstract sealed class ClassicPolicy permits ClassicPolicy.Inline, Classic
       public long estimatedWorkUnits() {
         Bucket bucket = encoding.inputs.bucket();
         return (long) rows * bucket.actions() * bucket.transitions();
-      }
-
-      @Override
-      public DecisionDevicePipeline.BatchMetadata batchMetadata() {
-        return new DecisionDevicePipeline.BatchMetadata(
-            rows, maxBatch(Buckets.ordinal(encoding.inputs.bucket())));
       }
 
       /** 書いた入力をスロットのバッファにコピーする。バッファは、このスロットの前のバッチのコピーが終わるのを待ってから書かせる。 */

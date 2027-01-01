@@ -1,48 +1,61 @@
 package com.epsilon.grp.train;
 
+import com.epsilon.base.io.AtomicFiles;
 import com.epsilon.grp.GrpState;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.UTFDataFormatException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import java.util.zip.ZipException;
 
 /**
  * GameCohort を 1 つのファイル（gzip で圧縮）に読み書きする。中身は DataOutputStream（ビッグエンディアン）で次の順に並べる:
  *
  * <pre>
- * UTF Variant の名前  i32 コホート  UTF Φ の項目の id  i32 半荘の数
+ * UTF Variant の名前  i32 コホート  i32 半荘の数
  * 半荘ごと: i64 半荘 ID  u16 終局しなかった局末の数  （局末ごと: u8 次局  u16 本場  u16 供託の本数  i32 × S 点）  i32 × S 最終の点
  * </pre>
  *
- * バージョンの番号もマジックナンバーも持たない。読むときは最後の半荘の後もファイルの終わりまで読む。そのため途中で切れたファイルは、
- * gzip の CRC と長さの検査で拒まれる。書くときは一時ファイルに書いて fsync し、リネームで差し替える。
+ * 読むときは最後の半荘の後もファイルの終わりまで読む。そのため途中で切れたファイルは、gzip の CRC と長さの検査で拒まれる。書くときは
+ * 一時ファイルに書いて fsync し、リネームで差し替える。
  */
 public final class GameRecordCodec {
 
   private static final int MAX_UNSIGNED_BYTE = 0xFF;
   private static final int MAX_UNSIGNED_SHORT = 0xFFFF;
+  private static final int BUFFER = 1 << 16;
 
   private GameRecordCodec() {}
 
   /** u8・u16 のフィールドに収まらない値があれば IllegalArgumentException を投げ、ファイルは変えない。 */
   public static void write(Path file, GameCohort cohort) throws IOException {
-    CompressedRecords.write(file, out -> encode(out, cohort));
+    AtomicFiles.replace(
+        file,
+        stream -> {
+          try (var out =
+              new DataOutputStream(
+                  new BufferedOutputStream(new GZIPOutputStream(stream, BUFFER), BUFFER))) {
+            encode(out, cohort);
+          }
+        });
   }
 
   /** 読めないとき、途中で切れているとき、中身が卓として正しくないときは IOException を投げる。 */
   public static GameCohort read(Path file) throws IOException {
-    try (DataInputStream in =
+    try (var in =
         new DataInputStream(
             new BufferedInputStream(
-                new GZIPInputStream(Files.newInputStream(file), CompressedRecords.BUFFER),
-                CompressedRecords.BUFFER))) {
+                new GZIPInputStream(Files.newInputStream(file), BUFFER), BUFFER))) {
       GameCohort cohort = decode(in);
       if (in.read() != -1) {
         throw new IOException("Trailing bytes after the last game of " + file);
@@ -50,7 +63,7 @@ public final class GameRecordCodec {
       return cohort;
     } catch (EOFException truncated) {
       throw new IOException("Truncated game records " + file, truncated);
-    } catch (IllegalArgumentException malformed) {
+    } catch (ZipException | UTFDataFormatException | IllegalArgumentException malformed) {
       throw new IOException(
           "Malformed game records " + file + ": " + malformed.getMessage(), malformed);
     }
@@ -59,7 +72,6 @@ public final class GameRecordCodec {
   private static void encode(DataOutputStream out, GameCohort cohort) throws IOException {
     out.writeUTF(cohort.variant().name());
     out.writeInt(cohort.cohort());
-    out.writeUTF(cohort.phiId());
     out.writeInt(cohort.games().size());
     for (GameRecord game : cohort.games()) {
       out.writeLong(game.gameId());
@@ -83,7 +95,6 @@ public final class GameRecordCodec {
   private static GameCohort decode(DataInputStream in) throws IOException {
     Variant variant = Variant.valueOf(in.readUTF());
     int cohort = in.readInt();
-    String phiId = in.readUTF();
     int count = in.readInt();
     if (count < 0) {
       throw new IllegalArgumentException("Negative game count " + count);
@@ -102,7 +113,7 @@ public final class GameRecordCodec {
       }
       games.add(new GameRecord(variant, gameId, handEnds, scores(in, variant)));
     }
-    return new GameCohort(variant, cohort, phiId, games);
+    return new GameCohort(variant, cohort, games);
   }
 
   private static int[] scores(DataInputStream in, Variant variant) throws IOException {

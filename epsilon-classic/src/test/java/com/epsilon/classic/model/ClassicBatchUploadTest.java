@@ -4,14 +4,13 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertThrows;
 
 import ai.djl.Device;
-import ai.djl.engine.Engine;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
-import ai.djl.pytorch.engine.PtEngine;
 import ai.djl.pytorch.engine.PtStream;
 import com.epsilon.agent.runtime.PinnedUploads;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.input.Buckets;
 import com.epsilon.classic.input.Buckets.Bucket;
@@ -30,7 +29,7 @@ import org.testng.annotations.Test;
 /**
  * ページ固定のバッファを通して送った行のバッチが、Java の配列からそのままデバイスに作った配列と、型・形・バイトで同じになることを確かめる。
  * どの tensor も、先頭から使う行の数までを比べる。同じバッファを、形と区分の違う入力で使い回しても、前のバッチは変わらない。GPU の
- * グループ（rocm）では、同期の写しと非同期の写しの両方を確かめる。
+ * グループ（gpu）では、同期の写しと非同期の写しの両方を確かめる。
  */
 public class ClassicBatchUploadTest {
 
@@ -47,7 +46,7 @@ public class ClassicBatchUploadTest {
 
   @Test
   public void sendMatchesThePlainCopy() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       List<Sent> sent = new ArrayList<>();
       for (Architecture architecture : Architecture.values()) {
@@ -67,7 +66,7 @@ public class ClassicBatchUploadTest {
 
   @Test
   public void rowsOutsideTheInputsAreRefused() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       ClassicInputs inputs = filled(Architecture.NANO, SMALLEST, 5);
       assertThrows(
@@ -80,7 +79,7 @@ public class ClassicBatchUploadTest {
 
   @Test
   public void aTensorOfTheOtherArchitectureIsRefused() {
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu());
+    try (NDManager manager = Torch.cpu();
         PinnedUploads uploads = PinnedUploads.on(manager)) {
       ClassicBatch nano =
           ClassicBatch.send(manager, uploads, filled(Architecture.NANO, SMALLEST, 7), 1);
@@ -88,14 +87,14 @@ public class ClassicBatchUploadTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void bothCopiesMatchThePlainCopyOnTheGpu() {
-    if (Engine.getEngine(PtEngine.ENGINE_NAME).getGpuCount() == 0) {
+    if (Torch.engine().getGpuCount() == 0) {
       throw new SkipException("no GPU");
     }
     Device gpu = Device.gpu(0);
-    PtStream stream = ((PtEngine) Engine.getEngine(PtEngine.ENGINE_NAME)).newStream(gpu);
-    try (NDManager manager = NDManager.newBaseManager(gpu);
+    PtStream stream = Torch.engine().newStream(gpu);
+    try (NDManager manager = Torch.manager(gpu);
         PinnedUploads uploads = PinnedUploads.on(manager);
         PinnedUploads region = PinnedUploads.on(manager)) {
       List<Sent> sent = new ArrayList<>();

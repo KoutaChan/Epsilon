@@ -9,6 +9,11 @@ export const REWARD_FORMATS = {
     name: "replay.lossUnitTenhouPt",
   },
   RANK: { digits: 3, unit: "replay.unitRank", name: "replay.lossUnitRank" },
+  POINTS: {
+    digits: 2,
+    unit: "replay.unitPoints",
+    name: "replay.lossUnitPoints",
+  },
 } as const satisfies Record<
   RewardUnit,
   { digits: number; unit: MessageKey; name: MessageKey }

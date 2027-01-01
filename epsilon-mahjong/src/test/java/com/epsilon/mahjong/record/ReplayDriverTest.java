@@ -6,6 +6,7 @@ import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
 import com.epsilon.mahjong.engine.RuleWorkspace;
 import com.epsilon.mahjong.rules.EndKind;
+import com.epsilon.mahjong.rules.RoundFixtures;
 import com.epsilon.mahjong.rules.RoundOutcome;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
@@ -26,7 +27,7 @@ public class ReplayDriverTest {
       new RoundStart(VARIANT, 7, 0, 0, new int[] {24_000, 29_000, 23_000, 24_000});
 
   /** 三人打ちの東 1 局（親は席 0）。 */
-  private static final RoundStart SANMA_EAST_ONE = RoundStart.first(Variant.TENHOU_3P);
+  private static final RoundStart SANMA_EAST_ONE = RoundFixtures.first(Variant.TENHOU_3P);
 
   @DataProvider
   public static Object[][] variants() {
@@ -126,7 +127,7 @@ public class ReplayDriverTest {
   @Test
   public void theEngineDiscardsTheCopyTheRecordDiscards() {
     RoundBuilder builder =
-        new RoundBuilder(RoundStart.first(VARIANT))
+        new RoundBuilder(RoundFixtures.first(VARIANT))
             .hand(0, "33m147m258p369s12z")
             .hand(1, "19m147p258s369s34z")
             .hand(2, "28m369p147s258s36z")

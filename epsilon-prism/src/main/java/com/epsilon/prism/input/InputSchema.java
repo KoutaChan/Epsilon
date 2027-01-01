@@ -7,7 +7,7 @@ import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
 import com.epsilon.mahjong.engine.TurnEvent;
-import com.epsilon.mahjong.rules.RankUtility;
+import com.epsilon.mahjong.rules.AbortiveDraw;
 import com.epsilon.mahjong.rules.RuleFlag;
 import com.epsilon.mahjong.rules.Variant;
 import com.epsilon.mahjong.rules.VariantScoped;
@@ -20,7 +20,6 @@ import com.epsilon.prism.input.InputBlob.Composition;
 import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.TileSafety.Safety;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 
 /** ルールの入力フィールド、語彙、列の並びとキーの範囲。 */
@@ -33,23 +32,23 @@ public final class InputSchema {
   /** この手で和了するときの翻のフィールドで、この値（数え役満）以上を同じ値にまとめる。 */
   public static final int HAN_SATURATION = 13;
 
-  /** 終局の効用と、待ちの射影に使う効用。 */
-  public static final RankUtility UTILITY = RankUtility.TENHOU;
-
   /** 点差と得点のフィールドを割る数（1 万点）。 */
   private static final float POINT_SCALE = 10_000f;
 
   /** 生きた枚数のフィールドを割る数。 */
   private static final float LIVE_TILE_SCALE = 16f;
 
-  public static final InputFormat FOUR_PLAYER = new InputFormat(Variant.TENHOU_4P, Set.of());
-  public static final InputFormat THREE_PLAYER = new InputFormat(Variant.TENHOU_3P, Set.of());
+  /** 牌のトークンに段階で書く生きた枚数の刻み（数値の列のスケールと同じ）。 */
+  private static final int LIVE_TILE_UNIT = 16;
 
-  /** ルールの基本入力形式を返す。 */
-  public static InputFormat of(Variant variant) {
+  /** 牌のトークンに段階で書く確率の刻みの数（確率 1 がこの段階になる）。 */
+  static final int PROBABILITY_LEVELS = 128;
+
+  /** イベントの位置の数値を割る数。{@link InputFormat#maxEvents} 以上。 */
+  static int eventCapacity(Variant variant) {
     return switch (variant) {
-      case TENHOU_4P -> FOUR_PLAYER;
-      case TENHOU_3P -> THREE_PLAYER;
+      case TENHOU_4P -> 128;
+      case TENHOU_3P -> 96;
     };
   }
 
@@ -64,33 +63,29 @@ public final class InputSchema {
   public sealed interface CategoryField extends BoundedField
       permits RoundField, SeatField, TileField, EventField, TransitionField {}
 
-  /** BF16 で送る数値のフィールド。値は scale で割ってから丸める。 */
-  public sealed interface ScalarField extends InputFormat.Scalar
+  /** BF16 で送る数値のフィールド。値は {@link #scale} で割ってから丸める。領域の {@link #ordinal} 番目の列に書く。 */
+  public sealed interface ScalarField
       permits RoundScalar, SeatScalar, EventScalar, TransitionScalar {
 
-    @Override
-    default Tensor tensor() {
-      return switch (this) {
-        case RoundScalar round -> Tensor.ROUND_SCALAR;
-        case SeatScalar seat -> Tensor.SEAT_SCALAR;
-        case EventScalar event -> Tensor.EVENT_SCALAR;
-        case TransitionScalar transition -> Tensor.TRANSITION_SCALAR;
-      };
-    }
+    /** フィールドの領域。 */
+    Tensor tensor();
+
+    int ordinal();
+
+    /** 値を割る数。 */
+    float scale(Variant variant);
   }
 
-  /** FP32 のままヘッドへ渡す厳密なフィールド（打牌の値のヘッドとゲートのヘッドが読む）。値は scale で割ってから送る。 */
-  public sealed interface ExactField extends InputFormat.Exact
-      permits DiscardExact, WinExact, RiichiExact {
+  /** FP32 のまま送る厳密なフィールド。値は {@link #scale} で割ってから送る。 */
+  public sealed interface ExactField permits DiscardExact, WinExact, RiichiExact {
 
-    @Override
-    default Tensor tensor() {
-      return switch (this) {
-        case DiscardExact discard -> Tensor.DISCARD_EXACT;
-        case WinExact win -> Tensor.ACTION_EXACT;
-        case RiichiExact riichi -> Tensor.ACTION_EXACT;
-      };
-    }
+    /** フィールドの領域。{@link Tensor#DISCARD_EXACT} か {@link Tensor#ACTION_EXACT}。 */
+    Tensor tensor();
+
+    int ordinal();
+
+    /** 値を割る数。 */
+    float scale();
   }
 
   public enum Wind implements Scoped {
@@ -150,6 +145,43 @@ public final class InputSchema {
     }
   }
 
+  /** 打牌が通ったら起きる途中流局。そのルールにある途中流局だけが語彙に入る。 */
+  public enum PassedAbort implements Scoped {
+    FOUR_WINDS(AbortiveDraw.FOUR_WINDS),
+    FOUR_RIICHI(AbortiveDraw.FOUR_RIICHI),
+    FOUR_KANS(AbortiveDraw.FOUR_KANS);
+
+    private final AbortiveDraw draw;
+
+    PassedAbort(AbortiveDraw draw) {
+      this.draw = draw;
+    }
+
+    /**
+     * 途中流局から値を返す。
+     *
+     * @param draw 途中流局（無ければ null）
+     * @return 値。途中流局が無ければ null
+     * @throws IllegalArgumentException 打牌が通って起きる途中流局でないとき
+     */
+    public static PassedAbort of(AbortiveDraw draw) {
+      if (draw == null) {
+        return null;
+      }
+      for (PassedAbort abort : values()) {
+        if (abort.draw == draw) {
+          return abort;
+        }
+      }
+      throw new IllegalArgumentException(draw + " does not follow a passed discard");
+    }
+
+    @Override
+    public boolean in(Variant variant) {
+      return variant.aborts(draw);
+    }
+  }
+
   /** 待ち牌の分類（その遷移の立直の状態でロンしたときの翻、裏なし）。待ちでない牌は、牌のキーのコードでこの桁を 0 にする。 */
   public enum WaitClass {
     /** ツモでしか和了できない。 */
@@ -162,8 +194,8 @@ public final class InputSchema {
     HAN_6_PLUS
   }
 
-  /** 価値グラフでの手の扱い。北抜きは北を抜くルールに限る。 */
-  public enum ActionRole implements InputFormat.Role, Scoped {
+  /** 手の扱い。{@link Composition} が、V2 と V3 のモデルでの価値の組み立て方を決める。 */
+  public enum ActionRole implements Scoped {
     /** 打牌（値は打牌の値のヘッドが出す）。 */
     DISCARD(false, Composition.DISCARD_VALUE, false),
     /** 立直（同じ牌 x をダマで切る手を基準にしたゲート）。 */
@@ -191,17 +223,16 @@ public final class InputSchema {
       this.endsHand = endsHand;
     }
 
-    @Override
+    /** ゲートのヘッドが値を出す手なら true。 */
     public boolean gate() {
       return gate;
     }
 
-    @Override
     public Composition composition() {
       return composition;
     }
 
-    @Override
+    /** 局の終わり方が手で決まる（和了・九種九牌）なら true。 */
     public boolean endsHand() {
       return endsHand;
     }
@@ -340,15 +371,15 @@ public final class InputSchema {
     NUKI(v -> FieldSpec.count(Tiles.COPIES)),
     DISCARDS(v -> FieldSpec.count(v.maxDiscards())),
     /** 公開の役牌の刻子・槓子の翻の和。 */
-    OPEN_YAKUHAI_HAN(v -> FieldSpec.count(Limits.MAX_OPEN_YAKUHAI_HAN)),
+    OPEN_YAKUHAI_HAN(v -> FieldSpec.count(Limits.MAX_OPEN_YAKUHAI_HAN), InputGeneration.V2),
     /** 副露の色（1 つの色と字牌だけのとき。混ざれば 0）。 */
-    OPEN_SUIT(v -> oneOf(OpenSuit.class, v)),
+    OPEN_SUIT(v -> oneOf(OpenSuit.class, v), InputGeneration.V2),
     /** 副露があり、全て断么と両立する。 */
-    OPEN_TANYAO(v -> FieldSpec.flag()),
+    OPEN_TANYAO(v -> FieldSpec.flag(), InputGeneration.V2),
     /** 副露があり、全て刻子か槓子。チーの無いルールでは副露の数で決まるので持たない。 */
-    OPEN_TRIPLETS(v -> FieldSpec.flag()),
+    OPEN_TRIPLETS(v -> FieldSpec.flag(), InputGeneration.V2),
     /** 副露のドラ（表ドラと赤）。 */
-    OPEN_DORA(v -> FieldSpec.count(Limits.maxDora(v))),
+    OPEN_DORA(v -> FieldSpec.count(Limits.maxDora(v)), InputGeneration.V2),
     /** 流し満貫の形が残っている。 */
     NAGASHI(v -> FieldSpec.flag()),
     /** 自分がこの席からの直撃のロンで、この席を抜くのに要る格（自分の席は 0）。 */
@@ -363,9 +394,20 @@ public final class InputSchema {
     PASSED_BY_TSUMO(v -> oneOf(PassGrade.class, v));
 
     private final Function<Variant, FieldSpec> spec;
+    private final InputGeneration generation;
 
     SeatField(Function<Variant, FieldSpec> spec) {
+      this(spec, null);
+    }
+
+    SeatField(Function<Variant, FieldSpec> spec, InputGeneration generation) {
       this.spec = spec;
+      this.generation = generation;
+    }
+
+    @Override
+    public InputGeneration generation() {
+      return generation;
     }
 
     @Override
@@ -389,7 +431,8 @@ public final class InputSchema {
         v -> FieldSpec.ids(TileTokens.of(v).count()),
         (r, c) -> {
           for (int token = 0; token < r.tileCount; token++) c.id(token, token);
-        }),
+        },
+        InputGeneration.V2),
     /** 自分の手の枚数（ツモ牌を含む）。 */
     HAND(
         v -> FieldSpec.count(Tiles.COPIES),
@@ -438,9 +481,81 @@ public final class InputSchema {
     /** 今の手の形の待ち（13 枚の判断だけ）。 */
     CURRENT_WAIT(v -> FieldSpec.flag(), (r, c) -> c.flags(r, r.currentWaits)),
     /** 今の手の受け入れ（13 枚の判断だけ）。 */
-    CURRENT_UKEIRE(v -> FieldSpec.flag(), (r, c) -> c.flags(r, r.currentUkeire));
+    CURRENT_UKEIRE(v -> FieldSpec.flag(), (r, c) -> c.flags(r, r.currentUkeire)),
+    /** 数牌の数字（1〜9 の番号。字牌は 0）。 */
+    RANK(
+        v -> FieldSpec.ids(Tiles.SUIT_SIZE),
+        (r, c) -> {
+          for (int token = 0; token < r.tileCount; token++) {
+            int kind = r.tokens.kind(token);
+            if (Tiles.Group.of(kind).suited()) c.id(token, Tiles.number(kind));
+          }
+        },
+        InputGeneration.V4),
+    /** 牌の色（正準化した色の順の萬子・筒子・索子と、風牌、三元牌）。 */
+    SUIT(
+        v -> FieldSpec.ids(Tiles.Group.values().length),
+        (r, c) -> {
+          for (int token = 0; token < r.tileCount; token++)
+            c.id(token, Tiles.Group.of(r.tokens.kind(token)).ordinal());
+        },
+        InputGeneration.V4),
+    /** 字牌の種類。 */
+    HONOR(
+        v -> FieldSpec.ids(Tiles.KINDS - Tiles.TON),
+        (r, c) -> {
+          for (int kind = Tiles.TON; kind < Tiles.KINDS; kind++)
+            c.id(r.token(kind), kind - Tiles.TON);
+        },
+        InputGeneration.V4),
+    /** 各席の面子にこの牌があるか。チー・ポン・槓の印を 1 ビットずつ持ち、その上のビットに抜いた北の数を置く。 */
+    MELDS(
+        v -> FieldSpec.count(RowFacts.maxMeldValue(v.has(RuleFlag.NUKI))).times(v.seats()),
+        RowFacts::melds,
+        InputGeneration.V4),
+    /** 緑一色に使える牌。 */
+    GREEN(v -> FieldSpec.flag(), (r, c) -> c.flags(r, Tiles.GREEN), InputGeneration.V4),
+    /** 各相手の手が最後に変わってから、ほかの席が捨てた。 */
+    PASSED_SINCE_CHANGE(
+        v -> FieldSpec.flag().times(v.seats() - 1),
+        RowFacts::passedSinceChange,
+        InputGeneration.V4),
+    /**
+     * この牌を打った後の向聴。自分の手番で、打牌の候補がある牌の種類にだけ書く（ほかの牌は「無し」）。{@code DISCARD_} で始まる
+     * フィールドは、どれもその牌を立直せずに打つ遷移と同じ事実で、赤と赤でない牌の両方を打てる種類では赤でない方を書く。
+     */
+    DISCARD_SHANTEN(v -> FieldSpec.ids(Limits.MAX_SHANTEN + 1), InputGeneration.V4),
+    /** この牌を打った後の受け入れの種類の数。 */
+    DISCARD_UKEIRE_KINDS(v -> FieldSpec.count(TileTokens.of(v).count()), InputGeneration.V4),
+    /** この牌を打った後の待ちの種類の数。 */
+    DISCARD_WAIT_KINDS(v -> FieldSpec.count(Limits.MAX_WAIT_KINDS), InputGeneration.V4),
+    /** この牌を打った後の振聴。 */
+    DISCARD_FURITEN(v -> oneOf(Furiten.class, v), InputGeneration.V4),
+    /** この牌を打った後の手のドラの数。 */
+    DISCARD_DORA(v -> FieldSpec.count(Limits.maxDora(v)), InputGeneration.V4),
+    /** この牌を打つと聴牌になる。 */
+    DISCARD_TENPAI(v -> FieldSpec.flag(), InputGeneration.V4),
+    /** この牌を打って立直を宣言できる。 */
+    DISCARD_RIICHI(v -> FieldSpec.flag(), InputGeneration.V4),
+    /** この牌を打った後、1〜{@value ShapeAnalysis#DRAWS} ツモ以内に受け入れを引く確率。 */
+    DISCARD_HIT_WITHIN(
+        v -> FieldSpec.level(PROBABILITY_LEVELS, PROBABILITY_LEVELS).times(ShapeAnalysis.DRAWS),
+        InputGeneration.V4),
+    /** この牌を打った後の待ちの生きた枚数。 */
+    DISCARD_LIVE_WAITS(
+        v -> FieldSpec.level(Limits.MAX_WAIT_KINDS * Tiles.COPIES, LIVE_TILE_UNIT),
+        InputGeneration.V4),
+    /** この牌を打った後の、立直なしでロンに役がある待ちの生きた枚数。 */
+    DISCARD_LIVE_RON_YAKU_WAITS(
+        v -> FieldSpec.level(Limits.MAX_WAIT_KINDS * Tiles.COPIES, LIVE_TILE_UNIT),
+        InputGeneration.V4),
+    /** この牌を打った後の、立直なしでツモに役がある待ちの生きた枚数。 */
+    DISCARD_LIVE_TSUMO_YAKU_WAITS(
+        v -> FieldSpec.level(Limits.MAX_WAIT_KINDS * Tiles.COPIES, LIVE_TILE_UNIT),
+        InputGeneration.V4);
 
     private final InputColumn.Source source;
+    private final InputGeneration generation;
 
     @Override
     public InputColumn.Source source() {
@@ -450,8 +565,24 @@ public final class InputSchema {
     private final Function<Variant, FieldSpec> spec;
 
     TileField(Function<Variant, FieldSpec> spec, InputColumn.Source source) {
+      this(spec, source, null);
+    }
+
+    /** 行の事実からは書かず、ライターが遷移と一緒に書くフィールド。 */
+    TileField(Function<Variant, FieldSpec> spec, InputGeneration generation) {
+      this(spec, InputColumn.LATER, generation);
+    }
+
+    TileField(
+        Function<Variant, FieldSpec> spec, InputColumn.Source source, InputGeneration generation) {
       this.source = source;
       this.spec = spec;
+      this.generation = generation;
+    }
+
+    @Override
+    public InputGeneration generation() {
+      return generation;
     }
 
     @Override
@@ -460,154 +591,36 @@ public final class InputSchema {
     }
   }
 
-  /**
-   * イベントのトークン（公開の順に 0〜{@link Limits#MAX_EVENT_TOKENS} 個。バッチの 1 行に {@link InputFormat#eventCapacity} 個まで
-   * 入る）のフィールド。
-   */
-  public enum EventField implements InputColumn.Field, CategoryField {
-    KIND(
-        v -> oneOf(PublicEvent.class, v),
-        (r, c) -> {
-          for (int p = r.fromPosition; p < r.events.publicEvents(); p++) {
-            int e = r.events.entity(p);
-            c.value(p, e < 0 ? PublicEvent.DORA_INDICATOR : r.events.kind(e));
-          }
-        }),
+  /** イベントのトークン（公開の順に 0〜{@link InputFormat#maxEvents} 個）のフィールド。値は {@link EventColumns} が書く。 */
+  public enum EventField implements CategoryField {
+    KIND(v -> oneOf(PublicEvent.class, v)),
     /** イベントを起こした席（相対席）。 */
-    AUTHOR(
-        v -> FieldSpec.ids(v.seats()),
-        (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.id(r.events.position(e), r.events.author(e));
-        }),
-    /** 打牌・副露の最小牌・ドラ表示牌。基本形式は正準化した牌、公開順の形式は物理牌。 */
-    TILE(
-        v -> FieldSpec.ids(TileTokens.of(v).count()),
-        (r, c) -> {
-          for (int p = 0; p < r.events.publicEvents(); p++) c.id(p, r.eventTile(p));
-        },
-        (r, c) -> r.eventTiles(c, 0)),
+    AUTHOR(v -> FieldSpec.ids(v.seats())),
+    /** 打牌・副露の最小牌・ドラ表示牌。V2 は色を並べ替えた牌、V4 は元の牌。 */
+    TILE(v -> FieldSpec.ids(TileTokens.of(v).count())),
     /**
      * 打牌の牌が赤。ドラ表示のイベントでは 0 にし、表示牌の赤は牌のフィールドの UNSEEN_AKA が持つ。判断の記録は表示牌の赤を色ごとに
      * しか持たず、同じ色の 5 の表示牌が 2 枚あると、どちらが赤か決まらないため。
      */
-    AKA(
-        v -> FieldSpec.flag(),
-        (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.flag(r.events.position(e), r.events.aka(e));
-        }),
-    TSUMOGIRI(
-        v -> FieldSpec.flag(),
-        (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.flag(r.events.position(e), r.events.tsumogiri(e));
-        }),
-    RIICHI_DECLARATION(
-        v -> FieldSpec.flag(),
-        (r, c) -> {
-          for (int seats = r.events.declaredSeats(); seats != 0; seats &= seats - 1) {
-            int position = r.declaration[Integer.numberOfTrailingZeros(seats)];
-            if (position >= r.fromPosition) c.flag(position, true);
-          }
-        }),
-    /** この打牌を鳴いた相対席。公開順の形式では、鳴いた席を副露イベントに置く。 */
-    CALLED_BY(
-        v -> FieldSpec.ids(v.seats()),
-        (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.id(r.events.position(e), r.events.calledBy(e));
-        },
-        (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
-            int e = r.events.meldEntry(i);
-            switch (r.events.kind(e)) {
-              case CHI, PON, DAIMINKAN -> c.id(r.events.position(e), r.events.author(e));
-              default -> {}
-            }
-          }
-        }),
-    /** 副露で鳴いた牌。基本形式は正準化した牌、公開順の形式は物理牌。 */
-    CALLED_TILE(
-        v -> FieldSpec.ids(TileTokens.of(v).count()),
-        (r, c) -> {
-          for (int i = 0; i < r.events.meldEntries(); i++) {
-            int e = r.events.meldEntry(i);
-            Meld meld = r.events.meld(e);
-            c.id(r.events.position(e), r.token(meld.called()));
-          }
-        },
-        (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
-            int e = r.events.meldEntry(i);
-            Meld meld = r.events.meld(e);
-            c.id(r.events.position(e), r.tokens.token(meld.called()));
-          }
-        }),
+    AKA(v -> FieldSpec.flag()),
+    TSUMOGIRI(v -> FieldSpec.flag()),
+    RIICHI_DECLARATION(v -> FieldSpec.flag()),
+    /** 鳴いた相対席。V2 は鳴かれた打牌に、V4 は副露のイベントに書く。 */
+    CALLED_BY(v -> FieldSpec.ids(v.seats())),
+    /** 副露で鳴いた牌。V2 は色を並べ替えた牌、V4 は元の牌。 */
+    CALLED_TILE(v -> FieldSpec.ids(TileTokens.of(v).count())),
     /** 副露で鳴いた牌を出した席（相対席）。 */
-    SOURCE(
-        v -> FieldSpec.ids(v.seats()),
-        (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
-            int e = r.events.meldEntry(i);
-            Meld meld = r.events.meld(e);
-            if (meld.source() != Meld.RelativeSource.NONE)
-              c.id(r.events.position(e), meld.source().seat(r.events.author(e), r.seatCount));
-          }
-        }),
+    SOURCE(v -> FieldSpec.ids(v.seats())),
     /** 副露の赤の由来。 */
-    AKA_SOURCE(
-        v -> oneOf(Meld.AkaSource.class, v),
-        (r, c) -> {
-          for (int i = r.fromMeld; i < r.events.meldEntries(); i++) {
-            int e = r.events.meldEntry(i);
-            Meld meld = r.events.meld(e);
-            c.value(r.events.position(e), meld.aka());
-          }
-        }),
+    AKA_SOURCE(v -> oneOf(Meld.AkaSource.class, v)),
     /** 打った席の何打目か（打牌のイベントだけ）。 */
-    DISCARD_INDEX(
-        v -> FieldSpec.ids(v.maxDiscards()),
-        (r, c) -> {
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.id(r.events.position(e), r.events.discardIndex(e));
-        }),
+    DISCARD_INDEX(v -> FieldSpec.ids(v.maxDiscards())),
     /** イベントを起こした席が、この時点で立直している。 */
-    AUTHOR_IN_RIICHI(
-        v -> FieldSpec.flag(),
-        (r, c) -> {
-          if (r.events.declaredSeats() == 0) return;
-          for (int e = r.fromRecord; e < r.events.events(); e++) {
-            int declaration = r.events.riichiDeclaration(r.events.author(e));
-            c.flag(r.events.position(e), declaration >= 0 && declaration < e);
-          }
-        });
-
-    private final InputColumn.Source source;
-    private final InputColumn.Source publicOrder;
-
-    @Override
-    public InputColumn.Source source(InputFormat format) {
-      return format.has(InputFeature.PUBLIC_ORDER_EVENTS) ? publicOrder : source;
-    }
-
-    @Override
-    public InputColumn.Source source() {
-      return source;
-    }
+    AUTHOR_IN_RIICHI(v -> FieldSpec.flag());
 
     private final Function<Variant, FieldSpec> spec;
 
-    EventField(Function<Variant, FieldSpec> spec, InputColumn.Source source) {
-      this(spec, source, source);
-    }
-
-    EventField(
-        Function<Variant, FieldSpec> spec,
-        InputColumn.Source source,
-        InputColumn.Source publicOrder) {
-      this.publicOrder = publicOrder;
-      this.source = source;
+    EventField(Function<Variant, FieldSpec> spec) {
       this.spec = spec;
     }
 
@@ -617,7 +630,7 @@ public final class InputSchema {
     }
   }
 
-  /** 遷移（手を打った後の 1 局面。同じ手のうち代表でないものは、代表の遷移を指す）のフィールド。 */
+  /** 遷移（手を打った後の 1 局面）のフィールド。同じ牌の手出しとツモ切りは、V2 では 1 つの遷移を分け合い、V4 ではそれぞれの遷移を持つ。 */
   public enum TransitionField implements CategoryField {
     /** 手の種類（続き・文脈・元の席は、これと局のフィールドから決まるので持たない）。 */
     ACTION(v -> oneOf(Action.Type.class, v)),
@@ -654,12 +667,25 @@ public final class InputSchema {
     /** この手で和了するときの役満の倍率。 */
     WIN_YAKUMAN(v -> FieldSpec.count(ObservationSchema.MAX_YAKUMAN)),
     /** 立直して和了したときに開く裏ドラ表示の数。 */
-    URA_INDICATORS(v -> FieldSpec.count(Limits.MAX_INDICATORS));
+    URA_INDICATORS(v -> FieldSpec.count(Limits.MAX_INDICATORS)),
+    /** この手の打牌に誰もロンしなかったら起きる途中流局（打牌の無い手と、起きない手は 0）。 */
+    ABORTS(v -> oneOf(PassedAbort.class, v), InputGeneration.V4);
 
     private final Function<Variant, FieldSpec> spec;
+    private final InputGeneration generation;
 
     TransitionField(Function<Variant, FieldSpec> spec) {
+      this(spec, null);
+    }
+
+    TransitionField(Function<Variant, FieldSpec> spec, InputGeneration generation) {
       this.spec = spec;
+      this.generation = generation;
+    }
+
+    @Override
+    public InputGeneration generation() {
+      return generation;
     }
 
     @Override
@@ -669,73 +695,47 @@ public final class InputSchema {
   }
 
   /**
-   * 関係のバイアスを作る属性（トークンごとに u8 で、埋め込まない）。関係のバイアスの 7 つのクラス（{@code RelationClass}）はここから作る。
+   * Attention の関係のバイアスを作る属性（トークンごとに u8 で、埋め込まない）。イベントのトークンの値は {@link EventColumns} が書く。
    *
    * <p>牌と安全度は、牌・イベントのフィールドにもある。トークンの型によらず同じ列から関係のクラスを作れるように、ここにも重ねて置く。
    */
   public enum RelationAttribute implements InputColumn.Field {
-    /** 牌・イベントの牌番号。基本形式は正準化した牌、公開順の形式は物理牌。 */
+    /** 牌・イベントの牌の番号。V2 は色を並べ替えた牌、V4 は元の牌。 */
     TILE(
         v -> FieldSpec.ids(TileTokens.of(v).count()),
         (r, c) -> {
-          for (int tile = 0; tile < r.tileCount; tile++) c.id(r.firstTile + tile, tile);
-          for (int p = 0; p < r.events.publicEvents(); p++) c.id(r.firstEvent + p, r.eventTile(p));
-        },
-        (r, c) -> {
-          for (int t = 0; t < r.tileCount; t++)
-            c.id(r.firstTile + t, r.tokens.token(r.physicalOf[t]));
-          r.eventTiles(c, r.firstEvent);
+          for (int t = 0; t < r.tileCount; t++) c.id(r.firstTile + t, r.eventTile(r.physicalOf[t]));
         }),
     /** トークンの席（相対席）。席のトークンではその席、イベントのトークンではイベントを起こした席。 */
     OWNER(
         v -> FieldSpec.ids(v.seats()),
         (r, c) -> {
           for (int seat = 0; seat < r.seatCount; seat++) c.id(r.firstSeat + seat, seat);
-          for (int e = r.fromRecord; e < r.events.events(); e++)
-            c.id(r.firstEvent + r.events.position(e), r.events.author(e));
         }),
     /** イベントの番号（局のトークンでは、今までのイベントの数）。 */
     EVENT(
         v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1) + 1),
-        (r, c) -> {
-          c.id(0, r.events.publicEvents());
-          for (int p = r.fromPosition; p < r.events.publicEvents(); p++) c.id(r.firstEvent + p, p);
-        }),
-    /** 席の立直宣言の位置。公開順の形式では、そのイベントまでに判明した位置を使う。 */
+        (r, c) -> c.id(0, r.events.publicEvents())),
+    /** 席の立直宣言の位置。V4 のイベントには、そのイベントまでに分かった位置を書く。 */
     OWNER_RIICHI_EVENT(
         v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1)),
         (r, c) -> {
-          if (r.events.declaredSeats() != 0) r.ownerEvents(c, r.declaration);
-        },
-        (r, c) -> {
-          if (r.events.declaredSeats() != 0) r.prefixEvents(c, true);
+          for (int seat = 0; seat < r.seatCount; seat++)
+            c.id(r.firstSeat + seat, r.declaration[seat]);
         }),
-    /** 席の最後の打牌の位置。公開順の形式では、そのイベントまでの最後の打牌を使う。 */
+    /** 席の最後の打牌の位置。V4 のイベントには、そのイベントまでの最後の打牌の位置を書く。 */
     OWNER_LAST_DISCARD_EVENT(
         v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1)),
-        (r, c) -> r.ownerEvents(c, r.lastDiscard),
-        (r, c) -> r.prefixEvents(c, false)),
-    /** つながるイベントの番号（鳴かれた打牌、加槓の元のポン、槓ドラを開いた槓）。 */
-    LINK(
-        v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1)),
         (r, c) -> {
-          if (r.events.meldEntries() == 0) return;
-          for (int p = r.fromPosition; p < r.events.publicEvents(); p++) {
-            int e = r.events.entity(p);
-            int link = e < 0 ? r.events.kanEvent(-1 - e) : r.events.link(e);
-            c.id(r.firstEvent + p, r.events.position(link));
-          }
+          for (int seat = 0; seat < r.seatCount; seat++)
+            c.id(r.firstSeat + seat, r.lastDiscard[seat]);
         }),
+    /** つながるイベントの番号（鳴かれた打牌、加槓の元のポン、槓ドラを開いた槓）。 */
+    LINK(v -> FieldSpec.ids((v.maxPublicEvents() + Limits.MAX_INDICATORS - 1)), InputColumn.LATER),
     /** 各相手に対する安全度（牌のトークン）。 */
     SAFETY(v -> oneOf(Safety.class, v).times(v.seats() - 1), (r, c) -> r.safety(c, r.firstTile));
 
     private final InputColumn.Source source;
-    private final InputColumn.Source publicOrder;
-
-    @Override
-    public InputColumn.Source source(InputFormat format) {
-      return format.has(InputFeature.PUBLIC_ORDER_EVENTS) ? publicOrder : source;
-    }
 
     @Override
     public InputColumn.Source source() {
@@ -745,14 +745,6 @@ public final class InputSchema {
     private final Function<Variant, FieldSpec> spec;
 
     RelationAttribute(Function<Variant, FieldSpec> spec, InputColumn.Source source) {
-      this(spec, source, source);
-    }
-
-    RelationAttribute(
-        Function<Variant, FieldSpec> spec,
-        InputColumn.Source source,
-        InputColumn.Source publicOrder) {
-      this.publicOrder = publicOrder;
       this.source = source;
       this.spec = spec;
     }
@@ -778,6 +770,11 @@ public final class InputSchema {
     }
 
     @Override
+    public Tensor tensor() {
+      return Tensor.ROUND_SCALAR;
+    }
+
+    @Override
     public float scale(Variant variant) {
       return variant.liveWall();
     }
@@ -799,6 +796,11 @@ public final class InputSchema {
     private final SeatValue source;
 
     @Override
+    public Tensor tensor() {
+      return Tensor.SEAT_SCALAR;
+    }
+
+    @Override
     public void write(RowFacts row, RowInputWriter out) {
       for (int seat = 0; seat < row.seatCount; seat++) {
         out.scalar(seat, this, source.value(row, seat));
@@ -818,8 +820,13 @@ public final class InputSchema {
 
   /** イベントの数値のフィールド。 */
   public enum EventScalar implements ScalarField, RowScalar {
-    /** 今からの距離。公開順の形式では先頭からの位置。 */
+    /** V2 は今からの距離、V4 は先頭からの位置。 */
     AGE;
+
+    @Override
+    public Tensor tensor() {
+      return Tensor.EVENT_SCALAR;
+    }
 
     @Override
     public void write(RowFacts row, RowInputWriter out) {
@@ -828,7 +835,7 @@ public final class InputSchema {
 
     @Override
     public float scale(Variant variant) {
-      return InputRules.of(variant).eventCapacity;
+      return eventCapacity(variant);
     }
   }
 
@@ -863,6 +870,11 @@ public final class InputSchema {
     }
 
     @Override
+    public Tensor tensor() {
+      return Tensor.TRANSITION_SCALAR;
+    }
+
+    @Override
     public float scale(Variant variant) {
       return scale;
     }
@@ -894,6 +906,11 @@ public final class InputSchema {
     DiscardExact(float scale, WaitProjection.Field projected) {
       this.projected = projected;
       this.scale = scale;
+    }
+
+    @Override
+    public Tensor tensor() {
+      return Tensor.DISCARD_EXACT;
     }
 
     @Override
@@ -952,6 +969,11 @@ public final class InputSchema {
     }
 
     @Override
+    public Tensor tensor() {
+      return Tensor.ACTION_EXACT;
+    }
+
+    @Override
     public float scale() {
       return scale;
     }
@@ -993,6 +1015,11 @@ public final class InputSchema {
      */
     public DiscardExact source() {
       return source;
+    }
+
+    @Override
+    public Tensor tensor() {
+      return Tensor.ACTION_EXACT;
     }
 
     @Override

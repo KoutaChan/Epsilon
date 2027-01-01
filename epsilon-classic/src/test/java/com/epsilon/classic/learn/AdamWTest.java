@@ -5,6 +5,7 @@ import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.training.optimizer.Optimizer;
 import ai.djl.training.tracker.Tracker;
+import com.epsilon.base.torch.Torch;
 import java.util.List;
 import java.util.Random;
 import org.testng.Assert;
@@ -21,7 +22,7 @@ public class AdamWTest {
 
   @Test(groups = "native")
   public void updatesLikeDjlAndResumesFromItsState() {
-    try (NDManager manager = NDManager.newBaseManager("PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       Random random = new Random(7);
       Shape[] shapes = {new Shape(3, 4), new Shape(5)};
       float[][] start = new float[shapes.length][];

@@ -1,23 +1,13 @@
 package com.epsilon.agent.play;
 
-/**
- * 系列が卓に差し込む処理。卓は半荘の主経路を作るたびに、経路の処理（{@link RunHooks}）を 1 つ作らせる。写しと分岐の処理は、親の
- * 経路の処理が作って {@link Run#fork} に渡す。
- *
- * @param <Q> 問い合わせの型
- */
-public interface TableHooks<Q extends Query> {
+/** 半荘ごとの処理と、始めてよい半荘の数を決める。 */
+public interface TableHooks {
 
-  /**
-   * 半荘の主経路の処理を作る。主経路を作った進行のスレッドで、最初の判断の時点へ進める前に 1 度呼ぶ。
-   *
-   * @param run 主経路（半荘だけが決まっている）
-   */
-  RunHooks<Q> main(Run<Q> run);
+  TableHooks PLAIN = new TableHooks() {};
 
-  /** 系列の受け取り先の書き込みが遅れていて、新しい半荘を始めないなら true。走っている半荘があるときだけ効く。ドライバのスレッドで呼ぶ。 */
-  default boolean backlogged() {
-    return false;
+  /** 最初の局を配る前に、半荘を始めるスレッドで 1 度呼ぶ。 */
+  default RunHooks forGame(GameKey game) {
+    return RunHooks.NONE;
   }
 
   /**
@@ -34,10 +24,5 @@ public interface TableHooks<Q extends Query> {
    */
   default int startable() {
     return Integer.MAX_VALUE;
-  }
-
-  /** 系列の処理を持たない卓（評価・牌譜）の処理。問い合わせは {@link Query} のままで、記録も分岐も作らない。 */
-  static TableHooks<Query> plain() {
-    return PlainHooks.HOOKS;
   }
 }

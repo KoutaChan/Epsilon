@@ -1,15 +1,20 @@
 package com.epsilon.agent.runtime;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
 import ai.djl.Device;
+import com.epsilon.agent.policy.PolicyOptions;
+import com.epsilon.agent.settings.InvalidSetting;
+import com.epsilon.base.torch.Torch;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicIntegerArray;
+import org.testng.Assert.ThrowingRunnable;
 import org.testng.annotations.Test;
 
-/** デバイス名の読み方と、GPU を使わないランタイムの動き（符号化のスレッドプール、受付の集計のログ、閉じ方）を確かめる。 */
+/** デバイス名の読み方と、GPU を使わないランタイムの動き（符号化のスレッドプール、閉じ方）を確かめる。 */
 public class NetworkRuntimeTest {
 
   @Test
@@ -23,7 +28,34 @@ public class NetworkRuntimeTest {
       expectThrows(IllegalArgumentException.class, () -> NetworkDevices.parse(names));
     }
     expectThrows(IllegalArgumentException.class, () -> new NetworkDevices(List.of()));
-    assertEquals(NetworkDevices.of(Device.cpu(), Device.cpu()).size(), 2);
+    assertEquals(new NetworkDevices(List.of(Device.cpu(), Device.cpu())).size(), 2);
+  }
+
+  @Test
+  public void inferenceValidatesTheSameDeviceNamesThatPoliciesOpen() {
+    var cpu = new InferenceSettings(List.of(" cpu "), Precision.FLOAT32, Kernels.EAGER, 8, 1, 1, 1);
+    assertEquals(PolicyOptions.of(cpu, 0).device(), "cpu");
+    var gpus =
+        new InferenceSettings(
+            List.of("gpu1 ", " gpu0"), Precision.FLOAT32, Kernels.EAGER, 8, 1, 1, 1);
+    assertEquals(gpus.devices(), List.of("gpu1", "gpu0"));
+    assertEquals(PolicyOptions.of(gpus, 1).device(), "gpu0");
+    for (var names : List.of(List.of("gpu0,gpu1"), List.of("gpu0", " gpu0 "))) {
+      expectThrows(
+          InvalidSetting.class,
+          () -> new InferenceSettings(names, Precision.FLOAT32, Kernels.EAGER, 8, 1, 1, 1));
+    }
+  }
+
+  @Test
+  public void aGpuThatPyTorchCannotSeeIsRefusedByName() {
+    int missing = Torch.engine().getGpuCount();
+    for (ThrowingRunnable open :
+        List.<ThrowingRunnable>of(
+            () -> Torch.manager(Device.gpu(missing)), () -> Torch.stream(Device.gpu(missing)))) {
+      var refused = expectThrows(IllegalArgumentException.class, open);
+      assertTrue(refused.getMessage().startsWith("gpu" + missing + " is not available"));
+    }
   }
 
   @Test
@@ -48,22 +80,9 @@ public class NetworkRuntimeTest {
   }
 
   @Test
-  public void aCpuRuntimeLogsAndClosesWithoutGpuResources() {
+  public void aCpuRuntimeClosesWithoutGpuResources() {
     NetworkRuntime runtime = new NetworkRuntime(1, 1, 1);
     expectThrows(IllegalArgumentException.class, () -> runtime.streams(Device.cpu()));
-    var admission =
-        new InferenceAdmission<String, String, Integer>(
-            1,
-            (owner, key) -> 1,
-            (owner, key) ->
-                DecisionInferenceIngress.Attempt.acquired(DecisionInferenceIngress.direct(owner)),
-            owner -> true);
-    admission.add("model", "shape", 1, 0);
-    admission.encodingFailed(admission.admit(0, false));
-    runtime.awaitInferenceIdle();
-    runtime.logInference(admission.metrics());
-    runtime.resetInferenceMetrics();
-    runtime.awaitIdle();
     runtime.close();
     runtime.close();
     expectThrows(IllegalStateException.class, () -> runtime.encodeRows(1, (from, to) -> {}));
@@ -71,10 +90,9 @@ public class NetworkRuntimeTest {
   }
 
   @Test
-  public void anInferenceRuntimeReportsItsCapacities() {
+  public void anInferenceRuntimeReportsItsSlots() {
     try (NetworkRuntime runtime = new NetworkRuntime(3, 2, 4)) {
       assertEquals(runtime.slots(), 2);
-      assertEquals(runtime.readyBatches(), 4);
     }
   }
 
@@ -85,9 +103,7 @@ public class NetworkRuntimeTest {
     expectThrows(IllegalStateException.class, () -> runtime.encodeRows(1, (from, to) -> {}));
     expectThrows(IllegalStateException.class, () -> runtime.lease(Device.gpu(0)));
     expectThrows(IllegalStateException.class, runtime::slots);
-    expectThrows(IllegalStateException.class, runtime::readyBatches);
     expectThrows(IllegalArgumentException.class, () -> runtime.streams(Device.cpu()));
-    runtime.awaitIdle();
     runtime.close();
     expectThrows(IllegalStateException.class, () -> runtime.streams(Device.gpu(0)));
   }

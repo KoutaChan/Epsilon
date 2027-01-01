@@ -46,8 +46,17 @@ public final class DecisionInferenceIngress {
       return new Attempt(Objects.requireNonNull(ingress, "ingress"), null);
     }
 
+    /** @param available 次に容量が空いたときに完了する通知。ほかの待ちと同じ物でよい */
     public static Attempt blocked(CompletableFuture<Void> available) {
       return new Attempt(null, Objects.requireNonNull(available, "available"));
+    }
+
+    /**
+     * 次に容量が空いたときに完了する通知。容量を取れたときは null。取り消しや時間切れがほかの待ちに及ばないように、呼ぶたびに新しい物を返す。
+     */
+    @Override
+    public CompletableFuture<Void> available() {
+      return available == null ? null : available.copy();
     }
 
     public boolean acquired() {

@@ -23,6 +23,7 @@ import com.epsilon.agent.run.JobRunner;
 import com.epsilon.agent.run.JobWork;
 import com.epsilon.agent.run.Jobs;
 import com.epsilon.agent.run.RunControl;
+import com.epsilon.agent.run.RunDirectory;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.RecordFile;
 import com.epsilon.mahjong.engine.Decisions;
@@ -44,6 +45,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import org.testng.annotations.Test;
 
@@ -176,34 +178,43 @@ public class DuelTest {
   }
 
   /** 1 つのジョブのディレクトリ。 */
-  record Home(Jobs jobs, String name, Path directory) {
+  record Home(RunDirectory run, Jobs jobs, String name) {
+
+    Path directory() {
+      return run.job(name);
+    }
+
+    RunControl control(BooleanSupplier signalled) {
+      return RunControl.open(run, null, signalled, null, RunControl.CHECK_INTERVAL);
+    }
 
     JobFile job() throws IOException {
       return jobs.read(name);
     }
 
     List<String> games() throws IOException {
-      return Files.readAllLines(directory.resolve(JobOutputs.GAMES));
+      return Files.readAllLines(directory().resolve(JobOutputs.GAMES));
     }
 
     List<String> looks() throws IOException {
-      return Files.readAllLines(directory.resolve(JobOutputs.LOOKS));
+      return Files.readAllLines(directory().resolve(JobOutputs.LOOKS));
     }
 
     DuelResult result() throws IOException {
-      return Jobs.result(directory, DuelResult.class);
+      return Jobs.result(directory(), DuelResult.class);
     }
 
     Path evaluations() {
-      return directory.getParent().getParent().resolve("evaluations.jsonl");
+      return run.report(RunDirectory.EVALUATIONS);
     }
   }
 
   private static Home create(Path root, String table, Table definition) throws IOException {
-    Jobs jobs = new Jobs(root.resolve("jobs"), root.resolve("evaluations.jsonl"));
+    RunDirectory run = new RunDirectory(root);
+    Jobs jobs = new Jobs(run.jobs(), run.report(RunDirectory.EVALUATIONS));
     JobFile job = JobFile.pending(1, table, 0, 1, RecordFile.tree(definition));
     assertTrue(jobs.create(job));
-    return new Home(jobs, job.name(), root.resolve("jobs").resolve(job.name()));
+    return new Home(run, jobs, job.name());
   }
 
   /**
@@ -217,7 +228,7 @@ public class DuelTest {
     Runner runner = first;
     for (int stop : stops) {
       RunControl control =
-          RunControl.detached(
+          home.control(
               () -> {
                 try {
                   return home.job().walls() >= stop;
@@ -240,8 +251,7 @@ public class DuelTest {
           StandardOpenOption.APPEND);
       runner = continuation;
     }
-    assertTrue(
-        home.jobs().run(home.job(), runner, RunControl.detached(() -> false)).isEmpty(), table);
+    assertTrue(home.jobs().run(home.job(), runner, home.control(() -> false)).isEmpty(), table);
     JobFile done = home.job();
     assertEquals(done.state(), JobFile.State.DONE, table + " " + done.reason());
     assertEquals(done.attempts(), stops.length + 1, table);
@@ -268,18 +278,18 @@ public class DuelTest {
   }
 
   private static TableLoop table() {
-    return new TableLoop(new TableSettings(64, 4, 1000L, 4));
+    return new TableLoop(new TableSettings(64, 4, 1000L));
   }
 
-  /** 四人打ちの 1v3 ＋ 3v1 で、精度の止め方（目標が 0 なので計画の牌山を全て打つ）。32 牌山を 8 牌山ごとに判定する。 */
-  private static Table precision() {
+  /** 四人打ちの 1v3 ＋ 3v1 で、32 牌山を 8 牌山ごとに判定する。 */
+  private static Table fourLooks() {
     return new Table(
         Variant.TENHOU_4P,
         3,
         5,
         Seating.EVERY_PLACEMENT,
         List.of("1v3", "3v1"),
-        new StopRule.Precision(0, 0.01, 8),
+        new StopRule.Test(new Sequential(0.01, 3, 8), 0, 0),
         32);
   }
 
@@ -289,18 +299,18 @@ public class DuelTest {
     Path root = Files.createTempDirectory("duel-continue");
     try (TableLoop table = table()) {
       Home straight =
-          duel(root.resolve("straight"), "straight", precision(), new Runner(table, 77), null);
+          duel(root.resolve("straight"), "straight", fourLooks(), new Runner(table, 77), null);
       // 続きの Runner は別の種で計画を決める。ただし計画は始めたときに書いてあるので、続きはそれを読み、同じ牌山を打つ
       Home stopped =
           duel(
               root.resolve("stopped"),
               "stopped",
-              precision(),
+              fourLooks(),
               new Runner(table, 77),
               new Runner(table, 78),
               8,
               24);
-      Home other = duel(root.resolve("other"), "other", precision(), new Runner(table, 78), null);
+      Home other = duel(root.resolve("other"), "other", fourLooks(), new Runner(table, 78), null);
 
       DuelResult expected = straight.result();
       assertEquals(expected.stopped(), Stopped.LIMIT);
@@ -318,8 +328,7 @@ public class DuelTest {
       String games =
           Files.readString(stopped.directory().resolve(JobOutputs.GAMES), StandardCharsets.UTF_8);
       Runner idle = new Runner(table, 77, false, UnaryOperator.identity());
-      assertTrue(
-          stopped.jobs().run(stopped.job(), idle, RunControl.detached(() -> false)).isEmpty());
+      assertTrue(stopped.jobs().run(stopped.job(), idle, stopped.control(() -> false)).isEmpty());
       assertEquals(
           Files.readString(stopped.directory().resolve(JobOutputs.GAMES), StandardCharsets.UTF_8),
           games);
@@ -588,7 +597,7 @@ public class DuelTest {
             5,
             Seating.EVERY_PLACEMENT,
             List.of("1v3", "3v1"),
-            new StopRule.Precision(0, 0.01, 8),
+            new StopRule.Test(new Sequential(0.01, 3, 8), 0, 0),
             64);
     try (TableLoop table = table()) {
       Home straight =
@@ -633,7 +642,7 @@ public class DuelTest {
             }
           };
       Home home = create(root.resolve("waiting"), "waiting", definition);
-      assertTrue(home.jobs().run(home.job(), waiting, RunControl.detached(() -> false)).isEmpty());
+      assertTrue(home.jobs().run(home.job(), waiting, home.control(() -> false)).isEmpty());
       assertEquals(home.job().state(), JobFile.State.DONE, home.job().reason());
       assertEquals(home.job().walls(), 64);
       assertTrue(
@@ -690,7 +699,7 @@ public class DuelTest {
       List<String> looks = home.looks();
 
       Runner idle = new Runner(table, 13, false, UnaryOperator.identity());
-      assertTrue(home.jobs().run(home.job(), idle, RunControl.detached(() -> false)).isEmpty());
+      assertTrue(home.jobs().run(home.job(), idle, home.control(() -> false)).isEmpty());
       JobFile again = home.job();
       assertEquals(again.state(), JobFile.State.DONE, again.reason());
       assertEquals(again.walls(), done.walls());
@@ -738,7 +747,7 @@ public class DuelTest {
     List<DuelSetup> setups =
         List.of(
             setup(new StopRule.Fixed(0.01), 12_288, outside),
-            setup(new StopRule.Precision(0.002, 0.01, 512), 4096, HEURISTIC),
+            setup(new StopRule.Fixed(0.01), 4096, HEURISTIC),
             setup(
                 new StopRule.Test(new Sequential(0.01, 3, 512), 0.02, 0.01),
                 4096,
@@ -765,7 +774,7 @@ public class DuelTest {
     // 済んだ決闘の結果も、木と JSON を通して同じ値に戻る
     Path root = Files.createTempDirectory("duel-records");
     try (TableLoop table = table()) {
-      DuelResult result = duel(root, "records", precision(), new Runner(table, 77), null).result();
+      DuelResult result = duel(root, "records", fourLooks(), new Runner(table, 77), null).result();
       assertEquals(
           RecordFile.read(DuelResult.class, RecordFile.json(result), "test").value(), result);
     } finally {
@@ -831,7 +840,10 @@ public class DuelTest {
     DuelSetup against8 = setup(new StopRule.Fixed(0.01), 4096, version("/runs/a", 8));
     assertTrue(
         against8.pairsWith(
-            setup(new StopRule.Precision(0.002, 0.01, 512), 2048, version("/runs/a", 8))));
+            setup(
+                new StopRule.Test(new Sequential(0.01, 3, 512), 0, 0),
+                2048,
+                version("/runs/a", 8))));
     assertFalse(against8.pairsWith(setup(new StopRule.Fixed(0.01), 4096, version("/runs/a", 9))));
     assertFalse(against8.pairsWith(setup(new StopRule.Fixed(0.01), 4096, version("/runs/b", 8))));
     assertFalse(against8.pairsWith(setup(new StopRule.Fixed(0.01), 4096, HEURISTIC)));
@@ -859,7 +871,7 @@ public class DuelTest {
         IllegalArgumentException.class,
         () ->
             Stopping.recorded(
-                new StopRule.Precision(0, 0.01, 8),
+                new StopRule.Test(new Sequential(0.01, 3, 8), 0, 0),
                 32,
                 new double[] {2.58, 2.58, Double.NaN, 2.58}));
     expectThrows(
@@ -891,7 +903,7 @@ public class DuelTest {
   public void openingRejectsARecordThatDoesNotFitThePlan() throws Exception {
     Path root = Files.createTempDirectory("duel-broken");
     try (TableLoop table = table()) {
-      Home home = duel(root, "broken", precision(), new Runner(table, 77), null);
+      Home home = duel(root, "broken", fourLooks(), new Runner(table, 77), null);
       DuelSetup setup = RecordFile.read(DuelSetup.class, home.job().plan()).value();
       List<String> games = home.games();
       List<String> looks = home.looks();

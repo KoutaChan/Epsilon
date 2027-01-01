@@ -7,7 +7,7 @@ import com.epsilon.mahjong.engine.SeatView;
 import com.epsilon.mahjong.rules.TableState;
 
 /**
- * 卓の主経路を観測するインターフェース。進行のスレッドから並行に呼ばれる（同じ半荘は 1 度に 1 つのスレッドから）。渡すビューと局末は
+ * 半荘の進行を観測するインターフェース。進行のスレッドから並行に呼ばれる（同じ半荘は 1 度に 1 つのスレッドから）。渡すビューと局末は
  * 呼び出しの間だけ有効で、観測する側は局面を書き換えない。
  */
 public interface GameObserver {

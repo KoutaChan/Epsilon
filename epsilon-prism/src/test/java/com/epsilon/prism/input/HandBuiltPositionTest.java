@@ -1,7 +1,9 @@
 package com.epsilon.prism.input;
 
 import static com.epsilon.mahjong.rules.Variant.TENHOU_3P;
-import static com.epsilon.prism.input.InputSchema.THREE_PLAYER;
+import static com.epsilon.prism.input.InputGeneration.V2;
+import static com.epsilon.prism.input.InputGeneration.V4;
+import static com.epsilon.prism.input.RowEncoder.action;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
@@ -18,17 +20,11 @@ import com.epsilon.mahjong.engine.EngineDecisionKind;
 import com.epsilon.mahjong.engine.RuleWorkspace;
 import com.epsilon.mahjong.score.RiichiState;
 import com.epsilon.mahjong.tile.Tiles;
-import com.epsilon.prism.core.DecisionClass;
-import com.epsilon.prism.core.Kind;
-import com.epsilon.prism.core.Stage;
-import com.epsilon.prism.core.Threats;
 import com.epsilon.prism.input.EventTable.PublicEvent;
 import com.epsilon.prism.input.InputBlob.ActionColumn;
-import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputSchema.ActionRole;
 import com.epsilon.prism.input.InputSchema.DiscardExact;
 import com.epsilon.prism.input.InputSchema.EventField;
-import com.epsilon.prism.input.InputSchema.OpenSuit;
 import com.epsilon.prism.input.InputSchema.RoundField;
 import com.epsilon.prism.input.InputSchema.SeatField;
 import com.epsilon.prism.input.InputSchema.TileField;
@@ -36,15 +32,11 @@ import com.epsilon.prism.input.InputSchema.TransitionField;
 import com.epsilon.prism.input.InputSchema.WinExact;
 import com.epsilon.prism.input.InputSchema.Wind;
 import com.epsilon.prism.input.WaitScoring.Stance;
-import java.util.Arrays;
 import java.util.List;
+import org.testng.annotations.Factory;
 import org.testng.annotations.Test;
 
-/**
- * 手で作った局面で、三人打ちの入力を手で計算した値と照合する。見るのは、トークンの形、抜いた北の数とドラの数、北を抜く手と抜いた後の遷移、
- * 抜いた北への応答、西入の見込み、筒子と索子だけの色の入れ替え、副露の色、鳴きはポンだけで遷移が鳴いた後の打牌ごとになること（チーは無い）、残りのツモの数、
- * ツモ損の点の見積もり（抜きドラの翻を含む）、オーラスの効用 [1, 0, −1]、北を抜いた後の立直がダブル立直にならないこと。
- */
+/** 三人打ちで手作りした局面の入力を、手で計算した値と照合する。 */
 public class HandBuiltPositionTest {
 
   private static final TileTokens TOKENS = TileTokens.of(TENHOU_3P);
@@ -57,24 +49,11 @@ public class HandBuiltPositionTest {
   private static final String NOTEN_B = "19m369p258s147p57z";
   private static final String NOTEN_C = "19m369p258s369s57z";
 
-  private final RowEncoder r = new RowEncoder(THREE_PLAYER);
+  private final RowEncoder r;
 
-  private Observation at(PlayedScene scene, int seat) {
-    return r.encode(scene.engine, scene.engine.decisions().slotOf(seat));
-  }
-
-  private static int action(Observation o, Action.Type type, int tile) {
-    for (int index = 0; index < o.legalActions(); index++) {
-      Action action = o.action(index);
-      if (action.type() == type && (tile < 0 || action.tile() == tile)) {
-        return index;
-      }
-    }
-    throw new AssertionError("no " + type + " of tile " + tile);
-  }
-
-  private static int action(Observation o, Action.Type type) {
-    return action(o, type, -1);
+  @Factory(dataProvider = "generations", dataProviderClass = InputFormatTest.class)
+  public HandBuiltPositionTest(InputGeneration generation) {
+    r = new RowEncoder(InputFormat.of(TENHOU_3P, generation));
   }
 
   @Test
@@ -87,10 +66,12 @@ public class HandBuiltPositionTest {
             .draws("1z")
             .indicator("1z")
             .start();
-    Observation o = at(scene, 0);
+    Observation o = r.at(scene, 0);
     int hand = 0;
     for (int token = 0; token < TOKENS.count(); token++) {
-      assertEquals(r.tile(token, TileField.TILE), token + 1, "token " + token);
+      if (r.format.generation() == V2) {
+        assertEquals(r.tile(token, TileField.TILE), token + 1, "token " + token);
+      }
       int held = r.tile(token, TileField.HAND);
       hand += held;
       assertEquals(
@@ -130,13 +111,13 @@ public class HandBuiltPositionTest {
             .rinshan("2p")
             .indicator("3z")
             .start();
-    Observation before = at(scene, 0);
+    Observation before = r.at(scene, 0);
     assertEquals(r.tile(NORTH_TOKEN, TileField.DORA), 2, "one indicator and the nuki dora");
     assertEquals(r.tile(WEST_TOKEN, TileField.DORA), 0);
     assertEquals(r.tile(NORTH_TOKEN, TileField.HAND), 2);
     assertEquals(r.tile(NORTH_TOKEN, TileField.VISIBLE), 0);
     int nuki = action(before, Action.Type.NUKI);
-    assertEquals(r.column(nuki, ActionColumn.ROLE), THREE_PLAYER.roleIndex(ActionRole.NUKI));
+    assertEquals(r.column(nuki, ActionColumn.ROLE), r.format.roleIndex(ActionRole.NUKI));
     assertEquals(r.column(nuki, ActionColumn.BASE), -1);
     assertEquals(r.column(nuki, ActionColumn.TRANSITIONS), 1);
     int transition = r.column(nuki, ActionColumn.FIRST_TRANSITION);
@@ -151,7 +132,10 @@ public class HandBuiltPositionTest {
 
     scene.play("0:NUKI");
     assertTrue(scene.turnOf(0));
-    Observation after = at(scene, 0);
+    if (r.format.generation() == V4) {
+      MeldInputTest.assertBoardFacts(scene, TENHOU_3P, 0, 0, Tiles.bit(Tiles.PEI), 8);
+    }
+    Observation after = r.at(scene, 0);
     assertEquals(after.remainingWall(), 53, "the replacement shrinks the live wall");
     assertEquals(r.seat(0, SeatField.NUKI), 1);
     assertEquals(r.tile(NORTH_TOKEN, TileField.HAND), 1);
@@ -166,7 +150,10 @@ public class HandBuiltPositionTest {
 
     // 次の席から見ると、抜いた席は上家（相対席 2）。
     scene.passUntil(s -> s.turnOf(1));
-    at(scene, 1);
+    r.at(scene, 1);
+    if (r.format.generation() == V4) {
+      MeldInputTest.assertBoardFacts(scene, TENHOU_3P, 1, 2, Tiles.bit(Tiles.PEI), 8);
+    }
     assertEquals(r.seat(2, SeatField.NUKI), 1);
     assertEquals(r.event(0, EventField.KIND), r.id(EventField.KIND, PublicEvent.NUKI));
     assertEquals(r.event(0, EventField.AUTHOR), 3);
@@ -191,12 +178,12 @@ public class HandBuiltPositionTest {
             .hand(2, NOTEN_C)
             .draws("1z")
             .start();
-    at(scene, round % 3);
+    r.at(scene, round % 3);
     assertEquals(r.round(RoundField.KYOKU), round + 1);
     assertEquals(r.round(RoundField.WEST_POSSIBLE), expected ? 1 : 0, "round " + round);
   }
 
-  /** 筒子と索子は、手に多いほうの色が正準の第 1 の色になり、萬子と字牌は動かない。入れ替えた対の手で、牌のトークンはビットで同じになる。 */
+  /** 筒子と索子は、手に多いほうの色が正準の第 1 の色になり、萬子と字牌は動かない。 */
   @Test
   public void onlyPinAndSouAreSwapped() {
     PlayedScene sou =
@@ -207,100 +194,13 @@ public class HandBuiltPositionTest {
             .draws("6z")
             .indicator("1z")
             .start();
-    PlayedScene pin =
-        PlayedScene.first(TENHOU_3P)
-            .hand(0, "123456789p11s4z5z")
-            .hand(1, NOTEN_A)
-            .hand(2, NOTEN_C)
-            .draws("6z")
-            .indicator("1z")
-            .start();
-    RowEncoder other = new RowEncoder(THREE_PLAYER);
-    r.encode(sou.engine, 0);
-    other.encode(pin.engine, 0);
+    r.at(sou, 0);
     assertEquals(
-        r.tokenizer.canonicalTile(Tiles.S1), TOKENS.token(Tiles.P1), "the longer suit comes first");
-    assertEquals(r.tokenizer.canonicalTile(Tiles.P1), TOKENS.token(Tiles.S1));
-    assertEquals(other.tokenizer.canonicalTile(Tiles.P1), TOKENS.token(Tiles.P1));
-    assertEquals(r.tokenizer.canonicalTile(Tiles.M1), 0, "manzu does not move");
-    assertEquals(r.tokenizer.canonicalTile(Tiles.M9), 1);
-    assertEquals(r.tokenizer.canonicalTile(Tiles.TON), TOKENS.token(Tiles.TON));
-    for (Tensor tensor :
-        List.of(Tensor.ROUND_CATEGORY, Tensor.SEAT_CATEGORY, Tensor.TILE_CATEGORY)) {
-      int count = r.batch.plan().count(tensor.axis());
-      assertTrue(
-          Arrays.equals(r.bytes(tensor, 0, count), other.bytes(tensor, 0, count)), tensor.name());
-    }
-  }
-
-  /** ポンは RESPONSE の判断で、手の扱いは CALL、基準の手は見送り、遷移は鳴いた後の打牌ごとに作る。三人打ちにチーは無い。副露の色は、鳴いた席のトークンに出る。 */
-  @Test
-  public void ponIsTheOnlyCallAndShowsTheOpenSuit() {
-    PlayedScene manzu =
-        PlayedScene.first(TENHOU_3P)
-            .hand(0, NOTEN_A)
-            .hand(1, "11m369p258s147p5z6z")
-            .hand(2, NOTEN_C)
-            .draws("4z")
-            .start();
-    manzu.play("0:DAHAI(1m)");
-    assertEquals(manzu.legal(1), List.of("PON(1m)", "PASS"));
-    Observation o = at(manzu, 1);
-    assertEquals(o.decisionKind(), EngineDecisionKind.RESPONSE);
-    int pon = action(o, Action.Type.PON);
-    int pass = action(o, Action.Type.PASS);
-    assertEquals(r.column(pon, ActionColumn.ROLE), THREE_PLAYER.roleIndex(ActionRole.CALL));
-    assertEquals(r.column(pon, ActionColumn.BASE), pass);
-    assertEquals(r.column(pon, ActionColumn.TRANSITIONS), o.callDiscardsOf(pon));
-    assertEquals(r.column(pon, ActionColumn.TRANSITIONS), 11);
-    int first = r.column(pon, ActionColumn.FIRST_TRANSITION);
-    for (int index = 0; index < o.callDiscardsOf(pon); index++) {
-      assertEquals(
-          r.transition(first + index, TransitionField.MAIN_TILE), TOKENS.token(Tiles.M1) + 1);
-      assertTrue(r.transition(first + index, TransitionField.CALL_DISCARD) > 0);
-    }
-    manzu.play("1:PON(1m)");
-    Observation posted = at(manzu, 1);
-    assertEquals(posted.decisionKind(), EngineDecisionKind.POST_CALL_DAHAI);
-    assertEquals(r.seat(0, SeatField.OPEN_SUIT), r.id(SeatField.OPEN_SUIT, OpenSuit.MANZU));
-    assertEquals(r.seat(0, SeatField.MELDS), 1);
-    assertEquals(r.seat(0, SeatField.MENZEN), 0);
-
-    PlayedScene honors =
-        PlayedScene.first(TENHOU_3P)
-            .hand(0, NOTEN_A)
-            .hand(1, "55z19m369p258s147p")
-            .hand(2, NOTEN_C)
-            .draws("5z")
-            .start();
-    honors.play("0:DAHAI_TSUMOGIRI(P)");
-    honors.play("1:PON(P)");
-    at(honors, 1);
-    assertEquals(r.seat(0, SeatField.OPEN_SUIT), r.id(SeatField.OPEN_SUIT, OpenSuit.HONORS));
-
-    // 手に多いほうの色が正準の第 1 の色。2p のポンは、筒子の多い手では第 1 の色、索子の多い手では第 2 の色になる。
-    PlayedScene pinHeavy =
-        PlayedScene.first(TENHOU_3P)
-            .hand(0, NOTEN_A)
-            .hand(1, "22p123p456p789p1z5z")
-            .hand(2, NOTEN_C)
-            .draws("4z")
-            .start();
-    pinHeavy.play("0:DAHAI(2p)");
-    pinHeavy.play("1:PON(2p)");
-    at(pinHeavy, 1);
-    assertEquals(r.seat(0, SeatField.OPEN_SUIT), r.id(SeatField.OPEN_SUIT, OpenSuit.FIRST));
-    PlayedScene souHeavy =
-        PlayedScene.first(TENHOU_3P)
-            .hand(0, NOTEN_A)
-            .hand(1, "22p123s456s789s1z5z")
-            .hand(2, NOTEN_C)
-            .draws("4z")
-            .start();
-    souHeavy.play("0:DAHAI(2p)");
-    souHeavy.play("1:PON(2p)");
-    at(souHeavy, 1);
-    assertEquals(r.seat(0, SeatField.OPEN_SUIT), r.id(SeatField.OPEN_SUIT, OpenSuit.SECOND));
+        r.tokenizer.token(Tiles.S1), TOKENS.token(Tiles.P1), "the longer suit comes first");
+    assertEquals(r.tokenizer.token(Tiles.P1), TOKENS.token(Tiles.S1));
+    assertEquals(r.tokenizer.token(Tiles.M1), 0, "manzu does not move");
+    assertEquals(r.tokenizer.token(Tiles.M9), 1);
+    assertEquals(r.tokenizer.token(Tiles.TON), TOKENS.token(Tiles.TON));
   }
 
   /** 全員の手番をツモ切りで最後まで打つ。どの判断でも、残りのツモのフィールドがその後の自分の手番の数と一致する。 */
@@ -384,9 +284,9 @@ public class HandBuiltPositionTest {
   }
 
   private void assertTsumoPoints(PlayedScene scene, int seat, int points) {
-    Observation o = at(scene, seat);
+    Observation o = r.at(scene, seat);
     int tsumo = action(o, Action.Type.TSUMO_AGARI);
-    assertEquals(r.column(tsumo, ActionColumn.ROLE), THREE_PLAYER.roleIndex(ActionRole.TSUMO));
+    assertEquals(r.column(tsumo, ActionColumn.ROLE), r.format.roleIndex(ActionRole.TSUMO));
     assertEquals(r.winExact(tsumo, WinExact.POINTS), points / 10_000f);
     assertEquals(r.winExact(tsumo, WinExact.ENDS), 0f);
     assertEquals(r.winExact(tsumo, WinExact.RANK_1), 1f, "the winner leads");
@@ -404,9 +304,9 @@ public class HandBuiltPositionTest {
             .indicator("1z")
             .start();
     scene.play("2:DAHAI_TSUMOGIRI(8s)");
-    Observation o = at(scene, 0);
+    Observation o = r.at(scene, 0);
     int ron = action(o, Action.Type.RON_AGARI);
-    assertEquals(r.column(ron, ActionColumn.ROLE), THREE_PLAYER.roleIndex(ActionRole.RON));
+    assertEquals(r.column(ron, ActionColumn.ROLE), r.format.roleIndex(ActionRole.RON));
     assertEquals(r.column(ron, ActionColumn.BASE), action(o, Action.Type.PASS));
     assertEquals(r.winExact(ron, WinExact.ENDS), 1f);
     assertEquals(r.winExact(ron, WinExact.UTILITY), 1f);
@@ -417,13 +317,13 @@ public class HandBuiltPositionTest {
   }
 
   /**
-   * 抜いた北への応答は NUKI_RESPONSE の判断になる。ロンの手の扱いは RON、基準の手は見送りで、判断のクラスは NUKI_RESPONSE（南 3 局より前）。
+   * 抜いた北への応答は NUKI_RESPONSE の判断になる。ロンの手の扱いは RON、基準の手は見送り。
    * 残りのツモは、抜いた席が補充を引いて山が 1 枚減った後で数える（山 51 → 50。自分は抜いた席の下家なので、50 − 1 を 3 で割って 1 を足す）。
    */
   @Test
   public void aNukiCanBeRobbedByTheNukiResponse() {
     PlayedScene scene = PlayedScene.nukiResponse();
-    Observation o = at(scene, 1);
+    Observation o = r.at(scene, 1);
     assertEquals(o.decisionKind(), EngineDecisionKind.NUKI_RESPONSE);
     assertEquals(
         r.round(RoundField.DECISION_KIND),
@@ -432,28 +332,12 @@ public class HandBuiltPositionTest {
     assertEquals(r.round(RoundField.DRAWS_LEFT), 17);
     int ron = action(o, Action.Type.RON_AGARI);
     int pass = action(o, Action.Type.PASS);
-    assertEquals(r.column(ron, ActionColumn.ROLE), THREE_PLAYER.roleIndex(ActionRole.RON));
+    assertEquals(r.column(ron, ActionColumn.ROLE), r.format.roleIndex(ActionRole.RON));
     assertEquals(r.column(ron, ActionColumn.BASE), pass);
-    assertEquals(r.column(pass, ActionColumn.ROLE), THREE_PLAYER.roleIndex(ActionRole.PASS));
-    int[] legal = new int[o.legalActions()];
-    for (int index = 0; index < legal.length; index++) {
-      legal[index] = o.action(index).code();
-    }
-    SeatFacts facts = new SeatFacts(TENHOU_3P);
-    facts.load(o);
-    Kind kind = Kind.classify(o.decisionKind(), legal);
-    assertEquals(kind, Kind.NUKI_RESPONSE);
-    assertEquals(
-        DecisionClass.of(
-            TENHOU_3P,
-            kind,
-            Stage.of(TENHOU_3P, o.remainingWall()),
-            Threats.count(o, facts),
-            o.kyoku()),
-        DecisionClass.NUKI_RESPONSE);
+    assertEquals(r.column(pass, ActionColumn.ROLE), r.format.roleIndex(ActionRole.PASS));
   }
 
-  /** 北を抜いた後の第一打の立直はダブル立直にならない（エンジンと同じ）。B のヘッドに直接渡す点は、立直 1 翻で見積もる。 */
+  /** 北を抜いた後の第一打の立直はダブル立直にならない。打牌後の点は立直 1 翻で見積もる。 */
   @Test
   public void aRiichiAfterANukiIsNotADoubleRiichi() {
     PlayedScene scene =
@@ -466,7 +350,7 @@ public class HandBuiltPositionTest {
             .indicator("1m")
             .start();
     scene.play("0:NUKI");
-    Observation o = at(scene, 0);
+    Observation o = r.at(scene, 0);
     int riichi = action(o, Action.Type.RIICHI_DAHAI, Tiles.HATSU);
     int transition = r.column(riichi, ActionColumn.FIRST_TRANSITION);
 
@@ -484,7 +368,7 @@ public class HandBuiltPositionTest {
     assertTrue(waitMask != 0L, "the riichi discard leaves a tenpai hand");
     WaitScoring waits = new WaitScoring(TENHOU_3P);
     waits.score(after, waitMask, tiles, o, PublicSeatFacts.seatWindTile(o, 0), RiichiState.RIICHI);
-    WaitProjection projection = new WaitProjection(InputSchema.UTILITY);
+    WaitProjection projection = new WaitProjection(r.format.generation().utility);
     projection.load(o);
     projection.project(waits, Stance.RIICHI, true, false, tiles, waitMask);
     assertEquals(
@@ -516,7 +400,7 @@ public class HandBuiltPositionTest {
     scene.play("0:NUKI");
     scene.play("0:NUKI");
     assertTrue(scene.turnOf(0));
-    Observation o = at(scene, 0);
+    Observation o = r.at(scene, 0);
     assertEquals(r.seat(0, SeatField.NUKI), 2);
     assertEquals(r.tile(NORTH_TOKEN, TileField.HAND), 2);
     assertEquals(r.tile(NORTH_TOKEN, TileField.UNSEEN), 0);
@@ -544,8 +428,8 @@ public class HandBuiltPositionTest {
     scene.step();
     scene.step();
     assertEquals(scene.legal(0), List.of("PON(1s)", "PASS"));
-    at(scene, 0);
-    assertEquals(r.tile(r.tokenizer.canonicalTile(Tiles.S1), TileField.CURRENT_WAIT), 1);
+    r.at(scene, 0);
+    assertEquals(r.tile(r.tokenizer.token(Tiles.S1), TileField.CURRENT_WAIT), 1);
     assertEquals(r.tile(NORTH_TOKEN, TileField.CURRENT_WAIT), 0);
     assertEquals(r.tile(NORTH_TOKEN, TileField.CURRENT_UKEIRE), 0);
   }
@@ -560,8 +444,8 @@ public class HandBuiltPositionTest {
             .hand(2, NOTEN_C)
             .draws("1z")
             .start();
-    at(scene, 0);
-    expectThrows(IllegalStateException.class, () -> r.tokenizer.canonicalTile(Tiles.M5));
+    r.at(scene, 0);
+    expectThrows(IllegalStateException.class, () -> r.tokenizer.token(Tiles.M5));
     assertFalse(scene.legal(0).isEmpty());
   }
 }

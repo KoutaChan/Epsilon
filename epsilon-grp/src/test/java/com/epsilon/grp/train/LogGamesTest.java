@@ -11,7 +11,6 @@ import com.epsilon.mahjong.record.RecordedGame;
 import com.epsilon.mahjong.rules.RoundStart;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.Collections;
-import java.util.List;
 import java.util.Random;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -38,9 +37,6 @@ public class LogGamesTest {
       }
       Assert.assertEquals(record.finalScores(), game.finalScores());
       Assert.assertEquals(record.gameId(), LogGames.gameId(game.meta().id()));
-      GameCohort cohort = LogGames.cohort(List.of(game));
-      Assert.assertEquals(cohort.cohort(), LogGames.COHORT);
-      Assert.assertEquals(cohort.games(), List.of(record));
     }
     Assert.assertNotEquals(LogGames.gameId("a"), LogGames.gameId("b"));
   }

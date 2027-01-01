@@ -31,9 +31,9 @@ import org.slf4j.LoggerFactory;
 
 /**
  * 続いている run の設定を変える。settings.lock のロックを取ったまま、最新の行に変更を重ねる（{@code --replace} なら、
- * 渡したファイルで置き換える）。バインドと、参照するファイルの確かめを通ったら、行を 1 つ足す。
- * run の途中で変えてはいけないキーの変更は拒む。足した行は、その後に始まる最初の反復から効く。run を持つアプリでは、その反復が
- * 公開するバージョンのジョブについて、変更で増える数・減る数・定義の変わる数も出す。
+ * 渡したファイルで置き換える）。バインドでき、参照するファイルに新しい問題が無ければ、行を 1 つ足す。
+ * run の途中で変えてはいけないキーの変更は拒む。足した行は、反復を回すアプリでは、その後に始まる最初の反復から効く。その反復が
+ * 公開するバージョンのジョブについて、変更で増える数・減る数・定義の変わる数も出す。ほかのアプリでは、次に起動した時から効く。
  *
  * @param run 変える run のディレクトリ
  * @param change 「パス=値」の変更。書いた順に重ねる
@@ -42,9 +42,7 @@ import org.slf4j.LoggerFactory;
  * @param reason 変える理由
  * @param restart 速さに関わるキー（MACHINE）を変えたら、反復を閉じた後で起動し直す要求も置く
  */
-@Named(
-    value = "settings change",
-    doc = "Add a settings row to a continuing run (takes effect from the next iteration)")
+@Named(value = "settings change", doc = "Add a settings row to a continuing run")
 public record SettingsChange(
     @Key(doc = "Run directory to change", presence = Presence.REQUIRED) Path run,
     @Key(doc = "Change written as path=value", value = "[]") List<String> change,
@@ -124,7 +122,10 @@ public record SettingsChange(
       return Outcome.ok("no change to row " + last.row());
     }
     Difference.rejectFixed(differences);
-    List<String> problems = application.check().problems(next.value());
+    RunDirectory directory = new RunDirectory(run);
+    List<String> problems = new ArrayList<>(application.check().problems(next.value(), directory));
+    // 変える前からある問題では断らない。始める時にだけ読むファイルは、後で消えていてもよい。
+    problems.removeAll(application.check().problems(previous.value(), directory));
     if (!problems.isEmpty()) {
       return SettingsCheck.problems(problems);
     }
@@ -145,9 +146,13 @@ public record SettingsChange(
           difference.after() == null ? "(none)" : Toml.inline(difference.after()),
           difference.change());
     }
-    log.info("Settings row {} takes effect from iteration {}", row.row(), row.from());
+    if (application.runKind() == null) {
+      log.info("Settings row {} takes effect when the run starts again", row.row());
+    } else {
+      log.info("Settings row {} takes effect from iteration {}", row.row(), row.from());
+    }
     for (Change kind : changes) {
-      log.info("  {}", effect(kind, application.name()));
+      log.info("  {}", effect(kind, application));
     }
     if (application.runKind() != null) {
       logJobs(application.runKind(), row, previous.value(), next.value());
@@ -157,7 +162,9 @@ public record SettingsChange(
         ControlRequest request =
             new ControlRequests(new RunDirectory(run))
                 .submit(new Request.Restart(Request.At.ITERATION));
-        log.info("Request {} restarts the run after the iteration closes", request.number());
+        log.info(
+            "Request {} stops the run after the iteration closes; then start it again",
+            request.number());
       } else {
         log.info("No MACHINE key changed, so no restart is requested");
       }
@@ -167,7 +174,7 @@ public record SettingsChange(
 
   /**
    * 行が効く最初の反復が公開するバージョンのジョブを、変更の前と後の設定で作り、卓の名前で比べて出す。両方にある卓は、定義が違えば
-   * 変わったジョブに数える。
+   * 変わったジョブに数える。前にも後にもジョブが無ければ、何も出さない。
    *
    * @param before 前の行の設定
    * @param after 足した行の設定
@@ -177,6 +184,7 @@ public record SettingsChange(
     int version = row.from() + 1;
     Map<String, Node.Table> was = definitions(kind.jobs(version, before));
     Map<String, Node.Table> will = definitions(kind.jobs(version, after));
+    if (was.isEmpty() && will.isEmpty()) return;
     List<String> added = new ArrayList<>();
     List<String> changed = new ArrayList<>();
     for (Map.Entry<String, Node.Table> job : will.entrySet()) {
@@ -212,16 +220,16 @@ public record SettingsChange(
     return definitions;
   }
 
-  private String effect(Change kind, String app) {
+  private String effect(Change kind, Application<Record> application) {
     return switch (kind) {
       case COLLECT -> "COLLECT: the next cohort is collected with it";
       case FIT -> "FIT: the next fit uses it";
       case MACHINE ->
           "MACHINE: takes effect after restart: run '"
-              + app
+              + application.name()
               + " control restart --run "
               + run
-              + " --at ITERATION'";
+              + (application.runKind() == null ? "'" : " --at ITERATION'");
       case SCHEDULE -> "SCHEDULE: the jobs of the next published version use it";
       case FIXED, INHERIT ->
           throw new IllegalStateException("A settings row cannot change a " + kind + " key");

@@ -204,13 +204,23 @@ public final class Engine {
    * 元は変わらない。
    */
   public Engine copy() {
-    requireStage(Stage.DECISIONS);
     Engine copy = new Engine(variant);
-    copy.round.copyFrom(round);
-    copy.table.copyFrom(table);
-    copy.stage = stage;
-    copy.recorded = recorded;
+    copy.copyFrom(this);
     return copy;
+  }
+
+  /**
+   * このエンジンの全てのフィールドを、判断の時点にある other の値で上書きする。使い終えたエンジンを {@link #copy} の代わりに使い回すための物で、
+   * このエンジンはどの時点にあってもよく、メモリは確保しない。
+   *
+   * @throws IllegalStateException other が判断の時点でないとき
+   */
+  public void copyFrom(Engine other) {
+    other.requireStage(Stage.DECISIONS);
+    round.copyFrom(other.round);
+    table.copyFrom(other.table);
+    stage = other.stage;
+    recorded = other.recorded;
   }
 
   private void begin(long seed, int epoch, DrawOrder drawOrder) {

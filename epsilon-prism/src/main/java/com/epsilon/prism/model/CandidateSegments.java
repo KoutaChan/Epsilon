@@ -2,98 +2,70 @@ package com.epsilon.prism.model;
 
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDArrays;
-import ai.djl.ndarray.NDList;
-import ai.djl.ndarray.index.NDIndex;
-import ai.djl.ndarray.types.DataType;
 import ai.djl.nn.Parameter;
 import com.epsilon.prism.input.CandidateCodes;
-import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
-import com.epsilon.prism.kernel.CandidateKernels;
-import com.epsilon.prism.kernel.CollectionCapabilities;
-import com.epsilon.prism.kernel.CollectionPlanOptions.SegmentLayout;
+import java.util.Arrays;
+import java.util.List;
 
 /**
- * 各区分の u8 コードで独立した表を引き、既存のキー・値の補正に加えてから同じ Attention 演算に渡す。
- * 各表の列は前半がキー、後半が値。
+ * 候補の層のキーとバリューへ、牌ごとに足す差分。遷移と牌の組のコードを区分ごとに持ち、区分ごとの表の行を足す。
+ *
+ * <p>表の列は、前半がキー、後半がバリュー。
  */
 final class CandidateSegments extends Module {
-  private final InputFormat format;
-  private final CandidateCodes layout;
-  private final SegmentLayout hipLayout;
+
+  /**
+   * 遷移とトークンの組ごとの、キーとバリューの差分。
+   *
+   * @param table 差分の表 [表の行, 2A]（FP32）
+   * @param ids 組の、表の行の番号 [遷移, トークン]（INT32）
+   */
+  record Offsets(NDArray table, NDArray ids) {}
+
+  private final int fixedTokens;
+  private final int firstTile;
+  private final List<CandidateCodes.Slot> slots;
   private final Parameter[] tables;
-  private final int width;
 
-  CandidateSegments(PrismShape shape, InputFormat input) {
-    format = input;
-    layout = input.candidateCodes();
-    hipLayout = layout.hip();
-    width = 2 * shape.attention();
-    tables = new Parameter[layout.slots().size()];
+  CandidateSegments(PrismShape shape, InputFormat format) {
+    fixedTokens = format.fixedTokens();
+    firstTile = TokenType.TILE.first(format);
+    slots = format.candidateCodes().slots();
+    tables = new Parameter[slots.size()];
     for (int i = 0; i < tables.length; i++) {
-      var slot = layout.slots().get(i);
-      tables[i] = table(slot.parameter(), slot.rows(), width);
+      var slot = slots.get(i);
+      tables[i] = table(slot.parameter(), slot.rows(), 2L * shape.attention());
     }
   }
 
-  public boolean fusedAttention(Context context) {
-    var tape = context.tape();
-    return CollectionCapabilities.supports(width, true, false)
-        && tape != null
-        && tape.fusedCandidateAttention();
-  }
-
-  public NDArray attention(
-      Context context,
-      NetworkInputs inputs,
-      BatchIndex index,
-      NDArray query,
-      NDArray memory,
-      NDArray base) {
-    var tape = context.tape();
-    if (tape == null) return null;
-    var args =
-        new CandidateKernels.CandidateInput(
-            context.toFloat(query),
-            context.toFloat(memory),
-            base,
-            weights(context),
-            inputs.get(Tensor.TRANSITION_CODE),
-            index.transitionRows.array(),
-            format.tiles(),
-            format.seats(),
-            hipLayout,
-            (float) EncoderLayer.SCALE);
-    return tape.candidateAttention(context.working(), args);
-  }
-
-  private NDArray weights(Context context) {
-    NDList values = new NDList();
-    for (Parameter parameter : tables) {
-      values.add(context.fp32(parameter));
+  /**
+   * 区分の差分を足す。
+   *
+   * @param base 組のコードだけで決まる差分。番号の、局・席・牌の列の後ろに、区分ごとの牌の列が並ぶ
+   * @return 組ごとに 1 行を持つ差分
+   */
+  Offsets add(Context context, Offsets base) {
+    long transitions = base.ids().getShape().get(0);
+    NDArray fixed = Context.span(base.ids(), 0, fixedTokens).reshape(-1);
+    NDArray rows = NDArrays.gatherRows(base.table(), fixed).reshape(transitions, fixedTokens, -1);
+    NDArray tiles = Context.span(rows, firstTile, fixedTokens);
+    int width = fixedTokens - firstTile;
+    for (int i = 0; i < tables.length; i++) {
+      int column = slots.get(i).column();
+      NDArray ids = Context.span(base.ids(), column, column + width).reshape(-1);
+      NDArray sum = tiles.add(context.gather(tables[i], ids).reshape(transitions, width, -1));
+      tiles.close();
+      tiles = sum;
     }
-    return context.own(NDArrays.concat(values, 0));
+    NDArray table = Context.replace(rows, firstTile, fixedTokens, tiles);
+    int cells = Math.toIntExact(transitions * fixedTokens);
+    return new Offsets(
+        table.reshape(cells, -1),
+        context.working().arange(cells).reshape(transitions, fixedTokens));
   }
 
-  public CandidateLayer.Offsets offsets(Context context, NetworkInputs inputs, NDArray base) {
-    int transitions = inputs.transitions();
-    int keys = format.fixedTokens();
-    int tiles = format.tiles();
-    NDArray encoded = inputs.get(Tensor.TRANSITION_CODE);
-    NDArray codes = encoded.toType(DataType.INT32, false);
-    NDArray original =
-        NDArrays.gatherRows(base, codes.get(new NDIndex(":, :{}", keys)).reshape(-1))
-            .reshape(transitions, keys, width);
-    NDArray tileOffsets = original.get(new NDIndex(":, {}:", keys - tiles));
-    for (int seg = 0; seg < tables.length; seg++) {
-      int start = layout.slots().get(seg).column();
-      NDArray ids = codes.get(new NDIndex(":, {}:{}", start, start + tiles)).reshape(-1);
-      tileOffsets =
-          tileOffsets.add(context.rows(tables[seg], ids).reshape(transitions, tiles, width));
-    }
-    NDArray fixed = original.get(new NDIndex(":, :{}", keys - tiles));
-    NDArray table = fixed.concat(tileOffsets, 1).reshape(-1, width);
-    NDArray ids = context.working().arange(transitions * keys).reshape(transitions, keys);
-    return new CandidateLayer.Offsets(table, ids);
+  void write(WeightWriter out) {
+    out.vector(Arrays.stream(tables).map(WeightWriter::values).toArray(float[][]::new));
   }
 }

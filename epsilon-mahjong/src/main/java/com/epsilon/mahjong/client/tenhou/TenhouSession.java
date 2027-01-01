@@ -46,6 +46,13 @@ public final class TenhouSession {
 
   private static final Logger log = LoggerFactory.getLogger(TenhouSession.class);
 
+  /** 卓が決まるまでは、サーバから長くメッセージが届かなくてもよい。 */
+  private enum Phase {
+    WAITING,
+    PLAYING,
+    ENDED
+  }
+
   /** いまの局の結果を読めたか。 */
   private enum Result {
     /** AGARI も RYUUKYOKU もまだ来ていない。 */
@@ -71,8 +78,7 @@ public final class TenhouSession {
   /** いまの区切り（対局の始まりか局の終わり）で、もう NEXTREADY を返したか。 */
   private boolean ready;
 
-  /** 終局の結果を受けたか。 */
-  private boolean ended;
+  private Phase phase = Phase.WAITING;
 
   /** 局の結果が読めなかった局の数。 */
   private int unreadable;
@@ -87,9 +93,13 @@ public final class TenhouSession {
     round = new TenhouRound(variant);
   }
 
+  boolean waitingForTable() {
+    return phase == Phase.WAITING;
+  }
+
   /** 終局の結果を受けたなら true。 */
   public boolean ended() {
-    return ended;
+    return phase == Phase.ENDED;
   }
 
   /** 局の結果が卓の精算と合わなかった局と、読めなかった局の数。 */
@@ -114,6 +124,7 @@ public final class TenhouSession {
           throw new IllegalArgumentException(
               "Tenhou type " + tag.get("type") + " is a " + table + " table, not " + variant);
         }
+        phase = Phase.PLAYING;
         yield List.of(TenhouCodec.gok());
       }
       case "REJOIN" -> rejoin(tag);
@@ -121,9 +132,13 @@ public final class TenhouSession {
         players(tag);
         yield List.of();
       }
-      case "TAIKYOKU" -> ready();
+      case "TAIKYOKU" -> {
+        phase = Phase.PLAYING;
+        yield ready();
+      }
       case "INIT" -> {
         init(tag);
+        phase = Phase.PLAYING;
         yield List.of();
       }
       case "N" -> meld(tag);
@@ -145,6 +160,9 @@ public final class TenhouSession {
     if (target == null || target.isEmpty()) {
       log.warn("Tenhou asks to join again without a target");
       return List.of();
+    }
+    if (live == null) {
+      phase = Phase.WAITING;
     }
     return List.of(TenhouCodec.join(target));
   }
@@ -302,7 +320,7 @@ public final class TenhouSession {
     if (tag.get("owari") == null) {
       return ready();
     }
-    ended = true;
+    phase = Phase.ENDED;
     if (result == Result.READ) {
       RoundResult last = result();
       if (last != null) {

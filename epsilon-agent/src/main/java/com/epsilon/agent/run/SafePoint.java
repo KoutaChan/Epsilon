@@ -19,7 +19,7 @@ public record SafePoint(Place place, String name) {
     BEFORE_STEP,
     /** 段の後。 */
     AFTER_STEP,
-    /** 段の中で待っている間（Φ の待ちなど）。 */
+    /** 段の中で処理の完了を待っている間。 */
     WAITING,
     /** 反復を閉じた後、その反復のジョブを回す前。 */
     ITERATION,

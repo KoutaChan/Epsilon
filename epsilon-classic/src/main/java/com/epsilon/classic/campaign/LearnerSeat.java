@@ -20,7 +20,7 @@ import java.util.concurrent.CompletableFuture;
  * <p>迷いの百分位を区間の中で散らす一様値は、キー・牌山の番号・判断の記録 O の中身だけで決める（{@link #tie}）。同じ O の π が同じなら、
  * 呼ぶ順や同時の呼び出しに依らず μ も同じになる。
  */
-final class LearnerSeat implements TableSeat<Query> {
+final class LearnerSeat implements TableSeat {
 
   /** 送り出し用のバッチを確保するときに見込む、1 行あたりの {@code long} の数。 */
   private static final int LONGS_PER_ROW = 64;

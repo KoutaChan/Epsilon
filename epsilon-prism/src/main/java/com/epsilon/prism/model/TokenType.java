@@ -4,52 +4,57 @@ import com.epsilon.prism.input.InputBlob.Tensor;
 import com.epsilon.prism.input.InputFormat;
 
 /**
- * バックボーンのトークンの型。行の中のトークンは宣言の順に並ぶ。局が 1 個、席が S 個（相対席の順）、牌が T 個（正準の色の順）で、
- * その後にイベントが公開された順に続く。S と T は入力の形式が決める。局・席・牌のトークンは全ての行にあり、候補の層のキー
- * （{@link InputFormat.Keys} の順）と同じ順に並ぶ。
+ * トークンの型。行の中のトークンは宣言の順に並び、イベントは公開された順に続く。局・席・牌のトークンは全ての行にあり、候補の層のキー（{@link
+ * InputFormat.Keys}）と同じ順に並ぶ。
  */
-enum TokenType {
-  /** 局（行に 1 個）。埋め込みは 16 次元。 */
-  ROUND(Tensor.ROUND_CATEGORY, Tensor.ROUND_SCALAR, 16),
-  /** 席（行に S 個）。埋め込みは 16 次元。 */
-  SEAT(Tensor.SEAT_CATEGORY, Tensor.SEAT_SCALAR, 16),
-  /** 牌（行に T 個）。埋め込みは 8 次元。 */
-  TILE(Tensor.TILE_CATEGORY, null, 8),
-  /** イベント（行に 0 個以上）。埋め込みは 8 次元。 */
-  EVENT(Tensor.EVENT_CATEGORY, Tensor.EVENT_SCALAR, 8);
-
-  private static final TokenType[] VALUES = values();
+public enum TokenType {
+  /** 局。行に 1 個。 */
+  ROUND(Tensor.ROUND_CATEGORY, Tensor.ROUND_SCALAR, 16, "G"),
+  /** 席。自分から見た席の順に、席の数だけ並ぶ。 */
+  SEAT(Tensor.SEAT_CATEGORY, Tensor.SEAT_SCALAR, 16, "P"),
+  /** 牌。並べ替えた色の順に、牌の種類の数だけ並ぶ。 */
+  TILE(Tensor.TILE_CATEGORY, null, 8, "T"),
+  /** 公開のイベント。行に 0 個以上。 */
+  EVENT(Tensor.EVENT_CATEGORY, Tensor.EVENT_SCALAR, 8, "E");
 
   private final Tensor category;
   private final Tensor scalar;
   private final int dimension;
+  private final String suffix;
 
-  TokenType(Tensor category, Tensor scalar, int dimension) {
+  TokenType(Tensor category, Tensor scalar, int dimension, String suffix) {
     this.category = category;
     this.scalar = scalar;
     this.dimension = dimension;
+    this.suffix = suffix;
   }
 
-  Tensor category() {
+  public Tensor category() {
     return category;
   }
 
-  /** 数値の入力が入る領域（牌には無いので null）。 */
-  Tensor scalar() {
+  /** 数値の入力の領域。数値を持たない型では null。 */
+  public Tensor scalar() {
     return scalar;
   }
 
-  int dimension() {
+  /** 埋め込みの次元。 */
+  public int dimension() {
     return dimension;
   }
 
+  /** パラメーターの名前の接尾辞。 */
+  public String suffix() {
+    return suffix;
+  }
+
   /** この型のフィールドの並べ方。 */
-  FieldPack pack(InputFormat format) {
+  public FieldPack pack(InputFormat format) {
     return FieldPack.of(format).of(this);
   }
 
-  /** 1 行あたりの決まった個数（イベントは数が決まらないので 0）。 */
-  int perRow(InputFormat format) {
+  /** 1 行あたりの決まった個数。イベントは数が決まらないので 0。 */
+  public int perRow(InputFormat format) {
     return switch (this) {
       case ROUND -> 1;
       case SEAT -> format.seats();
@@ -59,7 +64,7 @@ enum TokenType {
   }
 
   /** 行の中で、この型の最初のトークンがある位置。 */
-  int first(InputFormat format) {
+  public int first(InputFormat format) {
     return switch (this) {
       case ROUND -> 0;
       case SEAT -> 1;
@@ -68,34 +73,8 @@ enum TokenType {
     };
   }
 
-  /** 型ごとの Linear の入力の幅。 */
+  /** 埋め込みの入力の幅。 */
   int inputWidth(InputFormat format) {
     return pack(format).inputWidth(dimension, scalar == null ? 0 : format.width(scalar));
-  }
-
-  /** パラメーターの名前の接尾辞。 */
-  String suffix() {
-    return switch (this) {
-      case ROUND -> "G";
-      case SEAT -> "P";
-      case TILE -> "T";
-      case EVENT -> "E";
-    };
-  }
-
-  /**
-   * 行の中のある位置にあるトークンの型を返す。
-   *
-   * @param format 入力の形式
-   * @param position 行の中の位置
-   * @return その位置のトークンの型
-   */
-  static TokenType at(InputFormat format, int position) {
-    for (int type = VALUES.length - 1; type > 0; type--) {
-      if (position >= VALUES[type].first(format)) {
-        return VALUES[type];
-      }
-    }
-    return ROUND;
   }
 }

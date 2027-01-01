@@ -2,7 +2,6 @@ package com.epsilon.classic;
 
 import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
-import ai.djl.pytorch.engine.PtEngine;
 import com.epsilon.agent.policy.ModelFamily;
 import com.epsilon.agent.policy.Policy;
 import com.epsilon.agent.policy.PolicyOptions;
@@ -10,6 +9,7 @@ import com.epsilon.agent.policy.Series;
 import com.epsilon.agent.runtime.Kernels;
 import com.epsilon.agent.runtime.NetworkDevices;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.model.ClassicCheckpoint;
 import com.epsilon.classic.model.ClassicNetwork;
 import com.epsilon.mahjong.rules.Variant;
@@ -76,8 +76,7 @@ public abstract sealed class ClassicFamily implements ModelFamily
               + architecture);
     }
     Device device = NetworkDevices.device(options.device());
-    NetworkRuntime.initialize();
-    NDManager manager = NDManager.newBaseManager(device, PtEngine.ENGINE_NAME);
+    NDManager manager = Torch.manager(device);
     try {
       ClassicNetwork network = ClassicCheckpoint.read(checkpoint, variant, manager);
       return device.isGpu()

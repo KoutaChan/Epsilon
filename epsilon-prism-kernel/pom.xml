@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.epsilon</groupId>
+    <artifactId>epsilon-parent</artifactId>
+    <version>1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>epsilon-prism-kernel</artifactId>
+  <packaging>pom</packaging>
+  <name>Epsilon Prism Kernels</name>
+  <properties>
+    <!-- 共有ライブラリを組まない。-Pnative-hip と -Pnative-cuda が、それぞれのモジュールで false にする。 -->
+    <kernel.skip>true</kernel.skip>
+    <!-- 同時に動かすコンパイラーの数。 -->
+    <kernel.jobs>8</kernel.jobs>
+    <!-- ON なら、配列の添字を検査するライブラリも組む。 -->
+    <kernel.checked>OFF</kernel.checked>
+    <kernel.build>${project.build.directory}/cmake</kernel.build>
+    <!-- 同梱するライブラリが減るだけでも JAR を作り直す。 -->
+    <maven.jar.forceCreation>true</maven.jar.forceCreation>
+  </properties>
+  <modules>
+    <module>common</module>
+    <module>hip</module>
+    <module>cuda</module>
+  </modules>
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-antrun-plugin</artifactId>
+          <version>3.1.0</version>
+          <executions>
+            <execution>
+              <id>clear-kernel-libraries</id>
+              <phase>process-classes</phase>
+              <goals>
+                <goal>run</goal>
+              </goals>
+              <configuration>
+                <target>
+                  <delete dir="${project.build.outputDirectory}/native" />
+                </target>
+              </configuration>
+            </execution>
+            <execution>
+              <id>build-kernels</id>
+              <phase>process-classes</phase>
+              <goals>
+                <goal>run</goal>
+              </goals>
+              <configuration>
+                <skip>${kernel.skip}</skip>
+                <target>
+                  <exec executable="cmake" failonerror="true">
+                    <env key="JAVA_HOME" value="${java.home}" />
+                    <arg value="-S" />
+                    <arg value="${project.basedir}/src/main/native" />
+                    <arg value="-B" />
+                    <arg value="${kernel.build}" />
+                    <arg value="-DCMAKE_BUILD_TYPE=Release" />
+                    <arg value="-DPRISM_CHECKED=${kernel.checked}" />
+                    <arg line="${kernel.options}" />
+                  </exec>
+                  <exec executable="cmake" failonerror="true">
+                    <arg value="--build" />
+                    <arg value="${kernel.build}" />
+                    <arg value="--config" />
+                    <arg value="Release" />
+                    <arg value="--parallel" />
+                    <arg value="${kernel.jobs}" />
+                  </exec>
+                  <exec executable="cmake" failonerror="true">
+                    <arg value="--install" />
+                    <arg value="${kernel.build}" />
+                    <arg value="--config" />
+                    <arg value="Release" />
+                    <arg value="--prefix" />
+                    <arg value="${project.build.outputDirectory}" />
+                  </exec>
+                </target>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

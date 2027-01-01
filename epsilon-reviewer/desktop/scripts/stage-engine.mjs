@@ -16,6 +16,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -61,14 +62,21 @@ const { values: options } = parseArgs({
     },
   },
 });
-for (const name of ["runtime", "jar", "models"]) {
+for (const name of ["runtime", "jar", "models"])
   if (options[name] === undefined) throw new Error(`--${name} is required.`);
-  // 並べる先のフォルダーは、始めに消す。
-  if (path.resolve(options[name]).startsWith(ENGINE + path.sep))
-    throw new Error(`--${name} is inside ${ENGINE}, which is replaced.`);
-}
 if (!existsSync(path.join(options.runtime, "bin", "java.exe")))
   throw new Error("--runtime has no bin/java.exe.");
+const catalog = JSON.parse(readFileSync(options.models, "utf8"));
+const checkpoints = catalog.models.map((model) =>
+  path.resolve(path.dirname(options.models), model.checkpoint),
+);
+if (existsSync(ENGINE)) {
+  // 並べる先のフォルダーは始めに消すので、そこに実体のある入力は断る。
+  const replaced = realpathSync.native(ENGINE) + path.sep;
+  for (const source of [...Object.values(options), ...checkpoints])
+    if ((realpathSync.native(source) + path.sep).startsWith(replaced))
+      throw new Error(`${source} is inside ${ENGINE}, which is replaced.`);
+}
 
 rmSync(ENGINE, { recursive: true, force: true });
 cpSync(options.runtime, path.join(ENGINE, "runtime"), { recursive: true });
@@ -95,7 +103,6 @@ function stageNative(target) {
 
 /** モデルごとに推論に要るファイルを並べ、それを CPU で使う models.json を書く。 */
 function stageModels(target) {
-  const catalog = JSON.parse(readFileSync(options.models, "utf8"));
   const models = catalog.models.map((model, index) => {
     const files = CHECKPOINT_FILES[model.series];
     if (files === undefined)
@@ -103,9 +110,11 @@ function stageModels(target) {
         `${model.modelId} has an unknown series: ${model.series}.`,
       );
     const checkpoint = String(index);
-    const source = path.resolve(path.dirname(options.models), model.checkpoint);
     for (const file of files)
-      cpSync(path.join(source, file), path.join(target, checkpoint, file));
+      cpSync(
+        path.join(checkpoints[index], file),
+        path.join(target, checkpoint, file),
+      );
     return {
       ...model,
       checkpoint,

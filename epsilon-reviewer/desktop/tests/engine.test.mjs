@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import native from "../native.json" with { type: "json" };
 import { Engine } from "../src/engine/engine.ts";
 import { engineLaunch } from "../src/engine/launch.ts";
 
@@ -49,6 +50,18 @@ async function fixture(t, launch = {}) {
     log: path.join(userData, "logs", "engine-stderr.log"),
   };
 }
+
+test("the packaged native libraries are the ones the engine is built against", async () => {
+  const pom = async (module) =>
+    readFile(new URL(`../../../${module}pom.xml`, import.meta.url), "utf8");
+  const property = (text, name) =>
+    text.match(new RegExp(`<${name}>(.+)</${name}>`))[1];
+  assert.equal(native.jni, property(await pom("epsilon-base/"), "djl.version"));
+  assert.equal(
+    native.libtorch,
+    property(await pom(""), "pytorch.native.version"),
+  );
+});
 
 test("requests reach the engine over the pipes and replies come back in any order", async (t) => {
   const { engine, folder, results, spawns } = await fixture(t);

@@ -1,13 +1,25 @@
 {
   "models": [
     {
-      "modelId": "epsilon-prism-v2",
-      "revision": "prism-v2b-v551-20261108",
-      "displayName": "Epsilon-Prism-v2",
-      "version": "prism-v2b v551",
+      "modelId": "epsilon-prism-v4-balance",
+      "revision": "v4.0",
+      "displayName": "Epsilon-Prism",
+      "version": "v4.0 Balance",
       "series": "epsilon-prism",
       "variant": "TENHOU_4P",
-      "checkpoint": "models/prism-v2b-v551",
+      "checkpoint": "models/epsilon-prism-v4.0-balance",
+      "options": {
+        "device": "cpu"
+      }
+    },
+    {
+      "modelId": "epsilon-prism-v2",
+      "revision": "prism-v2b-v760",
+      "displayName": "Epsilon-Prism-v2",
+      "version": "prism-v2b v760",
+      "series": "epsilon-prism",
+      "variant": "TENHOU_4P",
+      "checkpoint": "models/epsilon-prism-v760",
       "options": {
         "device": "cpu"
       },
@@ -26,7 +38,7 @@
       "variant": "TENHOU_4P",
       "checkpoint": "models/nano-ppo17",
       "options": {
-        "device": "gpu0"
+        "device": "cpu"
       }
     },
     {
@@ -43,12 +55,12 @@
     },
     {
       "modelId": "epsilon-prism-3p",
-      "revision": "prism3p-u3-v355",
+      "revision": "prism3p-u3-v413",
       "displayName": "Epsilon-Prism 3P",
-      "version": "u3-v355",
+      "version": "u3-v413",
       "series": "epsilon-prism",
       "variant": "TENHOU_3P",
-      "checkpoint": "models/prism3p-u3-v355",
+      "checkpoint": "models/epsilon-prism-3p-u3-v413",
       "options": {
         "device": "cpu"
       },
@@ -61,12 +73,12 @@
   ],
   "defaultModels": [
     {
-      "modelId": "epsilon-prism-v2",
-      "revision": "prism-v2b-v551-20261108"
+      "modelId": "epsilon-prism-v4-balance",
+      "revision": "v4.0"
     },
     {
       "modelId": "epsilon-prism-3p",
-      "revision": "prism3p-u3-v355"
+      "revision": "prism3p-u3-v413"
     }
   ]
 }

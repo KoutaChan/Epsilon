@@ -56,8 +56,8 @@ export interface HandEdit {
 
 export interface ScenarioAnswer extends CandidateSet {
   /**
-   * 評価したモデルの表示の温度（意味は ResultDocument と同じ）。解析したバージョンのモデルがもう使えなければ、同じモデルの
-   * 後のバージョンで評価するので、文書の温度と違うことがある。
+   * 評価したモデルの表示の温度（意味は ResultDocument と同じ）。解析したバージョンのモデルがもう使えなければ、同じ報酬で
+   * 学んだ、同じモデルの別のバージョンで評価するので、文書の温度と違うことがある。
    */
   temperature?: number;
   /** 変更のために、元の局面から変わった状況（判断への影響の重い順）。 */

@@ -33,6 +33,13 @@ public class ModelCatalogTest {
   private static final String REWARD =
       "{'unit':'TENHOU_PT','scale':135.0,'ranks':[90.0,45.0,0.0,-135.0]}";
 
+  /** {@link #REWARD} と同じ報酬。 */
+  private static final RankReward TENHOU =
+      new RankReward(RewardUnit.TENHOU_PT, 135, List.of(90.0, 45.0, 0.0, -135.0));
+
+  private static final RankReward POINTS =
+      new RankReward(RewardUnit.POINTS, 48, List.of(45.0, 5.0, -15.0, -35.0));
+
   private final FixtureFamily family = new FixtureFamily(Series.PRISM);
   private TestFolder folder;
 
@@ -41,8 +48,9 @@ public class ModelCatalogTest {
     folder = TestFolder.create();
     folder.write("weights/weights.bin", "weights");
     folder.write("rewarded/weights.bin", "weights");
-    family.rewards.put(
-        "rewarded", new RankReward(RewardUnit.TENHOU_PT, 135, List.of(90.0, 45.0, 0.0, -135.0)));
+    folder.write("points/weights.bin", "weights");
+    family.rewards.put("rewarded", TENHOU);
+    family.rewards.put("points", POINTS);
   }
 
   @AfterClass(alwaysRun = true)
@@ -81,21 +89,35 @@ public class ModelCatalogTest {
       TestReviewer.refused(ErrorCode.MODEL_UNAVAILABLE, () -> catalog.require(unusable));
   }
 
+  /** 解析したバージョンを使えないときだけ、同じ報酬で学んだ、使える最後のバージョンに替える。 */
   @Test
-  public void anOldResultUsesTheNewestVersionOfItsModel() throws IOException {
+  public void anOldResultUsesTheLastVersionThatLearnedItsReward() throws IOException {
     ModelCatalog catalog =
         catalog(
             "[]",
-            model("{}"),
-            model("{'revision':'r2','checkpoint':'missing'}"),
-            model("{'revision':'r3'}"));
-    Map.of("r1", "r1", "r2", "r3", "r0", "r3")
-        .forEach(
-            (analysed, used) ->
-                Assert.assertEquals(
-                    catalog.successor(new ModelKey("four", analysed)), new ModelKey("four", used)));
+            model("{'checkpoint':'rewarded'}"),
+            model("{'revision':'r2','checkpoint':'rewarded'}"),
+            model("{'revision':'r3','checkpoint':'points'}"),
+            model("{'revision':'r4','checkpoint':'missing','reward':" + REWARD + "}"));
+    Map.of("r1", "r1", "r0", "r2", "r4", "r2")
+        .forEach((analysed, used) -> assertSuccessor(catalog, analysed, TENHOU, used));
+    assertSuccessor(catalog, "r0", POINTS, "r3");
+    assertSuccessor(catalog, "r0", null, "r3");
+    var unknown = new RankReward(RewardUnit.RANK, 1.5, List.of(1.5, 0.5, -0.5, -1.5));
     TestReviewer.refused(
-        ErrorCode.MODEL_UNAVAILABLE, () -> catalog.successor(new ModelKey("five", "r1")));
+        ErrorCode.MODEL_UNAVAILABLE,
+        () -> catalog.successor(new ModelKey("four", "r0"), () -> unknown));
+    TestReviewer.refused(
+        ErrorCode.MODEL_UNAVAILABLE,
+        () -> catalog.successor(new ModelKey("five", "r1"), () -> TENHOU));
+  }
+
+  private static void assertSuccessor(
+      ModelCatalog catalog, String analysed, RankReward reward, String used) {
+    Assert.assertEquals(
+        catalog.successor(new ModelKey("four", analysed), () -> reward),
+        new ModelKey("four", used),
+        analysed + " " + reward);
   }
 
   @DataProvider

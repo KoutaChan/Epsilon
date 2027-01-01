@@ -20,16 +20,15 @@ import org.testng.annotations.Test;
  */
 public class ImportDirectionTest {
   private static final Pattern MODEL_MODULES =
-      Pattern.compile("com\\.epsilon\\.(prism|prism4p|prism3p|classic)\\..*");
+      Pattern.compile("com\\.epsilon\\.(prism|classic)\\..*");
 
   /** テストが import してよい、チェックポイント用のヘルパー。 */
   private static final Set<String> TEST_HELPERS =
       Set.of(
-          "com.epsilon.prism.input.InputFormat",
+          "com.epsilon.prism.inference.PolicyCheckpoint",
+          "com.epsilon.prism.model.ModelHeader",
           "com.epsilon.prism.model.PrismNetwork",
-          "com.epsilon.prism.model.PrismShape",
-          "com.epsilon.prism.policy.PolicyParams",
-          "com.epsilon.prism.run.Snapshot");
+          "com.epsilon.prism.model.PrismShape");
 
   /**
    * 本体のパッケージの層。下の層から順に並べる。パッケージが import してよいのは、自分より下の層のパッケージだけで、同じ層のパッケージも
@@ -81,7 +80,7 @@ public class ImportDirectionTest {
         }
       }
     }
-    Assert.assertEquals(violations, List.of());
+    Assert.assertEquals(String.join("\n", violations), "");
   }
 
   /** パッケージの層の番号（下の層ほど小さい）。{@link #LAYERS} に無いパッケージなら AssertionError を投げる。 */

@@ -46,11 +46,10 @@ public final class ScenarioService {
 
   /**
    * @throws ReviewerException busy・model_unavailable・invalid_request・invalid_record・invalid_edit・
-   *     decision_not_found と、牌譜を読むときの {@link StoredResult#record} の例外
+   *     decision_not_found と、保存した結果を読むときの {@link StoredResult#record} の例外
    */
   public ScenarioAnswer answer(StoredResult result, ScenarioQuery query) {
-    ModelKey model = models.catalog().successor(ModelKey.of(result.meta().model()));
-    models.catalog().require(model);
+    ModelKey model = models.catalog().successor(ModelKey.of(result.meta().model()), result::reward);
     if (!admission.tryAcquire()) throw new ReviewerException(ErrorCode.BUSY);
     try {
       if (!turn.tryLock(WAIT.toMillis(), TimeUnit.MILLISECONDS))

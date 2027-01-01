@@ -280,5 +280,9 @@ test("a loss is graded by half-open bands and written in the unit of the reward 
     format({ unit: "RANK", scale: 1.5, ranks: [] }),
     "0.019 replay.unitRank",
   );
+  assert.equal(
+    format({ unit: "POINTS", scale: 48, ranks: [] }),
+    "0.60 replay.unitPoints",
+  );
   assert.equal(format(undefined), "0.013");
 });

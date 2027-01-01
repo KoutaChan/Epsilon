@@ -27,7 +27,7 @@ public interface Step<I extends Iteration> {
    * （{@link DurableFiles#seal}）。
    *
    * @return 段の報告（{@link StepReport#ran}）
-   * @throws Halted 段の中で待っている間に止まると決まった（完了マーカーを置かずに抜ける）
+   * @throws Halted 段の途中のセーフポイントで停止が決まった（完了マーカーを置かずに抜ける）
    */
   StepReport run(I iteration) throws Exception;
 }

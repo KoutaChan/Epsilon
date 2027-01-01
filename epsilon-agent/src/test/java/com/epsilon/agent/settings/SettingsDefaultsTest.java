@@ -7,7 +7,6 @@ import static org.testng.Assert.fail;
 import com.epsilon.agent.app.Command;
 import com.epsilon.agent.play.TableSettings;
 import com.epsilon.agent.runtime.InferenceSettings;
-import com.epsilon.agent.runtime.RuntimeSettings;
 import java.io.File;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
@@ -41,8 +40,7 @@ public class SettingsDefaultsTest {
       (everyKey ? settings : files).add(type);
     }
     assertTrue(
-        settings.containsAll(
-            List.of(InferenceSettings.class, TableSettings.class, RuntimeSettings.class)),
+        settings.containsAll(List.of(InferenceSettings.class, TableSettings.class)),
         settings.toString());
 
     Set<Class<?>> used = new HashSet<>();
@@ -93,7 +91,7 @@ public class SettingsDefaultsTest {
         failures.add(type.getName() + ": " + broken);
       }
     }
-    assertEquals(failures, List.of());
+    assertEquals(String.join("\n", failures), "");
   }
 
   /** 設定の型の中で使われている record を集める。選ぶ形（sealed interface）からは、形ごとの record を集める。 */

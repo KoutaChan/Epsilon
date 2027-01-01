@@ -20,7 +20,7 @@ import java.util.Objects;
  * @param draws ツモの順
  * @param wallSeed 牌山の種の素（卓は {@link Arena#EVALUATION_SALT} を混ぜて使う）
  * @param wallBase 最初の牌山の番号
- * @param walls 牌山の数。止め方が精度か判定なら上限
+ * @param walls 牌山の数。止め方が判定なら上限
  * @param chunk チャンクの牌山の数（{@link DuelPlan#chunk}）
  * @param looks 判定の時点（早い順）
  */

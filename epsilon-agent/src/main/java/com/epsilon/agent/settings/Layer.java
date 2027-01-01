@@ -1,6 +1,5 @@
 package com.epsilon.agent.settings;
 
-import com.google.gson.JsonElement;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -92,18 +91,6 @@ public record Layer(String origin, Source source, Node.Table tree, List<String> 
     }
     List<String> names = array.items().stream().map(item -> ((Node.Text) item).value()).toList();
     return new Layer(origin, source, tree.without(PRESETS), names);
-  }
-
-  /**
-   * Gson で読んだ JSON の木（Reviewer の models.json など）から層を作る。
-   *
-   * @throws SettingsException JSON がオブジェクトでないか、配列の中に null がある
-   */
-  public static Layer json(String origin, JsonElement tree) {
-    if (!(Json.tree(tree, origin) instanceof Node.Table table)) {
-      throw new SettingsException(List.of("Settings at " + origin + " must be a JSON object"));
-    }
-    return new Layer(origin, Source.RECORD, table, List.of());
   }
 
   /** プログラムが書いた設定の木（設定の行の中身）から層を作る。全てのノードの書かれた場所を、層の出どころにする。 */

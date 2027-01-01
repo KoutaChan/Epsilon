@@ -1,7 +1,7 @@
 package com.epsilon.agent.runtime;
 
 import ai.djl.Device;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -26,10 +26,6 @@ public record NetworkDevices(List<Device> devices) implements Iterable<Device> {
     }
   }
 
-  public static NetworkDevices of(Device... devices) {
-    return new NetworkDevices(List.of(devices));
-  }
-
   /** 名前（cpu か gpuN）が表すデバイスを返す。名前の形が違えば IllegalArgumentException を投げる。 */
   public static Device device(String name) {
     Matcher matcher = NAME.matcher(Objects.requireNonNull(name, "name"));
@@ -41,13 +37,15 @@ public record NetworkDevices(List<Device> devices) implements Iterable<Device> {
 
   /** カンマで区切ったデバイスの名前を読む。cpu を 1 つか、重複しない GPU の一覧でなければ IllegalArgumentException を投げる。 */
   public static NetworkDevices parse(String names) {
-    List<Device> devices = new ArrayList<>();
-    for (String name : names.split(",", -1)) {
-      devices.add(device(name.trim()));
-    }
+    return fromNames(Arrays.stream(names.split(",", -1)).map(String::trim).toList());
+  }
+
+  static NetworkDevices fromNames(List<String> names) {
+    List<Device> devices = names.stream().map(NetworkDevices::device).toList();
     boolean cpu = devices.stream().anyMatch(device -> !device.isGpu());
     if ((cpu && devices.size() > 1) || new HashSet<>(devices).size() < devices.size()) {
-      throw new IllegalArgumentException("Devices must be one cpu or distinct GPUs: " + names);
+      throw new IllegalArgumentException(
+          "Devices must be one cpu or distinct GPUs: " + String.join(",", names));
     }
     return new NetworkDevices(devices);
   }

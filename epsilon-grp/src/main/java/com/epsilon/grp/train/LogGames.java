@@ -19,9 +19,6 @@ public final class LogGames {
   /** 牌譜から学ぶときのコホートの番号。学習に使う最初のコホートにする。 */
   public static final int COHORT = RecencyWindow.SKIPPED_COHORTS + 1;
 
-  /** 牌譜のコホートに付ける Φ の項目の id。牌譜の半荘は Φ を使って集めたものではないので、この id で区別する。 */
-  public static final String PHI_ID = "records";
-
   private static final long FNV_OFFSET = 0xcbf2_9ce4_8422_2325L;
   private static final long FNV_PRIME = 0x0000_0100_0000_01b3L;
 
@@ -37,21 +34,6 @@ public final class LogGames {
           new GrpState(game.variant(), next.round(), next.honba(), next.kyotaku(), next.scores()));
     }
     return new GameRecord(game.variant(), gameId(game.meta().id()), handEnds, game.finalScores());
-  }
-
-  /**
-   * 牌譜の半荘を 1 つのコホート（{@link #COHORT}）にまとめる。半荘は渡した順に並べる。半荘が無ければ IllegalArgumentException を
-   * 投げる。
-   */
-  public static GameCohort cohort(List<RecordedGame> games) {
-    if (games.isEmpty()) {
-      throw new IllegalArgumentException("A cohort of records needs at least one game");
-    }
-    List<GameRecord> records = new ArrayList<>(games.size());
-    for (RecordedGame game : games) {
-      records.add(of(game));
-    }
-    return new GameCohort(games.getFirst().variant(), COHORT, PHI_ID, records);
   }
 
   /** 牌譜の id から作る 64 ビットのハッシュ。UTF-8 のバイト列の FNV-1a を、SeedMixer でさらに混ぜる。 */

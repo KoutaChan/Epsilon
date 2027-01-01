@@ -25,7 +25,8 @@ final class DemoApp {
     SLOW
   }
 
-  sealed interface DemoCommand extends Command<Demo> permits Train, EvalRun, Boom, Wait, Halt {}
+  sealed interface DemoCommand extends Command<Demo>
+      permits Train, EvalRun, Move, Boom, Wait, Halt {}
 
   /** run を動かすコマンド。 */
   @Named(value = "train", doc = "run を回す", reads = Reads.RUN)
@@ -68,6 +69,23 @@ final class DemoApp {
                   + " presets="
                   + context.presets());
       return Outcome.ok("measured " + table.size());
+    }
+  }
+
+  /** コマンドの中の設定。 */
+  record Speed(
+      @Key(doc = "1 歩の長さ", value = "2") @Range(min = 1) int stepSize,
+      @Key(doc = "通る点", value = "[]") List<String> points) {}
+
+  /** 設定の record を引数に持つコマンド。 */
+  @Named(value = "move", doc = "動かす")
+  record Move(@Key(doc = "名前", value = "x") String name, @Key(doc = "速さ") Speed speed)
+      implements DemoCommand {
+
+    @Override
+    public Outcome run(Context<Demo> context) {
+      context.out().print(name + " " + speed.stepSize() + " " + speed.points());
+      return Outcome.ok("moved");
     }
   }
 

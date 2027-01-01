@@ -15,8 +15,6 @@ import com.epsilon.grp.RankPermutations;
 import com.epsilon.mahjong.engine.Decisions;
 import com.epsilon.mahjong.engine.Resolution;
 import com.epsilon.mahjong.engine.RoundEnd;
-import com.epsilon.mahjong.engine.RuleWorkspace;
-import com.epsilon.mahjong.engine.SeatView;
 import com.epsilon.mahjong.rules.TableState;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.Objects;
@@ -27,8 +25,8 @@ import java.util.function.Consumer;
  * 受け取り先に渡す。半荘の ID は牌山の番号。
  *
  * <ul>
- *   <li>学習器の席の判断ごとに、判断の記録 O・選んだ手・卓がその手を引いた確率を書く。確率は席の打ち手が書いた分布 σ の σ(a)/Σσ（和が 0
- *       なら一様）で、学習器の席では振る舞いの方策 μ の値になる。合法手が 1 つの判断は O をここで取り込み、確率 1 で書く。
+ *   <li>学習器の席の判断ごとに、判断の記録 O・選んだ手・卓がその手を引いた確率を書く。確率は席の打ち手が書いた分布 σ の σ(a)/Σσ で、
+ *       学習器の席では振る舞いの方策 μ の値になる。合法手が 1 つの判断は O をここで取り込み、確率 1 で書く。
  *   <li>選び替えで局の進みが変わりえたかは、エンジンが手を進めた結果（{@link Run#resolution}）で決まる。それまで O を半荘に預け、次の判断の
  *       時点か局末で軌跡に書く。合法手が 1 つの判断と、他家のロンか優先する鳴きで結果が変わらなかった応答は false。
  *   <li>局の始まりごとに、GRP があればその卓の絶対席 × 順位の周辺確率を書く（無ければ書かない）。半荘の終わりに終局の点を書く。
@@ -36,7 +34,7 @@ import java.util.function.Consumer;
  *
  * <p>軌跡の中身は半荘の進みだけで決まり、実行の順やワーカーの数に依らない。
  */
-final class SelfPlayHooks implements TableHooks<Query> {
+final class SelfPlayHooks implements TableHooks {
 
   /** 預ける O のバッファの、最初の {@code long} の数。 */
   private static final int HELD_LONGS = 128;
@@ -71,8 +69,8 @@ final class SelfPlayHooks implements TableHooks<Query> {
   }
 
   @Override
-  public RunHooks<Query> main(Run<Query> run) {
-    return new Game(run.game());
+  public RunHooks forGame(GameKey game) {
+    return new Game(game);
   }
 
   /** 進行のスレッドごとのヘルパー。どれもスレッドセーフでない。 */
@@ -96,8 +94,8 @@ final class SelfPlayHooks implements TableHooks<Query> {
     }
   }
 
-  /** 1 半荘の主経路の処理。触るのは 1 度に 1 つのスレッドだけ。 */
-  private final class Game implements RunHooks<Query> {
+  /** 1 半荘の処理。触るのは 1 度に 1 つのスレッドだけ。 */
+  private final class Game implements RunHooks {
 
     private final GameTrajectory.Builder trajectory;
     private final int learner;
@@ -117,25 +115,12 @@ final class SelfPlayHooks implements TableHooks<Query> {
     }
 
     @Override
-    public void boundary(Run<Query> run, Decisions decisions, RuleWorkspace ws) {
+    public void boundary(Run run) {
       flush(run);
     }
 
     @Override
-    public Query query(
-        Run<Query> run,
-        Decisions decisions,
-        int slot,
-        SeatView view,
-        int admission,
-        ObservationBatch records,
-        int record,
-        Observation observation) {
-      return new Query(run, run.game().wall(), slot, admission, records, record, observation);
-    }
-
-    @Override
-    public void decided(Run<Query> run, Decisions decisions, int[] chosen, RuleWorkspace ws) {
+    public void decided(Run run, Decisions decisions, int[] chosen) {
       int slot = decisions.slotOf(learner);
       if (slot < 0) {
         return;
@@ -151,16 +136,16 @@ final class SelfPlayHooks implements TableHooks<Query> {
         heldChoice = 0;
         heldProbability = 1f;
       } else {
-        held.add(run.read(query));
+        held.add(query.bind(tools.get().reader));
         heldChoice = chosen[slot];
-        heldProbability = drawn(run.distribution(slot), query.legalCount(), heldChoice);
+        heldProbability = drawn(query.sigma, query.legalCount(), heldChoice);
       }
       heldId = decisions.id(slot);
       holding = true;
     }
 
     @Override
-    public void roundEnded(Run<Query> run, RoundEnd end, boolean gameEnded) {
+    public void roundEnded(Run run, RoundEnd end, boolean gameEnded) {
       flush(run);
       TableState next = end.next();
       if (!gameEnded) {
@@ -175,7 +160,7 @@ final class SelfPlayHooks implements TableHooks<Query> {
     }
 
     /** 預けた判断を、エンジンが手を進めた結果と一緒に軌跡に書く。 */
-    private void flush(Run<Query> run) {
+    private void flush(Run run) {
       if (!holding) {
         return;
       }
@@ -194,12 +179,12 @@ final class SelfPlayHooks implements TableHooks<Query> {
     }
   }
 
-  /** 卓が分布 σ から手を引く確率 σ(a)/Σσ（和が 0 なら一様）。 */
+  /** 卓が分布 σ から手を引く確率 σ(a)/Σσ。 */
   private static float drawn(float[] distribution, int legal, int choice) {
     double sum = 0;
     for (int action = 0; action < legal; action++) {
       sum += distribution[action];
     }
-    return sum > 0 ? (float) (distribution[choice] / sum) : 1f / legal;
+    return (float) (distribution[choice] / sum);
   }
 }

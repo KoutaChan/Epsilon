@@ -1,12 +1,10 @@
 package com.epsilon.classic.app;
 
 import ai.djl.Device;
-import ai.djl.engine.Engine;
 import ai.djl.ndarray.NDManager;
-import ai.djl.pytorch.engine.PtEngine;
 import ai.djl.pytorch.jni.JniUtils;
 import com.epsilon.agent.runtime.NetworkDevices;
-import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.model.ClassicNetwork;
 import com.epsilon.mahjong.rules.RankUtility;
@@ -44,8 +42,7 @@ final class Networks {
    * @param threads CPU の演算のスレッド数（0 なら変えない）
    */
   static Device device(String name, int threads) {
-    NetworkRuntime.initialize();
-    Engine.getEngine(PtEngine.ENGINE_NAME);
+    Torch.engine();
     Device device = NetworkDevices.device(name);
     if (threads > 0) {
       JniUtils.setNumThreads(threads);

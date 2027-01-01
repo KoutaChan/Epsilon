@@ -5,6 +5,7 @@ import com.epsilon.agent.settings.Layer;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Settings;
 import java.lang.reflect.RecordComponent;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** アプリのコマンドの一覧。sealed インターフェースが許す record を、インターフェースを並べた順に並べる。 */
 final class Catalog {
@@ -21,26 +23,40 @@ final class Catalog {
   private static final Pattern WORD = Pattern.compile("[a-z][a-z0-9]*(-[a-z0-9]+)*");
   private static final Set<String> OPTIONS = Set.of("settings", "preset", "set");
 
+  /** run の指定があるときだけ、設定の層を受け付けずに run の記録を読むコマンド。 */
+  interface OptionalRun {
+    Path run();
+  }
+
   /**
    * 1 つのコマンド。
    *
-   * @param arguments 引数の名前（{@code stop-after} など）から record のコンポーネントへの対応。コンポーネントの順に並ぶ
+   * @param arguments 引数の名前（{@code stop-after} など）から引数への対応。コンポーネントの順に並ぶ。record のコンポーネントは、中の
+   *     キーを 1 つずつの引数（{@code policy.device} など）にする
    */
   record Entry(
-      String name,
-      Named named,
-      Class<? extends Record> type,
-      Map<String, RecordComponent> arguments) {
+      String name, Named named, Class<? extends Record> type, Map<String, Parameter> arguments) {
 
     /** 設定ファイルの中で、このコマンドのセクションを指すキーのパス（{@code settings.change} など）。 */
     String section() {
       return name.replace(' ', '.');
     }
 
+    /** 引数の検査と使い方の表示で共通の、設定の読み方。 */
+    Reads reads() {
+      if (type == SettingsChange.class || ControlCommand.class.isAssignableFrom(type)) {
+        return Reads.RUN;
+      }
+      return named.reads();
+    }
+
     List<String> words() {
       return List.of(name.split(" "));
     }
   }
+
+  /** @param path コマンドの record からこの引数のコンポーネントまでの、コンポーネントの名前 */
+  record Parameter(List<String> path, RecordComponent component) {}
 
   /** @param words コマンドの名前に使った語の数 */
   record Match(Entry entry, int words) {}
@@ -69,9 +85,10 @@ final class Catalog {
    */
   static Catalog of(Application<?> application) {
     Map<String, Entry> entries = new LinkedHashMap<>();
-    collect(BuiltinCommand.class, entries);
+    boolean iterations = application.runKind() != null;
+    collect(BuiltinCommand.class, iterations, entries);
     for (Class<?> commands : application.commands()) {
-      collect(commands, entries);
+      collect(commands, iterations, entries);
     }
     Set<String> sections = new LinkedHashSet<>();
     for (RecordComponent component : application.schema().getRecordComponents()) {
@@ -102,6 +119,12 @@ final class Catalog {
   /** @return その名前のコマンド。無ければ null */
   Entry named(String name) {
     return entries.get(name);
+  }
+
+  /** どれかのコマンドの引数か、設定を渡す引数（{@code --settings} など）の名前なら true。 */
+  boolean declares(String argument) {
+    return OPTIONS.contains(argument)
+        || entries.values().stream().anyMatch(entry -> entry.arguments().containsKey(argument));
   }
 
   /** 名前がいちばん長く合うコマンドを返す。合うものが無ければ null。 */
@@ -166,6 +189,15 @@ final class Catalog {
     return entries.values().stream().map(Entry::section).toList();
   }
 
+  /** 知らないコマンドのエラーメッセージ。打たれた語は書かずに、名前の近いコマンドと、一覧の出し方を案内する。 */
+  String unknownCommand(String typed, String application) {
+    return "Unknown command"
+        + suggestion(typed, entries.keySet(), " (did you mean ", "?)")
+        + "; run '"
+        + application
+        + " help' for the commands";
+  }
+
   /** 近い名前を添える文を返す。近い名前が無ければ空文字列。 */
   static String suggestion(String unknown, Collection<String> known, String before, String after) {
     String best = null;
@@ -180,11 +212,11 @@ final class Catalog {
     return best == null ? "" : before + best + after;
   }
 
-  /** record のコンポーネントの名前を引数の名前にする（{@code stopAfter} なら {@code stop-after}）。 */
-  static String argument(String component) {
-    StringBuilder out = new StringBuilder(component.length() + 4);
-    for (int index = 0; index < component.length(); index++) {
-      char c = component.charAt(index);
+  /** record のキーのパスを引数の名前にする（{@code stopAfter} なら {@code stop-after}）。 */
+  static String argument(String path) {
+    StringBuilder out = new StringBuilder(path.length() + 4);
+    for (int index = 0; index < path.length(); index++) {
+      char c = path.charAt(index);
       if (Character.isUpperCase(c)) {
         out.append('-').append(Character.toLowerCase(c));
       } else {
@@ -194,9 +226,10 @@ final class Catalog {
     return out.toString();
   }
 
-  private static void collect(Class<?> type, Map<String, Entry> entries) {
+  /** @param iterations {@link PerIteration} の引数を受け付けるか */
+  private static void collect(Class<?> type, boolean iterations, Map<String, Entry> entries) {
     if (type.isRecord()) {
-      Entry entry = entry(type);
+      Entry entry = entry(type, iterations);
       if (entries.putIfAbsent(entry.name(), entry) != null) {
         throw new IllegalStateException("Two commands are named " + entry.name());
       }
@@ -207,11 +240,11 @@ final class Catalog {
           "Commands are records under a sealed command interface: " + type.getName());
     }
     for (Class<?> permitted : type.getPermittedSubclasses()) {
-      collect(permitted, entries);
+      collect(permitted, iterations, entries);
     }
   }
 
-  private static Entry entry(Class<?> type) {
+  private static Entry entry(Class<?> type, boolean iterations) {
     Named named = type.getAnnotation(Named.class);
     if (named == null) {
       throw new IllegalStateException("The command " + type.getName() + " has no @Named");
@@ -223,20 +256,39 @@ final class Catalog {
     }
     @SuppressWarnings("unchecked")
     Class<? extends Record> record = (Class<? extends Record>) type;
-    Map<String, RecordComponent> arguments = new LinkedHashMap<>();
+    Map<String, Parameter> arguments = new LinkedHashMap<>();
+    collect(record, List.of(), named.value(), iterations, arguments);
+    Settings.describe(record);
+    return new Entry(named.value(), named, record, arguments);
+  }
+
+  /** record のコンポーネントを引数に加える。 */
+  private static void collect(
+      Class<?> record,
+      List<String> path,
+      String command,
+      boolean iterations,
+      Map<String, Parameter> arguments) {
     for (RecordComponent component : record.getRecordComponents()) {
       if (component.getAnnotation(Key.class) == null) {
         throw new IllegalStateException(
-            "The argument " + type.getSimpleName() + "." + component.getName() + " has no @Key");
+            "The argument " + record.getSimpleName() + "." + component.getName() + " has no @Key");
       }
-      String argument = argument(component.getName());
-      if (OPTIONS.contains(argument) || arguments.putIfAbsent(argument, component) != null) {
+      if (!iterations && component.isAnnotationPresent(PerIteration.class)) {
+        continue;
+      }
+      List<String> own = Stream.concat(path.stream(), Stream.of(component.getName())).toList();
+      if (component.getType().isRecord()) {
+        collect(component.getType(), own, command, iterations, arguments);
+        continue;
+      }
+      String argument = argument(String.join(".", own));
+      if (OPTIONS.contains(argument)
+          || arguments.putIfAbsent(argument, new Parameter(own, component)) != null) {
         throw new IllegalStateException(
-            "The argument --" + argument + " of " + named.value() + " is taken");
+            "The argument --" + argument + " of " + command + " is taken");
       }
     }
-    Settings.describe(record);
-    return new Entry(named.value(), named, record, arguments);
   }
 
   private static int distance(String a, String b) {

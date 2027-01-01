@@ -5,7 +5,6 @@ import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.eval.Duel;
 import com.epsilon.agent.eval.DuelSetup;
-import com.epsilon.agent.eval.EvaluationSettings;
 import com.epsilon.agent.eval.TableSpec;
 import com.epsilon.agent.run.JobFile;
 import com.epsilon.agent.run.RunDirectory;
@@ -15,12 +14,13 @@ import com.epsilon.agent.settings.RecordFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 決闘の段。王者を替える卓（{@link EvaluationSettings#promoting}）をこの macro で打つときだけ行い、学習器の今のネットワークを候補として王者の
+ * 決闘の段。王者を替える卓をこの macro で打つときだけ行い、学習器の今のネットワークを候補として王者の
  * 保存先に書いてから、王者と決闘する（{@link Duel}）。牌山は run の種とジョブの名前から作る、決闘ごとの牌山。決闘は王者の保存先のジョブとして
  * 打つので、チャンクの後の安全点で止めても続きから打てる。
  *
@@ -90,10 +90,10 @@ public final class DuelStep<I extends DuelMacro> implements Step<I> {
    * @return 王者を替える卓をこの macro で打つなら、その名前
    */
   static Optional<String> table(DuelMacro macro) {
-    EvaluationSettings evaluation = macro.evaluation();
-    return evaluation
-        .promoting()
-        .filter(name -> evaluation.tables().get(name).scheduled(macro.published()));
+    return macro.evaluation().scheduled(macro.published()).entrySet().stream()
+        .filter(entry -> entry.getValue().stop().promote())
+        .map(Map.Entry::getKey)
+        .findFirst();
   }
 
   /**

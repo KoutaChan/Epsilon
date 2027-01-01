@@ -6,7 +6,6 @@ import com.epsilon.agent.runtime.InferenceSettings;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.classic.app.ClassicSettings;
 import com.epsilon.grp.GrpCheckpoint;
-import com.epsilon.grp.GrpModel;
 import com.epsilon.grp.GrpNetwork;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -32,24 +31,11 @@ final class SelfPlay implements Collector {
 
   /**
    * 自己対局を開く（{@link Collector.Factory}）。設定に GRP（{@code run.grp}）があれば、JVM の間に 1 回だけ読む。
-   *
-   * @throws IllegalArgumentException GRP のチェックポイントがネットワークの GRP でないとき
    */
   static Collector open(ClassicSettings machine, NetworkRuntime runtime, TableLoop table)
       throws IOException {
     Path path = machine.run().grp();
-    GrpNetwork grp = null;
-    if (path != null) {
-      GrpModel model = GrpCheckpoint.read(path);
-      if (!(model instanceof GrpNetwork network)) {
-        throw new IllegalArgumentException(
-            "The self-play GRP run.grp "
-                + path
-                + " must be a network GRP, not "
-                + model.getClass().getSimpleName());
-      }
-      grp = network;
-    }
+    GrpNetwork grp = path == null ? null : GrpCheckpoint.read(path);
     return new SelfPlay(machine, runtime, table, grp);
   }
 

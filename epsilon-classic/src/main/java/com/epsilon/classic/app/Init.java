@@ -1,14 +1,13 @@
 package com.epsilon.classic.app;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
-import ai.djl.pytorch.engine.PtEngine;
 import com.epsilon.agent.app.Context;
 import com.epsilon.agent.app.Named;
 import com.epsilon.agent.app.Outcome;
 import com.epsilon.agent.settings.Key;
 import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.ClassicHeader;
 import com.epsilon.classic.model.ClassicCheckpoint;
@@ -44,7 +43,7 @@ public record Init(
   public ClassicHeader write() throws IOException {
     Inputs.requireNew(out, "output checkpoint");
     Networks.device("cpu", 0);
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), PtEngine.ENGINE_NAME)) {
+    try (NDManager manager = Torch.cpu()) {
       ClassicNetwork network = Networks.create(architecture, variant, manager, seed);
       ClassicCheckpoint.write(out, network, 0);
       return network.header(0);

@@ -21,7 +21,7 @@ public record DuelPlan(ArenaPlan arena, StopRule stop, Score score) {
     check(arena.variant(), arena.slots().size(), arena.seating(), arena.walls(), stop);
   }
 
-  /** @return チャンクの牌山の数。止め方が判定か精度なら判定の間隔、固定なら {@link #FIXED_CHUNK} と牌山の数の小さい方 */
+  /** @return チャンクの牌山の数。止め方が判定なら判定の間隔、固定なら {@link #FIXED_CHUNK} と牌山の数の小さい方 */
   public int chunk() {
     return chunk(stop, arena.walls());
   }

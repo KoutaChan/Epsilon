@@ -67,7 +67,7 @@ public final class PlayStats {
   }
 
   /**
-   * 主経路の判断を数える。合法手が 1 つだけの判断は数えない。
+   * 半荘の判断を数える。合法手が 1 つだけの判断は数えない。
    *
    * @param slotOfSeat 席ごとのスロット
    * @param decision 判断の番号
@@ -140,7 +140,7 @@ public final class PlayStats {
   }
 
   /**
-   * 主経路の局末を数える。
+   * 半荘の局末を数える。
    *
    * @param slotOfSeat 席ごとのスロット
    */

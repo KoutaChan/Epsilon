@@ -1,6 +1,7 @@
 package com.epsilon.agent.policy;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
@@ -21,6 +22,21 @@ import org.testng.annotations.Test;
 public class BatchedPolicyTest {
 
   private static final Variant VARIANT = Variant.TENHOU_4P;
+
+  @Test
+  public void onlyThePolicyCanReturnTheArrays() {
+    var work = new CompletableFuture<Void>();
+    var done = new BatchCompletion(work);
+    assertFalse(done.cancel(false));
+    assertFalse(done.cancel(true));
+    assertFalse(done.complete(null));
+    assertFalse(done.completeExceptionally(new IllegalStateException()));
+    expectThrows(UnsupportedOperationException.class, () -> done.obtrudeValue(null));
+    assertFalse(done.isDone());
+    work.complete(null);
+    assertTrue(done.isDone());
+    assertFalse(done.isCancelled());
+  }
 
   @Test
   public void theDefaultReservationIsDirect() {
@@ -47,8 +63,7 @@ public class BatchedPolicyTest {
     for (int row = 0; row < 3; row++) {
       admission.add(policy, policy.admission(o), batch.add(o), 0);
     }
-    InferenceAdmission.Admitted<BatchedPolicy, Integer, Integer> admitted =
-        admission.admit(0, false);
+    var admitted = admission.admit(0, false);
     assertEquals(admitted.rows().size(), 3);
     int[] chosen = {-1, -1, -1};
     policy.choose(batch, chosen, admitted.ingress()).join();
@@ -82,13 +97,13 @@ public class BatchedPolicyTest {
     }
 
     @Override
-    public CompletableFuture<Void> choose(
+    public BatchCompletion choose(
         ObservationBatch batch, int[] chosen, DecisionInferenceIngress reservation) {
       if (reservation.handoff(this).move() != null) {
         throw new IllegalStateException("A direct reservation has no executor to move to");
       }
       Arrays.fill(chosen, 0, batch.size(), 0);
-      return CompletableFuture.completedFuture(null);
+      return new BatchCompletion(CompletableFuture.completedFuture(null));
     }
 
     @Override

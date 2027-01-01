@@ -48,7 +48,7 @@ public class GameRecordCodecTest {
   public void cohortsRoundTrip() throws IOException {
     for (Variant variant : Variant.values()) {
       List<GameRecord> games = TrainFixtures.simulated(variant, 300, 1_000, 7);
-      GameCohort cohort = new GameCohort(variant, 41, "g039-a1", games);
+      GameCohort cohort = new GameCohort(variant, 41, games);
       Path file = root.resolve(variant + "/c41.bin.gz");
       GameRecordCodec.write(file, cohort);
       GameCohort read = GameRecordCodec.read(file);
@@ -64,11 +64,11 @@ public class GameRecordCodecTest {
   public void emptyGamesAndCohortsRoundTrip() throws IOException {
     GameRecord flying =
         new GameRecord(Variant.TENHOU_3P, 5, List.of(), new int[] {70_000, 36_000, -1_000});
-    GameCohort cohort = new GameCohort(Variant.TENHOU_3P, 3, "", List.of(flying));
+    GameCohort cohort = new GameCohort(Variant.TENHOU_3P, 3, List.of(flying));
     Path file = root.resolve("one.bin.gz");
     GameRecordCodec.write(file, cohort);
     Assert.assertEquals(GameRecordCodec.read(file), cohort);
-    GameCohort empty = new GameCohort(Variant.TENHOU_4P, 0, "SCORE_RANK", List.of());
+    GameCohort empty = new GameCohort(Variant.TENHOU_4P, 0, List.of());
     GameRecordCodec.write(file, empty);
     Assert.assertEquals(GameRecordCodec.read(file), empty);
   }
@@ -77,7 +77,7 @@ public class GameRecordCodecTest {
   public void truncatedFilesAndTrailingBytesAreRefused() throws IOException {
     GameCohort cohort =
         new GameCohort(
-            Variant.TENHOU_4P, 9, "id", TrainFixtures.simulated(Variant.TENHOU_4P, 200, 0, 11));
+            Variant.TENHOU_4P, 9, TrainFixtures.simulated(Variant.TENHOU_4P, 200, 0, 11));
     Path file = root.resolve("whole.bin.gz");
     GameRecordCodec.write(file, cohort);
     byte[] bytes = Files.readAllBytes(file);
@@ -96,15 +96,43 @@ public class GameRecordCodecTest {
     Assert.assertThrows(IOException.class, () -> GameRecordCodec.read(padded));
   }
 
+  /** 圧縮か中身のどこが壊れていても、どのファイルかを言って断る。 */
+  @Test
+  public void corruptFilesAreNamed() throws IOException {
+    Path file = root.resolve("corrupt.bin.gz");
+    GameRecordCodec.write(
+        file,
+        new GameCohort(
+            Variant.TENHOU_4P, 9, TrainFixtures.simulated(Variant.TENHOU_4P, 200, 0, 11)));
+    byte[] bytes = Files.readAllBytes(file);
+    byte[] content = gunzip(bytes);
+    for (int at : new int[] {0, bytes.length / 2, bytes.length - 6}) {
+      byte[] flipped = bytes.clone();
+      flipped[at] ^= 0x55;
+      Files.write(file, flipped);
+      assertNamed(file);
+    }
+    // 名前の文字列の1文字目を、UTF-8 に無いバイトにする。
+    content[2] = (byte) 0xFF;
+    try (GZIPOutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
+      out.write(content);
+    }
+    assertNamed(file);
+  }
+
+  private static void assertNamed(Path file) {
+    IOException refused = Assert.expectThrows(IOException.class, () -> GameRecordCodec.read(file));
+    Assert.assertTrue(refused.getMessage().contains(file.toString()), refused.toString());
+  }
+
   @Test
   public void gameCountBeyondTheFileIsRefused() throws IOException {
     GameCohort cohort =
-        new GameCohort(
-            Variant.TENHOU_4P, 9, "id", TrainFixtures.simulated(Variant.TENHOU_4P, 20, 0, 11));
+        new GameCohort(Variant.TENHOU_4P, 9, TrainFixtures.simulated(Variant.TENHOU_4P, 20, 0, 11));
     Path file = root.resolve("whole.bin.gz");
     GameRecordCodec.write(file, cohort);
     byte[] content = gunzip(Files.readAllBytes(file));
-    int countOffset = 2 + Variant.TENHOU_4P.name().length() + 4 + 2 + "id".length();
+    int countOffset = 2 + Variant.TENHOU_4P.name().length() + 4;
     Assert.assertEquals(ByteBuffer.wrap(content).getInt(countOffset), 20);
     ByteBuffer.wrap(content).putInt(countOffset, Integer.MAX_VALUE);
     Path inflated = root.resolve("inflated.bin.gz");
@@ -117,27 +145,25 @@ public class GameRecordCodecTest {
   @Test
   public void valuesOutsideTheRecordAreRefusedWithoutTouchingTheFile() throws IOException {
     Path file = root.resolve("kept.bin.gz");
-    GameCohort kept = new GameCohort(Variant.TENHOU_4P, 1, "id", List.of());
+    GameCohort kept = new GameCohort(Variant.TENHOU_4P, 1, List.of());
     GameRecordCodec.write(file, kept);
     GrpState deep =
         new GrpState(Variant.TENHOU_4P, 4, 70_000, 0, new int[] {25_000, 25_000, 25_000, 25_000});
     GameRecord game =
         new GameRecord(
             Variant.TENHOU_4P, 1, List.of(deep), new int[] {40_000, 30_000, 20_000, 10_000});
-    GameCohort wide = new GameCohort(Variant.TENHOU_4P, 1, "id", List.of(game));
+    GameCohort wide = new GameCohort(Variant.TENHOU_4P, 1, List.of(game));
     Assert.assertThrows(IllegalArgumentException.class, () -> GameRecordCodec.write(file, wide));
     Assert.assertEquals(GameRecordCodec.read(file), kept);
     Assert.assertFalse(Files.exists(root.resolve("kept.bin.gz.tmp")));
   }
 
   @Test
-  public void handEndsKnowTheirEndedRoundAndRealizedPermutation() {
+  public void handEndsKnowTheirRealizedPermutation() {
     for (GameRecord game : TrainFixtures.simulated(Variant.TENHOU_4P, 100, 0, 13)) {
       RankPermutations table = RankPermutations.of(Variant.TENHOU_4P);
       for (int handEnd = 0; handEnd < game.handEnds().size(); handEnd++) {
         GrpState state = game.handEnds().get(handEnd);
-        Assert.assertEquals(
-            game.endedRound(handEnd), handEnd == 0 ? 0 : game.handEnds().get(handEnd - 1).round());
         int permutation = game.realizedPermutation(handEnd);
         for (int relative = 0; relative < 4; relative++) {
           int seat = (state.dealer() + relative) % 4;
@@ -161,8 +187,7 @@ public class GameRecordCodecTest {
         () -> new GameRecord(Variant.TENHOU_4P, 1, List.of(), new int[3]));
     GameRecord four = new GameRecord(Variant.TENHOU_4P, 1, List.of(), new int[4]);
     Assert.assertThrows(
-        IllegalArgumentException.class,
-        () -> new GameCohort(Variant.TENHOU_3P, 1, "id", List.of(four)));
+        IllegalArgumentException.class, () -> new GameCohort(Variant.TENHOU_3P, 1, List.of(four)));
   }
 
   private static byte[] gunzip(byte[] bytes) throws IOException {

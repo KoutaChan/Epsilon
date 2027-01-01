@@ -1,26 +1,23 @@
 package com.epsilon.grp.train;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.training.GradientCollector;
+import com.epsilon.base.torch.Torch;
 import java.util.Arrays;
 import java.util.SplittableRandom;
 import java.util.function.IntFunction;
 
 /**
  * DJL（PyTorch、CPU、float32）で学習する重みのテンソルをまとめて持ち、Adam で更新する（β1 0.9、β2 0.999、ε 1e-8）。重み減衰は
- * AdamW と同じく勾配とは切り離し、更新の前に掛ける。GRP、局の結果、prism の Sinkhorn の 3 つのネットワークを学習するのに使う。
+ * AdamW と同じく勾配とは切り離し、更新の前に掛ける。
  *
  * <p>テンソルごとに配列を 2 つ持つ。1 つは勾配を持つ配列で、学習の順伝播に使う。もう 1 つは同じメモリを指す勾配を持たない配列で、
  * 更新と、勾配の要らない順伝播に使う。更新は勾配を持たない側に書くので、学習するスレッドで torch の grad mode が有効でも無効でも
  * 結果は同じ。勾配は 1 ステップごとに 0 に戻す。配列はこのクラスの NDManager が持ち、{@link #close()} で解放する。
  */
-public final class AdamParameters implements AutoCloseable {
-
-  /** DJL のエンジンの名前。 */
-  public static final String ENGINE = "PyTorch";
+final class AdamParameters implements AutoCloseable {
 
   private static final float BETA1 = 0.9f;
   private static final float BETA2 = 0.999f;
@@ -72,7 +69,7 @@ public final class AdamParameters implements AutoCloseable {
     }
     this.starts = starts.clone();
     this.hidden = hidden.clone();
-    manager = NDManager.newBaseManager(Device.cpu(), ENGINE);
+    manager = Torch.cpu();
     trainable = new NDArray[blocks];
     values = new NDArray[blocks];
     firstMoments = new NDArray[blocks];

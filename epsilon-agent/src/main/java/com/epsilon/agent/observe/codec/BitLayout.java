@@ -1,7 +1,6 @@
 package com.epsilon.agent.observe.codec;
 
 import com.epsilon.mahjong.rules.Variant;
-import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -207,20 +206,16 @@ public final class BitLayout<E extends Enum<E> & BitField> {
     return (word & ~(mask[f] << shift)) | (stored(f, value) << shift);
   }
 
+  /** {@code long} 1 つに収まる記録の、繰り返しの無いフィールドの場所を返す。続けて多くの記録を読み書きするときに使う。 */
+  public Slot slot(E field) {
+    requireSingleWord();
+    int f = single(field);
+    return new Slot(name(f), position[first[f]], mask[f], min[f], max[f]);
+  }
+
   /** 記録 1 つに使う単位の数。 */
   public int units() {
     return units;
-  }
-
-  /**
-   * 2 つの配列の先頭から詰めた {@code records} 個の記録が、全てのビットで同じか。最後の {@code long} の、記録の後ろのビットは比べない。
-   */
-  public boolean sameRecords(long[] a, int aBase, long[] b, int bBase, int records) {
-    long bits = (long) records * recordBits;
-    int full = (int) (bits >>> WORD_SHIFT);
-    int rest = (int) (bits & WORD_MASK);
-    return Arrays.equals(a, aBase, aBase + full, b, bBase, bBase + full)
-        && (rest == 0 || ((a[aBase + full] ^ b[bBase + full]) & ((1L << rest) - 1)) == 0L);
   }
 
   /** 指定した数の記録を置くのに要る {@code long} の数。 */
@@ -281,10 +276,13 @@ public final class BitLayout<E extends Enum<E> & BitField> {
   /** フィールドに書くビット（値 − min）。 */
   private long stored(int f, int value) {
     if (value < min[f] || value > max[f]) {
-      throw new IllegalArgumentException(
-          name(f) + " is outside " + min[f] + ".." + max[f] + ": " + value);
+      throw outside(name(f), min[f], max[f], value);
     }
     return (long) value - min[f];
+  }
+
+  private static IllegalArgumentException outside(String name, int min, int max, int value) {
+    return new IllegalArgumentException(name + " is outside " + min + ".." + max + ": " + value);
   }
 
   private int single(E field) {
@@ -310,5 +308,25 @@ public final class BitLayout<E extends Enum<E> & BitField> {
 
   private String name(int f) {
     return type.getSimpleName() + "." + fields[f].name();
+  }
+
+  /** {@code long} 1 つに収まる記録の中の、1 つのフィールドの場所と範囲。 */
+  public record Slot(String name, int shift, long mask, int min, int max) {
+
+    /** 記録からフィールドを読む。{@link BitLayout#get(long, Enum)} と同じ値になる。 */
+    public int get(long word) {
+      return (int) (word >>> shift & mask) + min;
+    }
+
+    /**
+     * このフィールドだけに値を書いた記録を返す。ほかのフィールドのビットは 0 なので、フィールドごとの値を OR で合わせると 1 つの記録に
+     * なる。範囲の外の値なら IllegalArgumentException を投げる。
+     */
+    public long bits(int value) {
+      if (value < min || value > max) {
+        throw outside(name, min, max, value);
+      }
+      return (long) (value - min) << shift;
+    }
   }
 }

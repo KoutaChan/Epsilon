@@ -1,13 +1,12 @@
 package com.epsilon.classic;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
-import ai.djl.Device;
-import ai.djl.engine.Engine;
 import ai.djl.ndarray.NDManager;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.observe.ObservationBatch;
@@ -22,6 +21,7 @@ import com.epsilon.agent.runtime.DecisionInferenceIngress;
 import com.epsilon.agent.runtime.Kernels;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.input.ClassicSchema;
 import com.epsilon.classic.model.ClassicCheckpoint;
 import com.epsilon.classic.model.ClassicNetwork;
@@ -60,7 +60,7 @@ import org.testng.annotations.Test;
  * 呼んでも、答えは変わらない。CPU で作ったまとめて推論する方策が、受付の区分ごとのバッチで選ぶ手は、その場で答える方策の手と同じ。
  * まとめて推論する方策は、自分の予約だけを受け取る。
  *
- * <p>GPU があれば（rocm のグループ）、BF16 でまとめて推論する方策がどの判断でも合法手を選ぶことを確かめ、CPU FP32 の手と一致した
+ * <p>GPU があれば（gpu のグループ）、BF16 でまとめて推論する方策がどの判断でも合法手を選ぶことを確かめ、CPU FP32 の手と一致した
  * 割合をログに書く。容量を呼び出し元の実行環境の受付で予約することも確かめる。
  */
 public class ClassicPolicyTest {
@@ -68,7 +68,6 @@ public class ClassicPolicyTest {
   private static final Logger LOG = LoggerFactory.getLogger(ClassicPolicyTest.class);
 
   private static final Variant VARIANT = SampleDecisions.VARIANT;
-  private static final PolicyOptions CPU = PolicyOptions.defaults();
   private static final PolicyOptions GPU =
       new PolicyOptions("gpu0", Precision.BFLOAT16, 8, Kernels.EAGER);
   private static final int PER_KIND = 4;
@@ -83,7 +82,7 @@ public class ClassicPolicyTest {
   private SampleDecisions samples;
 
   /**
-   * テスト用のチェックポイントを書く。native と rocm のどちらか一方のグループだけを回しても動くよう、グループを付けずにいつも走らせる
+   * テスト用のチェックポイントを書く。native と gpu のどちらか一方のグループだけを回しても動くよう、グループを付けずにいつも走らせる
    * （グループを付けると、外したグループの準備として飛ばされる）。
    */
   @BeforeClass(alwaysRun = true)
@@ -172,7 +171,7 @@ public class ClassicPolicyTest {
               failures.add(String.valueOf(failure.getCause()));
             }
           }
-          assertEquals(failures, List.of(), architecture.toString());
+          assertEquals(String.join("\n", failures), "", architecture.toString());
         }
       }
     } finally {
@@ -187,7 +186,7 @@ public class ClassicPolicyTest {
       try (Policy reference = ModelFamily.of(architecture.series()).open(checkpoint, VARIANT, CPU);
           ClassicPolicy.Batched batched = cpuBatched(checkpoint, reference.label())) {
         Agreement agreement = compare(batched, (InlinePolicy) reference);
-        assertEquals(agreement.mismatches(), List.of(), architecture.toString());
+        assertEquals(String.join("\n", agreement.mismatches()), "", architecture.toString());
         assertEquals(agreement.total(), samples.size());
       }
     }
@@ -288,7 +287,7 @@ public class ClassicPolicyTest {
     }
   }
 
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void theGpuPolicyChoosesLegalMovesInBfloat16() throws IOException {
     requireGpu();
     for (Architecture architecture : Architecture.values()) {
@@ -311,7 +310,7 @@ public class ClassicPolicyTest {
    * GPU でまとめて推論する方策は、呼び出し元の実行環境の受付でホストの容量を予約する。容量（実行を待てるバッチの数）までは予約でき、
    * それを超えると、空いたときに知らせる通知を返す。予約したバッチで GPU のスロットが埋まっている間は、次のバッチを求めない。
    */
-  @Test(groups = "rocm")
+  @Test(groups = "gpu")
   public void theGpuPolicyReservesTheCallersCapacity() throws Exception {
     requireGpu();
     Path checkpoint = checkpoints.get(Architecture.NANO);
@@ -429,7 +428,7 @@ public class ClassicPolicyTest {
   }
 
   private static void requireGpu() {
-    if (Engine.getEngine("PyTorch").getGpuCount() == 0) {
+    if (Torch.engine().getGpuCount() == 0) {
       throw new SkipException("No GPU is visible");
     }
   }
@@ -437,7 +436,7 @@ public class ClassicPolicyTest {
   /** パラメーターを CPU に置いて、まとめて推論する方策を作る。パラメーターのマネージャーは方策が閉じる。 */
   private static ClassicPolicy.Batched cpuBatched(Path checkpoint, String label)
       throws IOException {
-    NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch");
+    NDManager manager = Torch.cpu();
     try {
       ClassicNetwork network = ClassicCheckpoint.read(checkpoint, VARIANT, manager);
       return new ClassicPolicy.Batched(network, manager, Precision.FLOAT32, label, null);

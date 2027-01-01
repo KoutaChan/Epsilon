@@ -1,8 +1,6 @@
 package com.epsilon.classic.app;
 
 import com.epsilon.agent.eval.EvaluationSettings;
-import com.epsilon.agent.eval.OnWorseSettings;
-import com.epsilon.agent.eval.StopSettings;
 import com.epsilon.agent.eval.TableSpec;
 import com.epsilon.agent.learn.GrpTraining;
 import com.epsilon.agent.play.TableSettings;
@@ -28,7 +26,7 @@ import java.util.Objects;
  * 名前のセクション（{@code [pretrain]} など）にも書ける。自己対局の macro とは、収集と学習を 1 回ずつ行う反復のこと。
  *
  * <p>セクションをまたぐ検査: campaign が予定で打つ評価の卓は、王者を替える決闘の卓だけ。ほかの卓は予定の間隔を 0 にして、決闘の判定から
- * 呼ぶ。王者との決闘で「悪い」が続いたときは、アラートを書いて続けるか一時停止するかのどちらかで、王者へは戻さない。
+ * 呼ぶ。王者との決闘で「悪い」が続いたときは、アラートを書いて続けるか一時停止する。
  *
  * @param run campaign のルール・種・始めのネットワーク・GRP
  * @param schedule macro の数と大きさ
@@ -65,16 +63,9 @@ public record ClassicSettings(
   public ClassicSettings {
     Objects.requireNonNull(run, "run");
     Objects.requireNonNull(evaluation, "evaluation");
-    if (evaluation.onWorse() instanceof OnWorseSettings.Rollback) {
-      throw new InvalidSetting(
-          "evaluation.onWorse",
-          "the classic campaign reports or pauses when the champion duels stay worse; it does not"
-              + " roll back");
-    }
     for (Map.Entry<String, TableSpec> entry : evaluation.tables().entrySet()) {
       TableSpec spec = entry.getValue();
-      boolean promotes = spec.stop() instanceof StopSettings.Test test && test.promote();
-      if (spec.every() > 0 && !promotes) {
+      if (spec.every() > 0 && !spec.stop().promote()) {
         throw new InvalidSetting(
             "evaluation.tables." + entry.getKey() + ".every",
             "the classic campaign schedules only the table that promotes the champion; set every ="

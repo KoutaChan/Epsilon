@@ -33,7 +33,7 @@ public class DuelTest {
 
   @Test(timeOut = 600_000)
   public void theRuleBotAgainstItselfScoresZeroOnEveryWall() {
-    try (var table = new TableLoop(new TableSettings(16, 4, 1000L, 4))) {
+    try (var table = new TableLoop(new TableSettings(16, 4, 1000L))) {
       for (Variant variant : List.of(Variant.TENHOU_4P, Variant.TENHOU_3P)) {
         for (List<Split> splits : methods(variant)) {
           for (DrawOrder order : DrawOrder.values()) {

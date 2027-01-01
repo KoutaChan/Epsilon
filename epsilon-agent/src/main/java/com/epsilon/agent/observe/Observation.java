@@ -1,17 +1,15 @@
 package com.epsilon.agent.observe;
 
 import com.epsilon.agent.observe.ObservationSchema.CallDiscardBits;
-import com.epsilon.agent.observe.ObservationSchema.DiscardBits;
-import com.epsilon.agent.observe.ObservationSchema.EventBits;
 import com.epsilon.agent.observe.ObservationSchema.EventKind;
 import com.epsilon.agent.observe.ObservationSchema.HandBits;
 import com.epsilon.agent.observe.ObservationSchema.HeaderBits;
 import com.epsilon.agent.observe.ObservationSchema.LastEvent;
 import com.epsilon.agent.observe.ObservationSchema.LegalBits;
-import com.epsilon.agent.observe.ObservationSchema.MeldBits;
 import com.epsilon.agent.observe.ObservationSchema.SeatBits;
 import com.epsilon.agent.observe.ObservationSchema.Section;
 import com.epsilon.agent.observe.ObservationSchema.WinBits;
+import com.epsilon.agent.observe.codec.BitLayout.Slot;
 import com.epsilon.mahjong.action.Action;
 import com.epsilon.mahjong.action.Meld;
 import com.epsilon.mahjong.engine.EngineDecisionKind;
@@ -150,6 +148,11 @@ public final class Observation {
           "Variant mismatch: expected " + variant + " but found " + batch.variant());
     }
     return bind(batch.words(), batch.start(index));
+  }
+
+  /** 読んでいる配列への参照を外す。次に付け替えるまで、O は読めない。 */
+  public void unbind() {
+    words = null;
   }
 
   /** O が占める {@code long} の数。 */
@@ -347,12 +350,12 @@ public final class Observation {
   }
 
   public EventKind eventKind(int event) {
-    return schema.eventKinds.get(schema.event.get(eventWord(event), EventBits.KIND));
+    return schema.eventKinds.get(schema.eventKind.get(eventWord(event)));
   }
 
   /** イベントを起こした席（相対席）。 */
   public int eventAuthor(int event) {
-    return schema.event.get(eventWord(event), EventBits.AUTHOR);
+    return schema.eventAuthor.get(eventWord(event));
   }
 
   /**
@@ -365,17 +368,17 @@ public final class Observation {
   public EventRecord readEvent(int event, EventRecord out) {
     long word = eventWord(event);
     out.event = event;
-    out.kind = schema.eventKinds.get(schema.event.get(word, EventBits.KIND));
-    out.author = schema.event.get(word, EventBits.AUTHOR);
+    out.kind = schema.eventKinds.get(schema.eventKind.get(word));
+    out.author = schema.eventAuthor.get(word);
     if (out.kind == EventKind.DISCARD) {
-      out.tile = schema.discard.get(word, DiscardBits.TILE);
-      out.aka = schema.discard.get(word, DiscardBits.AKA) != 0;
-      out.tsumogiri = schema.discard.get(word, DiscardBits.TSUMOGIRI) != 0;
-      out.riichi = schema.discard.get(word, DiscardBits.RIICHI) != 0;
-      out.calledBy = schema.discard.get(word, DiscardBits.CALLED_BY);
+      out.tile = schema.discardTile.get(word);
+      out.aka = schema.discardAka.get(word) != 0;
+      out.tsumogiri = schema.discardTsumogiri.get(word) != 0;
+      out.riichi = schema.discardRiichi.get(word) != 0;
+      out.calledBy = schema.discardCalledBy.get(word);
       out.meld = null;
     } else if (out.kind == EventKind.MELD) {
-      out.meld = Meld.of(schema.meld.get(word, MeldBits.MELD));
+      out.meld = Meld.of(schema.eventMeld.get(word));
     } else {
       out.meld = null;
     }
@@ -384,32 +387,32 @@ public final class Observation {
 
   /** 打牌のイベントで打った牌の種類。 */
   public int discardTile(int event) {
-    return discard(event, DiscardBits.TILE);
+    return discard(event, schema.discardTile);
   }
 
   public boolean discardAka(int event) {
-    return discard(event, DiscardBits.AKA) != 0;
+    return discard(event, schema.discardAka) != 0;
   }
 
   public boolean discardTsumogiri(int event) {
-    return discard(event, DiscardBits.TSUMOGIRI) != 0;
+    return discard(event, schema.discardTsumogiri) != 0;
   }
 
   /** 打牌のイベントで打った牌が立直の宣言牌なら true。 */
   public boolean discardRiichi(int event) {
-    return discard(event, DiscardBits.RIICHI) != 0;
+    return discard(event, schema.discardRiichi) != 0;
   }
 
   /** 打牌を鳴いた席（相対席。鳴かれていなければ −1）。鳴いた副露は、次の番号のイベントになる。 */
   public int discardCalledBy(int event) {
-    return discard(event, DiscardBits.CALLED_BY);
+    return discard(event, schema.discardCalledBy);
   }
 
   /** 副露・加槓のイベントの時点での面子。後で加槓したポンも、ポンのイベントではポンのまま返す。 */
   public Meld meld(int event) {
     long word = eventWord(event);
     requireKind(event, word, EventKind.MELD);
-    return Meld.of(schema.meld.get(word, MeldBits.MELD));
+    return Meld.of(schema.eventMeld.get(word));
   }
 
   /**
@@ -530,6 +533,11 @@ public final class Observation {
     return win(win, WinBits.FU_CODE);
   }
 
+  /** 和了の符（110 符を超える手は 110。役満は 0）。 */
+  public int winFu(int win) {
+    return ObservationSchema.decodeFu(winFuCode(win));
+  }
+
   /** 和了の役満の倍率。 */
   public int winYakuman(int win) {
     return win(win, WinBits.YAKUMAN);
@@ -586,36 +594,10 @@ public final class Observation {
     return schema.seat.get(words, start(Section.SEAT), Objects.checkIndex(seat, seats), field);
   }
 
-  private int discard(int event, DiscardBits field) {
+  private int discard(int event, Slot field) {
     long word = eventWord(event);
     requireKind(event, word, EventKind.DISCARD);
-    return schema.discard.get(word, field);
-  }
-
-  /**
-   * 先頭の {@code events} 個のイベントの記録を、詰めたまま写す。写した先は {@link #sameEvents} で、ほかの O のイベントと読み解かずに
-   * 比べられる。
-   *
-   * @param events 写すイベントの数（O のイベントの数以下）
-   * @param into 写す先（足りなければ伸ばした配列を返す）
-   * @return 写した配列
-   */
-  public long[] copyEvents(int events, long[] into) {
-    Objects.checkFromIndexSize(0, events, this.events + 1);
-    int longs = schema.event.longs(events);
-    long[] target =
-        into.length >= longs ? into : Arrays.copyOf(into, Math.max(longs, into.length * 2));
-    System.arraycopy(words, start(Section.EVENT), target, 0, longs);
-    return target;
-  }
-
-  /**
-   * 先頭の {@code events} 個のイベントの記録が、{@link #copyEvents} で写した記録と全てのビットで同じか。O のイベントが足りなければ
-   * false。
-   */
-  public boolean sameEvents(long[] section, int events) {
-    return events <= this.events
-        && schema.event.sameRecords(words, start(Section.EVENT), section, 0, events);
+    return field.get(word);
   }
 
   /** イベントの記録を入れた {@code long}。番号の範囲を確かめてから読む。 */
@@ -632,7 +614,7 @@ public final class Observation {
   }
 
   private void requireKind(int event, long word, EventKind kind) {
-    if (schema.eventKinds.get(schema.event.get(word, EventBits.KIND)) != kind) {
+    if (schema.eventKinds.get(schema.eventKind.get(word)) != kind) {
       throw new IllegalStateException("Public event " + event + " is not a " + kind + " event");
     }
   }
@@ -693,14 +675,14 @@ public final class Observation {
     int at = start(Section.EVENT);
     for (int event = 0; event < events && (discarded != allSeats || !melds || countNuki); event++) {
       long word = schema.event.record(words, at, event);
-      int kind = schema.event.get(word, EventBits.KIND);
+      int kind = schema.eventKind.get(word);
       if (kind == discardKind) {
-        discarded |= 1 << schema.event.get(word, EventBits.AUTHOR);
+        discarded |= 1 << schema.eventAuthor.get(word);
       } else if (kind == meldKind) {
         melds = true;
       } else {
         nukiMade = true;
-        nuki[schema.event.get(word, EventBits.AUTHOR)]++;
+        nuki[schema.eventAuthor.get(word)]++;
       }
     }
     discardedSeats = discarded;

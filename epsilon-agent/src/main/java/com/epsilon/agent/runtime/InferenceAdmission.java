@@ -1,11 +1,12 @@
 package com.epsilon.agent.runtime;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -28,7 +29,7 @@ import java.util.function.ToIntBiFunction;
 public final class InferenceAdmission<E, K, R> {
 
   /** バッチを出した理由。 */
-  public enum Reason {
+  private enum Reason {
     FULL,
     SUPPLY,
     DEADLINE
@@ -36,15 +37,18 @@ public final class InferenceAdmission<E, K, R> {
 
   private final RowQueues<E, K, R> queues;
   private final BiFunction<E, K, DecisionInferenceIngress.Attempt> acquire;
-  private final IdentityHashMap<E, Boolean> blocked = new IdentityHashMap<>();
-  private final List<CompletableFuture<Void>> blockedWakes = new ArrayList<>();
-  private final IdentityHashMap<CompletableFuture<Void>, Boolean> watched = new IdentityHashMap<>();
+
+  /** 容量を取れなかった区分と、その結果。 */
+  private record Blocked<K>(K key, DecisionInferenceIngress.Attempt attempt) {}
+
+  /** 直前にバッチを取り出そうとしたときに、容量を取れなかった評価器。 */
+  private final IdentityHashMap<E, Blocked<K>> blocked = new IdentityHashMap<>();
+
+  /** 容量の通知を {@link #wake} につないだ、評価器ごとの区分。 */
+  private final IdentityHashMap<E, Set<K>> watched = new IdentityHashMap<>();
+
   private final Predicate<E> unblocked = evaluator -> !blocked.containsKey(evaluator);
   private final Predicate<E> starving;
-  private final long[] batchesByReason = new long[Reason.values().length];
-  private final long[] rowsByReason = new long[Reason.values().length];
-  private long totalOldestWaitNanos;
-  private long maxOldestWaitNanos;
   private CompletableFuture<Void> wake = new CompletableFuture<>();
   private int inFlight;
 
@@ -77,10 +81,9 @@ public final class InferenceAdmission<E, K, R> {
    * @param generating 入力を作る処理がまだ動いているなら true。動いている間は満たないバッチを出さない
    * @return 取り出したバッチ。出せるバッチが無いか、出せるバッチの評価器が全て容量を待っていれば null
    */
-  public Admitted<E, K, R> admit(long nowNanos, boolean generating) {
+  public Admitted<E, R> admit(long nowNanos, boolean generating) {
     blocked.clear();
-    blockedWakes.clear();
-    Admitted<E, K, R> admitted = tryAdmit(Reason.DEADLINE, unblocked, nowNanos);
+    Admitted<E, R> admitted = tryAdmit(Reason.DEADLINE, unblocked, nowNanos);
     if (admitted == null) {
       admitted = tryAdmit(Reason.FULL, unblocked, nowNanos);
     }
@@ -95,7 +98,7 @@ public final class InferenceAdmission<E, K, R> {
    * 符号化に失敗したバッチを、出したバッチの数から外す。予約は、まだ移されても返されてもいなければ返す。評価器が失敗の前に返すか
    * 受け取った予約には触らない。
    */
-  public void encodingFailed(Admitted<E, K, R> admitted) {
+  public void encodingFailed(Admitted<E, R> admitted) {
     inFlight--;
     admitted.ingress().abortIfOpen();
   }
@@ -112,7 +115,7 @@ public final class InferenceAdmission<E, K, R> {
 
   /** 直前にバッチを取り出そうとしたとき、容量を待つ評価器があったなら true。 */
   public boolean waitingForIngress() {
-    return !blockedWakes.isEmpty();
+    return !blocked.isEmpty();
   }
 
   /**
@@ -134,17 +137,7 @@ public final class InferenceAdmission<E, K, R> {
     return inFlight > 0;
   }
 
-  public Metrics metrics() {
-    Map<Reason, Metrics.Count> admitted = new EnumMap<>(Reason.class);
-    for (Reason reason : Reason.values()) {
-      admitted.put(
-          reason,
-          new Metrics.Count(batchesByReason[reason.ordinal()], rowsByReason[reason.ordinal()]));
-    }
-    return new Metrics(admitted, totalOldestWaitNanos, maxOldestWaitNanos);
-  }
-
-  private Admitted<E, K, R> tryAdmit(Reason reason, Predicate<E> allowed, long nowNanos) {
+  private Admitted<E, R> tryAdmit(Reason reason, Predicate<E> allowed, long nowNanos) {
     while (true) {
       RowQueues.Candidate<E, K, R> candidate = queues.best(reason, allowed, nowNanos);
       if (candidate == null) {
@@ -153,11 +146,9 @@ public final class InferenceAdmission<E, K, R> {
       DecisionInferenceIngress.Attempt attempt =
           acquire.apply(candidate.evaluator(), candidate.key());
       if (!attempt.acquired()) {
-        blocked.put(candidate.evaluator(), Boolean.TRUE);
-        blockedWakes.add(attempt.available());
+        blocked.put(candidate.evaluator(), new Blocked<>(candidate.key(), attempt));
         continue;
       }
-      long oldest = candidate.rows().oldest();
       List<R> rows;
       try {
         rows = queues.remove(candidate);
@@ -166,65 +157,41 @@ public final class InferenceAdmission<E, K, R> {
         throw failure;
       }
       inFlight++;
-      long waited = nowNanos - oldest;
-      batchesByReason[reason.ordinal()]++;
-      rowsByReason[reason.ordinal()] += rows.size();
-      totalOldestWaitNanos += waited;
-      maxOldestWaitNanos = Math.max(maxOldestWaitNanos, waited);
-      return new Admitted<>(
-          candidate.evaluator(), candidate.key(), rows, reason, attempt.ingress(), waited);
+      return new Admitted<>(candidate.evaluator(), rows, attempt.ingress());
     }
   }
 
-  /** 容量を待つ評価器の通知を、容量の空きを知らせる通知につなぐ。すでにつないだ通知は、もう一度つながない。 */
+  /** 容量を待つ評価器の通知を、容量の空きを知らせる通知につなぐ。同じ評価器と区分は、その通知が届くまで、もう一度つながない。 */
   private void watchBlockedWakes() {
     if (wake.isDone()) {
       wake = new CompletableFuture<>();
       watched.clear();
     }
     CompletableFuture<Void> target = wake;
-    for (CompletableFuture<Void> available : blockedWakes) {
-      if (watched.put(available, Boolean.TRUE) == null) {
-        available.whenComplete(
-            (ignored, failure) -> {
-              if (failure == null) {
-                target.complete(null);
-              } else {
-                target.completeExceptionally(failure);
-              }
-            });
-      }
-    }
+    blocked.forEach(
+        (evaluator, wait) -> {
+          if (!watched.computeIfAbsent(evaluator, added -> new HashSet<>()).add(wait.key())) {
+            return;
+          }
+          wait.attempt()
+              .available()
+              .whenComplete(
+                  (ignored, failure) -> {
+                    if (failure == null) {
+                      target.complete(null);
+                    } else {
+                      target.completeExceptionally(failure);
+                    }
+                  });
+        });
   }
 
   /**
    * 容量を予約して、キューから取り出したバッチ。
    *
    * @param rows バッチの行。符号化と実行先には同じリストを渡す
-   * @param queueWaitNanos バッチで最も古い行が待った時間（ナノ秒）
    */
-  public record Admitted<E, K, R>(
-      E evaluator,
-      K key,
-      List<R> rows,
-      Reason reason,
-      DecisionInferenceIngress ingress,
-      long queueWaitNanos) {}
-
-  /**
-   * 出したバッチの集計。待ち時間は、各バッチで最も古い行が待った時間を集めたもので、全ての行の待ち時間の平均ではない。
-   *
-   * @param admitted 理由ごとのバッチ数と行数
-   */
-  public record Metrics(
-      Map<Reason, Count> admitted, long totalOldestWaitNanos, long maxOldestWaitNanos) {
-
-    public record Count(long batches, long rows) {}
-
-    public long batches() {
-      return admitted.values().stream().mapToLong(Count::batches).sum();
-    }
-  }
+  public record Admitted<E, R>(E evaluator, List<R> rows, DecisionInferenceIngress ingress) {}
 
   /** 評価器と区分ごとに行を並べるキュー。評価器は同一性で、区分は equals で区別する。 */
   private static final class RowQueues<E, K, R> {

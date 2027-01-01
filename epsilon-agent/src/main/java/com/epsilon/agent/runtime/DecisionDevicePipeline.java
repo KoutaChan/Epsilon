@@ -1,13 +1,13 @@
 package com.epsilon.agent.runtime;
 
 import ai.djl.Device;
-import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.pytorch.engine.PtEvent;
 import ai.djl.pytorch.engine.PtNDArray;
 import ai.djl.pytorch.engine.PtNDManager;
 import ai.djl.pytorch.engine.PtPinnedBuffer;
 import ai.djl.pytorch.engine.PtStream;
+import com.epsilon.base.torch.Torch;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
@@ -45,7 +45,6 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
   private final BlockingQueue<Slot> submitActions = new LinkedBlockingQueue<>();
   private final BlockingQueue<Slot> submittedSlots = new LinkedBlockingQueue<>();
   private final AtomicLong pendingWork = new AtomicLong();
-  private final Counters counters = new Counters();
   private final Thread stagingThread;
   private final Thread submitThread;
   private final Thread completionThread;
@@ -116,7 +115,7 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
     this.slotCount = slotCount;
     this.readyCapacity = readyCapacity;
     this.streams = streams;
-    manager = (PtNDManager) NDManager.newBaseManager(device);
+    manager = Torch.manager(device);
     hostReadyCapacity = new HostReadyCapacity(readyCapacity);
     ready = new ArrayBlockingQueue<>(readyCapacity);
     freeSlots = new ArrayBlockingQueue<>(slotCount);
@@ -171,31 +170,6 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
     return hostReadyCapacity.availability();
   }
 
-  /** 全てのモデルが積んだバッチが終わるまで（残りの作業量が 0 になるまで）待つ。 */
-  void awaitIdle() {
-    boolean interrupted = false;
-    synchronized (this) {
-      while (pendingWork.get() != 0L) {
-        try {
-          wait();
-        } catch (InterruptedException ignored) {
-          interrupted = true;
-        }
-      }
-    }
-    if (interrupted) {
-      Thread.currentThread().interrupt();
-    }
-  }
-
-  Metrics metrics() {
-    return counters.snapshot(device.toString(), System.nanoTime());
-  }
-
-  void resetMetrics() {
-    counters.reset(System.nanoTime());
-  }
-
   private boolean isWorkerThread(Thread thread) {
     return thread == stagingThread || thread == submitThread || thread == completionThread;
   }
@@ -213,7 +187,6 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
   private void enqueue(Entry entry) {
     requireUsable();
     pendingWork.addAndGet(entry.work.estimatedWorkUnits());
-    counters.accepted(System.nanoTime());
     boolean enqueued = false;
     try {
       ready.add(entry);
@@ -221,7 +194,6 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
     } finally {
       if (!enqueued) {
         pendingWork.addAndGet(-entry.work.estimatedWorkUnits());
-        counters.finished(entry, System.nanoTime(), false, 0L);
       }
     }
   }
@@ -231,7 +203,6 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
     if (!hostReadyCapacity.tryAcquire()) {
       return null;
     }
-    counters.hostReadyCells(hostReadyCapacity.inUse());
     return new HostReadyCell(this, owner);
   }
 
@@ -267,9 +238,7 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
       slot.assign(entry);
       entry.hostReadyCell.releaseAfterMove();
       try {
-        entry.stageStartedNanos = System.nanoTime();
         entry.work.stage(slot);
-        entry.stageFinishedNanos = System.nanoTime();
         putUninterruptibly(submitActions, slot);
       } catch (Throwable failure) {
         try {
@@ -301,11 +270,7 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
       }
       Entry entry = slot.entry;
       try {
-        entry.submitStartedNanos = System.nanoTime();
         entry.work.submit(slot);
-        entry.submitFinishedNanos = System.nanoTime();
-        counters.submitted(entry);
-        entry.submitted = true;
         slot.markSubmitted();
         putUninterruptibly(submittedSlots, slot);
       } catch (Throwable failure) {
@@ -359,14 +324,11 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
           continue;
         }
         progressed = true;
-        slot.entry.completionObservedNanos = System.nanoTime();
         slot.markCompleting(null);
         try {
           slot.entry.work.complete(slot);
         } catch (Throwable failure) {
           slot.entry.work.fail(failure);
-        } finally {
-          slot.entry.composeFinishedNanos = System.nanoTime();
         }
         putUninterruptibly(submitActions, slot);
       }
@@ -378,14 +340,13 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
 
   private void reclaim(Slot slot) {
     Entry entry = slot.entry;
-    long releaseStartedNanos = System.nanoTime();
     // 使い終えた一時の配列は、計算のストリームの上で解放する。ほかのストリームへの依存を増やさないため
     try (var ignored = slot.computeStream.openScope()) {
       entry.work.release(slot);
     } catch (Throwable failure) {
       entry.work.fail(failure);
     } finally {
-      finish(entry, true, releaseStartedNanos);
+      finish(entry);
       slot.reset();
       putUninterruptibly(freeSlots, slot);
       entry.work.publish();
@@ -441,18 +402,8 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
   }
 
   private void finish(Entry entry) {
-    finish(entry, false, 0L);
-  }
-
-  private void finish(Entry entry, boolean completionObserved, long releaseStartedNanos) {
-    counters.finished(entry, System.nanoTime(), completionObserved, releaseStartedNanos);
-    long remaining = pendingWork.addAndGet(-entry.work.estimatedWorkUnits());
+    pendingWork.addAndGet(-entry.work.estimatedWorkUnits());
     entry.owner.finished();
-    if (remaining == 0L) {
-      synchronized (this) {
-        notifyAll();
-      }
-    }
   }
 
   private void releaseReference() {
@@ -821,9 +772,6 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
     /** このバッチの作業量の見積もり。単位は {@link InferenceDispatcher.Device#pendingWork} と同じ。 */
     long estimatedWorkUnits();
 
-    /** 計測に使う、このバッチの大きさ。 */
-    BatchMetadata batchMetadata();
-
     /** スロットを受け取った直後に、入力を用意するスレッドで呼ぶ。 */
     void stage(Slot slot);
 
@@ -1010,178 +958,7 @@ public final class DecisionDevicePipeline implements InferenceDispatcher.Device 
     }
   }
 
-  /**
-   * バッチの大きさ。
-   *
-   * @param rows バッチの行数
-   * @param capacity バッチに入る行数の上限
-   */
-  public record BatchMetadata(int rows, int capacity) {}
-
-  /**
-   * 1 つの計測の区間の集計。
-   *
-   * @param pipelineIdleNanos パイプラインに処理するバッチが無かった時間。ホストで見た時間で、GPU が空いていた時間ではない
-   * @param maxHostReadyCells 同時に使ったセルの数の最大
-   * @param total 区間に出した全てのバッチの集計
-   */
-  public record Metrics(
-      String device,
-      long elapsedNanos,
-      long pipelineIdleNanos,
-      int maxHostReadyCells,
-      BatchMetrics total) {}
-
-  /**
-   * バッチの数と、時間の和（ナノ秒）。平均を出すときは、計算を出すまでの時間を出したバッチの数で割る。完了を見たバッチにだけ足す時間は、
-   * 完了を見たバッチの数で割る。
-   *
-   * @param batches 出したバッチの数
-   * @param observedCompletions 完了を見たバッチの数
-   * @param completionWaitNanos 出し終えてから、計算と出力の転送の完了をホストが見るまでの時間。GPU の計算の時間ではない
-   */
-  public record BatchMetrics(
-      long batches,
-      long rows,
-      long capacity,
-      long fullBatches,
-      long readyWaitNanos,
-      long stageNanos,
-      long submitQueueWaitNanos,
-      long submitNanos,
-      long observedCompletions,
-      long completionWaitNanos,
-      long composeNanos,
-      long reclaimWaitNanos,
-      long releaseNanos,
-      long roundTripNanos) {}
-
-  private static final class Entry {
-    final Lease owner;
-    final Work work;
-    final HostReadyCell hostReadyCell;
-    final BatchMetadata metadata;
-    final long enqueuedNanos = System.nanoTime();
-    long stageStartedNanos;
-    long stageFinishedNanos;
-    long submitStartedNanos;
-    long submitFinishedNanos;
-    long completionObservedNanos;
-    long composeFinishedNanos;
-    boolean submitted;
-
-    Entry(Lease owner, Work work, HostReadyCell hostReadyCell) {
-      this.owner = owner;
-      this.work = work;
-      this.hostReadyCell = hostReadyCell;
-      metadata = work.batchMetadata();
-    }
-  }
-
-  /** 同期もテンソルの読み出しも足さずに、ホストで見たバッチを数える。 */
-  private static final class Counters {
-    private Group total = new Group();
-    private long started = System.nanoTime();
-    private long idleStarted = started;
-    private long idleNanos;
-    private int pending;
-    private int maxHostReadyCells;
-
-    synchronized void accepted(long now) {
-      if (pending++ == 0) {
-        idleNanos += now - idleStarted;
-      }
-    }
-
-    synchronized void submitted(Entry entry) {
-      total.batches++;
-      total.rows += entry.metadata.rows();
-      total.capacity += entry.metadata.capacity();
-      if (entry.metadata.rows() == entry.metadata.capacity()) {
-        total.fullBatches++;
-      }
-      total.readyWaitNanos += entry.stageStartedNanos - entry.enqueuedNanos;
-      total.stageNanos += entry.stageFinishedNanos - entry.stageStartedNanos;
-      total.submitQueueWaitNanos += entry.submitStartedNanos - entry.stageFinishedNanos;
-      total.submitNanos += entry.submitFinishedNanos - entry.submitStartedNanos;
-    }
-
-    synchronized void finished(
-        Entry entry, long now, boolean completionObserved, long releaseStartedNanos) {
-      if (entry.submitted) {
-        total.roundTripNanos += now - entry.enqueuedNanos;
-        if (completionObserved) {
-          total.observedCompletions++;
-          total.completionWaitNanos += entry.completionObservedNanos - entry.submitFinishedNanos;
-          total.composeNanos += entry.composeFinishedNanos - entry.completionObservedNanos;
-          total.reclaimWaitNanos += releaseStartedNanos - entry.composeFinishedNanos;
-          total.releaseNanos += now - releaseStartedNanos;
-        }
-      }
-      if (--pending == 0) {
-        idleStarted = now;
-      }
-    }
-
-    synchronized void hostReadyCells(int inUse) {
-      maxHostReadyCells = Math.max(maxHostReadyCells, inUse);
-    }
-
-    synchronized void reset(long now) {
-      if (pending != 0) {
-        throw new IllegalStateException("Inference metrics need a drained pipeline");
-      }
-      total = new Group();
-      started = now;
-      idleStarted = now;
-      idleNanos = 0;
-      maxHostReadyCells = 0;
-    }
-
-    synchronized Metrics snapshot(String device, long now) {
-      return new Metrics(
-          device,
-          now - started,
-          idleNanos + (pending == 0 ? now - idleStarted : 0),
-          maxHostReadyCells,
-          total.metrics());
-    }
-
-    private static final class Group {
-      long batches;
-      long rows;
-      long capacity;
-      long fullBatches;
-      long readyWaitNanos;
-      long stageNanos;
-      long submitQueueWaitNanos;
-      long submitNanos;
-      long observedCompletions;
-      long completionWaitNanos;
-      long composeNanos;
-      long reclaimWaitNanos;
-      long releaseNanos;
-      long roundTripNanos;
-
-      BatchMetrics metrics() {
-        return new BatchMetrics(
-            batches,
-            rows,
-            capacity,
-            fullBatches,
-            readyWaitNanos,
-            stageNanos,
-            submitQueueWaitNanos,
-            submitNanos,
-            observedCompletions,
-            completionWaitNanos,
-            composeNanos,
-            reclaimWaitNanos,
-            releaseNanos,
-            roundTripNanos);
-      }
-    }
-  }
+  private record Entry(Lease owner, Work work, HostReadyCell hostReadyCell) {}
 
   private enum CellState {
     ACTIVE,

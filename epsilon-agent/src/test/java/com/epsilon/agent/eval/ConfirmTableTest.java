@@ -11,7 +11,6 @@ import com.epsilon.agent.settings.Settings;
 import com.epsilon.agent.settings.SettingsException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.testng.annotations.Test;
 
 /**
@@ -23,8 +22,6 @@ public class ConfirmTableTest {
   private static final String TEST =
       "{kind = \"TEST\", evenMargin = 0.004, alpha = 0.01, spending = 3.0, checkEvery = 1536,"
           + " promote = true}";
-  private static final String PRECISION =
-      "{kind = \"PRECISION\", error = 0.005, alpha = 0.01, checkEvery = 512}";
   private static final String BOTH = "{kind = \"EVERY_PLACEMENT\", splits = [\"1v3\", \"3v1\"]}";
   private static final String ONE = "{kind = \"EVERY_PLACEMENT\", splits = [\"1v3\"]}";
   private static final String V760 = "prism:/runs/prism-v2b/snapshots/00760";
@@ -84,14 +81,16 @@ public class ConfirmTableTest {
             set("champion.confirm", "outside"),
             outside(),
             set("outside.confirmMargin", "0.004"));
-    assertEquals(evaluation.promoting(), Optional.of("champion"));
     assertEquals(evaluation.tables().get("champion").confirm(), "outside");
     assertNull(evaluation.tables().get("champion").confirmMargin());
     assertEquals(evaluation.tables().get("outside").confirmMargin(), Double.valueOf(0.004));
     assertNull(evaluation.tables().get("outside").confirm());
     // 確かめの卓は予定では打たない
     for (int version = 1; version <= 100; version++) {
-      assertFalse(evaluation.scheduled(version).containsKey("outside"), "v" + version);
+      assertEquals(
+          List.copyOf(evaluation.scheduled(version).keySet()),
+          version % 10 == 0 ? List.of("champion") : List.of(),
+          "v" + version);
     }
     // ルールベースの打ち手とほかの系列のチェックポイントも、系譜の外の打ち手として受ける
     for (String opponent :
@@ -105,8 +104,17 @@ public class ConfirmTableTest {
               set("outside.confirmMargin", "0"));
       assertEquals(other.tables().get("outside").opponent(), opponent);
     }
-    // 王者を替える卓が無ければ空
-    assertEquals(bind(outside()).promoting(), Optional.empty());
+  }
+
+  @Test
+  public void everyScheduledTableIsIncludedInNameOrder() {
+    EvaluationSettings evaluation =
+        bind(
+            table("second", "heuristic", BOTH, "FIXED", 1024, "FIXED", "RANK", 4, 8),
+            table("first", "heuristic", BOTH, "FIXED", 1024, "FIXED", "RANK", 2, 2));
+    assertTrue(evaluation.scheduled(0).isEmpty());
+    assertEquals(List.copyOf(evaluation.scheduled(4).keySet()), List.of("first"));
+    assertEquals(List.copyOf(evaluation.scheduled(8).keySet()), List.of("first", "second"));
   }
 
   @Test
@@ -129,14 +137,6 @@ public class ConfirmTableTest {
         outside(),
         margin,
         set("outside.wallSet", "FRESH"));
-    rejects(
-        outside + "stop",
-        "stops FIXED",
-        champion(),
-        calls,
-        outside(),
-        margin,
-        set("outside.stop", PRECISION));
     // 呼ぶ卓と同じ量で判定する
     rejects(
         outside + "score",
@@ -187,7 +187,7 @@ public class ConfirmTableTest {
         "evaluation.tables.rx3.confirm",
         "only a table that promotes the champion",
         champion(),
-        table("rx3", "heuristic", ONE, "FIXED", 16384, PRECISION, "UTILITY", 1, 1),
+        table("rx3", "heuristic", ONE, "FIXED", 16384, "FIXED", "UTILITY", 1, 1),
         set("rx3.confirm", "outside"),
         outside(),
         margin);

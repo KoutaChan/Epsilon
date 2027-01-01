@@ -4,7 +4,6 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
@@ -15,6 +14,7 @@ import ai.djl.util.Pair;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.ClassicHeader;
 import com.epsilon.classic.input.Buckets;
@@ -69,7 +69,7 @@ public class ClassicNetworkTest {
 
   @BeforeClass(groups = "native")
   public void build() {
-    manager = NDManager.newBaseManager(Device.cpu(), "PyTorch");
+    manager = Torch.cpu();
     uploads = PinnedUploads.on(manager);
     samples = new SampleDecisions(41, PER_KIND, STEPS);
     LOG.info("Sampled {} decisions: {}", samples.size(), samples.counts());

@@ -43,10 +43,14 @@ public final class Toml {
    * @throws SettingsException 括弧か引用符で始まる値が読めない
    */
   public static Node value(String text, String origin) {
-    Parser parser = new Parser(text, origin, false);
+    return argument(new Parser(text, origin, false));
+  }
+
+  private static Node argument(Parser parser) {
+    int start = parser.pos;
     parser.skipBlank();
     if (parser.atEnd()) {
-      return new Node.Text("", origin);
+      return new Node.Text("", parser.label);
     }
     char first = parser.peek();
     boolean structured = first == '[' || first == '{' || first == '"' || first == '\'';
@@ -64,7 +68,7 @@ public final class Toml {
         throw unreadable;
       }
     }
-    return new Node.Text(text.strip(), origin);
+    return new Node.Text(parser.text.substring(start).strip(), parser.label);
   }
 
   /** 木を TOML に書く。読み直すと同じ木になる。 */
@@ -89,23 +93,37 @@ public final class Toml {
     };
   }
 
+  /** 「パス=値」をキーの並びと値に分けたもの。 */
+  public record Assignment(List<String> keys, Node value) {
+    public Assignment {
+      keys = List.copyOf(keys);
+    }
+
+    /** 空白と引用符の使い方をそろえたキーのパス。 */
+    public String path() {
+      return keys.stream().map(Keys::quote).collect(Collectors.joining("."));
+    }
+  }
+
+  /** コマンドラインの「パス=値」を 1 つ読む。 */
+  public static Assignment assignment(String text, String origin) {
+    return new Parser(text, origin, false).assignment();
+  }
+
   /** 「パス=値」の並びを 1 つの木にする。値は {@link #value} と同じ書き方で読む。 */
   static Node.Table assignments(List<String> assignments, String origin) {
     Building root = new Building(origin, State.HEADER);
     for (String assignment : assignments) {
       Parser parser = new Parser(assignment, origin, false);
-      parser.skipBlank();
-      List<String> keys = parser.key();
-      parser.skipBlank();
-      parser.expect('=');
-      root.assign(keys, value(assignment.substring(parser.pos), origin), parser);
+      Assignment parsed = parser.assignment();
+      root.assign(parsed.keys(), parsed.value(), parser);
     }
     return root.freeze();
   }
 
   /** ドットでつないだパスを、キーごとに分ける。 */
   static List<String> path(String path) {
-    Parser parser = new Parser(path, path, false);
+    Parser parser = new Parser(path, "key path", false);
     parser.skipBlank();
     List<String> keys = parser.key();
     parser.skipBlank();
@@ -196,7 +214,7 @@ public final class Toml {
         table.state = State.HEADER;
         return table;
       }
-      throw parser.error("duplicate table [" + dotted(keys) + "]");
+      throw parser.error("duplicate table");
     }
 
     Building openList(List<String> keys, String origin, Parser parser) {
@@ -209,7 +227,7 @@ public final class Toml {
       } else if (existing instanceof TableList tables) {
         list = tables;
       } else {
-        throw parser.error("duplicate key " + dotted(keys));
+        throw parser.error("duplicate key");
       }
       Building table = new Building(origin, State.HEADER);
       list.tables.add(table);
@@ -229,7 +247,7 @@ public final class Toml {
         } else if (existing instanceof TableList list) {
           table = list.tables.getLast();
         } else {
-          throw parser.error(key + " is not a table");
+          throw parser.error("expected a table");
         }
       }
       return table;
@@ -246,11 +264,11 @@ public final class Toml {
         } else if (existing instanceof Building child && child.state == State.DOTTED) {
           table = child;
         } else {
-          throw parser.error("duplicate key " + dotted(keys));
+          throw parser.error("duplicate key");
         }
       }
       if (table.entries.putIfAbsent(keys.getLast(), value) != null) {
-        throw parser.error("duplicate key " + dotted(keys));
+        throw parser.error("duplicate key");
       }
     }
 
@@ -267,10 +285,6 @@ public final class Toml {
                     default -> throw new IllegalStateException("Unexpected entry " + value);
                   }));
       return new Node.Table(frozen, origin);
-    }
-
-    private static String dotted(List<String> keys) {
-      return keys.stream().map(Keys::quote).collect(Collectors.joining("."));
     }
   }
 
@@ -353,6 +367,12 @@ public final class Toml {
       return list ? root.openList(keys, origin, this) : root.openTable(keys, origin, this);
     }
 
+    Assignment assignment() {
+      List<String> keys = key();
+      expect('=');
+      return new Assignment(keys, argument(this));
+    }
+
     List<String> key() {
       List<String> keys = new ArrayList<>();
       while (true) {
@@ -382,7 +402,7 @@ public final class Toml {
         pos++;
       }
       if (pos == start) {
-        throw error("expected a key but found " + describe(c));
+        throw error("expected a key");
       }
       return text.substring(start, pos);
     }
@@ -411,30 +431,34 @@ public final class Toml {
       }
       String token = text.substring(start, pos);
       if (token.isEmpty()) {
-        throw error("expected a value but found " + describe(c));
+        throw error("expected a value");
       }
       if (token.equals("true") || token.equals("false")) {
         return new Node.Bool(token.equals("true"), origin);
       }
       if (NUMBER.matcher(token).matches()) {
         String literal = token.replace("_", "");
-        return new Node.Numeral(
-            literal.startsWith("+") ? literal.substring(1) : literal, token, origin);
+        try {
+          return new Node.Numeral(
+              literal.startsWith("+") ? literal.substring(1) : literal, token, origin);
+        } catch (IllegalArgumentException invalid) {
+          throw error(start, "invalid number");
+        }
       }
       if (!document) {
         return new Node.Text(token, origin);
       }
       String bare = token.startsWith("+") || token.startsWith("-") ? token.substring(1) : token;
       if (bare.equals("inf") || bare.equals("nan")) {
-        throw error("inf and nan are not allowed");
+        throw error(start, "expected a finite number");
       }
       if (DATE.matcher(token).matches()) {
-        throw error("dates are not supported");
+        throw error(start, "dates are not supported");
       }
       if (!bare.isEmpty() && Character.isDigit(bare.charAt(0))) {
-        throw error("invalid number " + token);
+        throw error(start, "invalid number");
       }
-      throw error("expected a value but found " + token + " (strings need quotes)");
+      throw error(start, "expected a value (strings need quotes)");
     }
 
     private Node.Array array(String origin) {
@@ -457,7 +481,7 @@ public final class Toml {
         if (peek() == ',') {
           pos++;
         } else if (peek() != ']') {
-          throw error("expected , or ] in the list but found " + describe(peek()));
+          throw error("expected , or ] in the list");
         }
       }
     }
@@ -493,7 +517,7 @@ public final class Toml {
           return table.freeze();
         }
         if (peek() != ',') {
-          throw error("expected , or } in the inline table but found " + describe(peek()));
+          throw error("expected , or } in the inline table");
         }
         pos++;
       }
@@ -512,7 +536,7 @@ public final class Toml {
         }
         if (c != '\\') {
           if (c < 0x20 && c != '\t') {
-            throw error("control character in a string");
+            throw error(pos - 1, "control character in a string");
           }
           out.append(c);
           continue;
@@ -527,22 +551,22 @@ public final class Toml {
           case 'n' -> out.append('\n');
           case 't' -> out.append('\t');
           case 'u' -> out.append(unicode());
-          default -> throw error("invalid escape \\" + escaped);
+          default -> throw error(pos - 1, "invalid escape");
         }
       }
     }
 
     private char unicode() {
       if (pos + 4 > text.length()) {
-        throw error("invalid escape \\u");
+        throw error("expected four hexadecimal digits");
       }
       String hex = text.substring(pos, pos + 4);
       if (!hex.chars().allMatch(c -> Character.digit(c, 16) >= 0)) {
-        throw error("invalid escape \\u" + hex);
+        throw error("expected four hexadecimal digits");
       }
       char c = (char) Integer.parseInt(hex, 16);
       if (Character.isSurrogate(c)) {
-        throw error("invalid escape \\u" + hex);
+        throw error("invalid Unicode escape");
       }
       pos += 4;
       return c;
@@ -606,7 +630,7 @@ public final class Toml {
       if (peek() == '\r') {
         pos++;
         if (atEnd() || peek() != '\n') {
-          throw error("a carriage return must be followed by a line feed");
+          throw error(pos - 1, "a carriage return must be followed by a line feed");
         }
       }
       pos++;
@@ -622,14 +646,14 @@ public final class Toml {
         return;
       }
       if (peek() != '\n' && peek() != '\r') {
-        throw error("expected the end of the line but found " + describe(peek()));
+        throw error("expected the end of the line");
       }
       newline();
     }
 
     void expect(char c) {
       if (atEnd() || peek() != c) {
-        throw error("expected " + c + (atEnd() ? " at the end" : " but found " + describe(peek())));
+        throw error("expected " + c);
       }
       pos++;
     }
@@ -646,16 +670,15 @@ public final class Toml {
       return document ? label + ":" + line : label;
     }
 
-    private static String describe(char c) {
-      return c == '\n' || c == '\r' ? "the end of the line" : "'" + c + "'";
+    SettingsException error(String detail) {
+      return error(pos, detail);
     }
 
-    SettingsException error(String detail) {
+    private SettingsException error(int offset, String detail) {
+      int column = offset - text.lastIndexOf('\n', offset - 1);
       return new SettingsException(
           List.of(
-              document
-                  ? "Cannot read " + label + " at line " + line + ": " + detail
-                  : "Cannot read " + text + " at " + label + ": " + detail));
+              "Cannot read " + label + " at line " + line + ", column " + column + ": " + detail));
     }
   }
 }

@@ -48,7 +48,8 @@ public final class RowChunks {
   private final int[] rowChunks;
   private final int[] gameStarts;
 
-  private RowChunks(List<ClassicRows> chunks) {
+  /** 読み込んだ行を、渡した順につなぐ。 */
+  public RowChunks(List<ClassicRows> chunks) {
     if (chunks.isEmpty()) {
       throw new IllegalArgumentException("No rows");
     }
@@ -80,11 +81,6 @@ public final class RowChunks {
     rowChunks = Arrays.copyOf(owners, filled);
     gameStarts = Arrays.copyOf(gameOffsets, filled);
     games = List.copyOf(all);
-  }
-
-  /** 読み込んだ（または作った）行を、渡した順につなぐ。 */
-  public static RowChunks of(List<ClassicRows> chunks) {
-    return new RowChunks(chunks);
   }
 
   /** ディレクトリとファイルの番号から、行のファイルのパスを作る。 */

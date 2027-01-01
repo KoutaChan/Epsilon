@@ -23,6 +23,7 @@ import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.runtime.PinnedUploads;
 import com.epsilon.agent.runtime.Precision;
 import com.epsilon.agent.settings.Key;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.input.Buckets;
 import com.epsilon.classic.input.Buckets.Bucket;
 import com.epsilon.classic.input.ClassicExtras;
@@ -805,7 +806,7 @@ public final class SelfPlayLearner implements AutoCloseable {
       lanes.add(new NetworkLane(canonical, network, false, runtime, settings.batches()));
       for (int index = 1; index < devices.size(); index++) {
         Device device = devices.get(index);
-        Model replica = Model.newInstance("classic-learner-" + index, device, "PyTorch");
+        Model replica = Torch.engine().newModel("classic-learner-" + index, device);
         try {
           ClassicNetwork copy =
               new ClassicNetwork(network.architecture(), network.variant(), network.utility());

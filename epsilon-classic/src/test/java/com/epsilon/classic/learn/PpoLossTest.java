@@ -3,11 +3,11 @@ package com.epsilon.classic.learn;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDArray;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.Shape;
 import ai.djl.training.GradientCollector;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.model.HlGauss;
 import com.epsilon.mahjong.rules.RankUtility;
 import com.epsilon.mahjong.rules.Variant;
@@ -31,7 +31,7 @@ public class PpoLossTest {
 
   @BeforeClass(groups = "native")
   public void open() {
-    manager = NDManager.newBaseManager(Device.cpu(), "PyTorch");
+    manager = Torch.cpu();
   }
 
   @AfterClass(groups = "native", alwaysRun = true)

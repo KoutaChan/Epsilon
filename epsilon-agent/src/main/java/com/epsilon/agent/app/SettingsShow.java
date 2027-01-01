@@ -37,10 +37,11 @@ import java.util.Map;
     doc = "Print the effective settings as TOML, with the source of each value")
 public record SettingsShow(
     @Key(doc = "Run directory whose settings row to print", presence = Presence.ABSENT) Path run,
-    @Key(doc = "Print the row pinned to this iteration", presence = Presence.ABSENT)
+    @PerIteration @Key(doc = "Print the row pinned to this iteration", presence = Presence.ABSENT)
         Integer iteration,
-    @Key(doc = "Print the row that created this job", presence = Presence.ABSENT) String job)
-    implements BuiltinCommand {
+    @PerIteration @Key(doc = "Print the row that created this job", presence = Presence.ABSENT)
+        String job)
+    implements BuiltinCommand, Catalog.OptionalRun {
 
   @Override
   public Outcome run(Context<Record> context) throws Exception {
@@ -52,7 +53,6 @@ public record SettingsShow(
       context.out().print(settings.toml());
       return Outcome.ok(settings.effective().size() + " settings");
     }
-    context.requireNoLayers();
     if (iteration != null && job != null) {
       throw new SettingsException(List.of("Give --iteration or --job, not both"));
     }
@@ -74,7 +74,10 @@ public record SettingsShow(
       why = "that created job " + job;
     } else {
       shown = rows.latest();
-      why = "of " + all.size() + " (from iteration " + shown.from() + ")";
+      why = "of " + all.size();
+      if (context.application().runKind() != null) {
+        why += " (from iteration " + shown.from() + ")";
+      }
     }
     Settings<Record> settings = shown.bind(context.application().schema());
     StringBuilder text = new StringBuilder();

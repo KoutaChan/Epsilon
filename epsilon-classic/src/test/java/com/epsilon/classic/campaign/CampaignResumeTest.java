@@ -12,8 +12,10 @@ import com.epsilon.agent.run.Runner;
 import com.epsilon.agent.run.SettingsRow;
 import com.epsilon.agent.run.SettingsRows;
 import com.epsilon.agent.settings.Layer;
+import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.classic.Architecture;
+import com.epsilon.classic.CampaignRows;
 import com.epsilon.classic.RandomCheckpoints;
 import com.epsilon.classic.app.ClassicSettings;
 import com.epsilon.mahjong.rules.Variant;
@@ -85,8 +87,9 @@ public class CampaignResumeTest {
       RandomCheckpoints.write(start, Architecture.NANO, VARIANT, 7);
       Path reference = root.resolve("reference");
       Path stopped = root.resolve("stopped");
-      create(reference, start);
-      create(stopped, start);
+      Node.Table settings = settings(start);
+      create(reference, settings);
+      create(stopped, CampaignRows.withRetiredDefaults(settings));
 
       List<Collector.Macro> referencePlans = new ArrayList<>();
       Assert.assertEquals(runner(reference, referencePlans, () -> false).train(), Ending.FINISHED);
@@ -135,8 +138,7 @@ public class CampaignResumeTest {
     }
   }
 
-  /** 小さな campaign の設定で、設定の 1 行目を書いた run を作る。 */
-  private static void create(Path root, Path start) throws IOException {
+  private static Node.Table settings(Path start) {
     List<String> sets =
         List.of(
             "run.seed=11",
@@ -150,10 +152,12 @@ public class CampaignResumeTest {
             "inference.encoders=1",
             "inference.slots=1",
             "inference.readyBatches=1");
-    Settings<ClassicSettings> settings =
-        Settings.bind(ClassicSettings.class, List.of(Layer.assignments("--set", sets)));
+    return Settings.bind(ClassicSettings.class, List.of(Layer.assignments("--set", sets))).tree();
+  }
+
+  private static void create(Path root, Node.Table settings) throws IOException {
     try (SettingsRows.Locked locked = new SettingsRows(new RunDirectory(root)).lock()) {
-      locked.append(1, JAR, SettingsRow.CREATED, List.of(), settings.tree());
+      locked.append(1, JAR, SettingsRow.CREATED, List.of(), settings);
     }
   }
 

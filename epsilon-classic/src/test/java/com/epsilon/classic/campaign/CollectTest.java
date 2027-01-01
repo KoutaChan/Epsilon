@@ -1,5 +1,6 @@
 package com.epsilon.classic.campaign;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
@@ -13,7 +14,6 @@ import com.epsilon.agent.observe.ObservationBatch;
 import com.epsilon.agent.play.PolicySeat;
 import com.epsilon.agent.play.TableLoop;
 import com.epsilon.agent.play.TableSettings;
-import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.agent.run.DurableFiles;
 import com.epsilon.agent.settings.Settings;
 import com.epsilon.classic.Architecture;
@@ -47,7 +47,6 @@ public class CollectTest {
 
   private static final Variant VARIANT = Variant.TENHOU_4P;
   private static final Architecture ARCHITECTURE = Architecture.NANO;
-  private static final PolicyOptions CPU = PolicyOptions.defaults();
   private static final Exploration.Settings EXPLORE =
       Settings.bind(ClassicSettings.class, List.of()).value().explore();
   private static final long RUN_SEED = 77_031L, KEY = 0x7E57L;
@@ -93,7 +92,7 @@ public class CollectTest {
         new Collect(VARIANT, RUN_SEED, new Collect.Settings(GAMES, 0.7), EXPLORE, null, CPU, null);
     Exploration exploration = new Exploration(EXPLORE, UncertaintyCdf.empty());
     Collect.Played played;
-    try (TableLoop table = new TableLoop(new TableSettings(4, 2, 1_000L, 4));
+    try (TableLoop table = new TableLoop(new TableSettings(4, 2, 1_000L));
         LearnerSeat seat =
             new LearnerSeat(
                 ClassicFamily.open(ARCHITECTURE, learner, VARIANT, CPU, null), exploration, KEY);
@@ -148,6 +147,11 @@ public class CollectTest {
     }
   }
 
+  private static OpponentPool opponents(Path directory) throws IOException {
+    ChampionStore store = ChampionStore.open(directory);
+    return new OpponentPool(store.current().orElseThrow(), store.past());
+  }
+
   /** macro の収集は、run の種と macro の番号だけで決まる（ワーカーと同時に進める半荘の数に依らない）。 */
   @Test(groups = "native", timeOut = 1_800_000)
   public void aMacroOnTheCpuDependsOnTheSeedsAlone() throws IOException {
@@ -161,13 +165,13 @@ public class CollectTest {
             SelfPlayHooksTest.randomGrp(VARIANT, 5),
             CPU,
             null);
-    OpponentPool pool = OpponentPool.of(ChampionStore.open(store));
+    OpponentPool pool = opponents(store);
     Collect.Result wide;
     Collect.Result single;
-    try (TableLoop table = new TableLoop(new TableSettings(4, 2, 1_000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(4, 2, 1_000L))) {
       wide = collect.macro(table, 2, learner, pool, UncertaintyCdf.empty());
     }
-    try (TableLoop table = new TableLoop(new TableSettings(1, 1, 1_000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(1, 1, 1_000L))) {
       single = collect.macro(table, 2, learner, pool, UncertaintyCdf.empty());
     }
     assertEquals(
@@ -198,8 +202,8 @@ public class CollectTest {
 
     Collect collect =
         new Collect(VARIANT, RUN_SEED, new Collect.Settings(GAMES, 0.7), EXPLORE, null, CPU, null);
-    OpponentPool pool = OpponentPool.of(ChampionStore.open(placedStore));
-    try (TableLoop table = new TableLoop(new TableSettings(4, 2, 1_000L, 4))) {
+    OpponentPool pool = opponents(placedStore);
+    try (TableLoop table = new TableLoop(new TableSettings(4, 2, 1_000L))) {
       IOException refused =
           expectThrows(
               IOException.class,

@@ -732,7 +732,7 @@ public final class ClassicTokenizer {
       return;
     }
     int han = o.winHan(win);
-    int fu = decodeFu(o.winFuCode(win));
+    int fu = o.winFu(win);
     number(base, actionFloat, ActionFloat.NORMALIZED_VISIBLE_HAN_WITHOUT_URA, han);
     number(base, actionFloat, ActionFloat.NORMALIZED_VISIBLE_FU, fu);
     number(
@@ -1154,16 +1154,6 @@ public final class ClassicTokenizer {
       case 20 -> 1;
       case 25 -> 2;
       default -> Math.min(fu, MAX_FU) / FU_UNIT;
-    };
-  }
-
-  /** 符のコードを符に戻す。 */
-  private static int decodeFu(int code) {
-    return switch (code) {
-      case 0 -> 0;
-      case 1 -> 20;
-      case 2 -> 25;
-      default -> code * FU_UNIT;
     };
   }
 

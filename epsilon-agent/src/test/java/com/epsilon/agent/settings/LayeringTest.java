@@ -45,7 +45,7 @@ public class LayeringTest {
       variant = "FOUR"
       seed = 7
       [table]
-      writers = 2
+      batchWaitMicros = 200
       [evaluation.tables.smoke]
       walls = 96
       [memory]
@@ -68,7 +68,7 @@ public class LayeringTest {
     assertEquals(root.fit().lrPeak(), 0.002);
     assertEquals(
         root.fit().temperature(), Map.of(Kind.DISCARD, 0.01, Kind.CALL, 0.05, Kind.KAN, 0.02));
-    assertEquals(root.table(), new TableSettings(16, 3, 100000, 2));
+    assertEquals(root.table(), new TableSettings(16, 3, 200));
     assertEquals(
         root.evaluation().tables().get("smoke"),
         new Fixtures.Table("heuristic", 96, new Stop.Fixed(), null));
@@ -83,9 +83,8 @@ public class LayeringTest {
     Map<String, String> origins =
         Map.ofEntries(
             Map.entry("table.workers", "preset smoke:2"),
-            Map.entry("table.writers", "run.toml:5"),
+            Map.entry("table.batchWaitMicros", "run.toml:5"),
             Map.entry("table.activeGames", "--set"),
-            Map.entry("table.batchWaitMicros", "default"),
             Map.entry("fit.lrPeak", "variant FOUR:2"),
             Map.entry("fit.temperature.CALL", "--set"),
             Map.entry("fit.temperature.KAN", "default"),
@@ -297,9 +296,11 @@ public class LayeringTest {
   public void aCommandSectionBindsOnItsOwn() {
     TableSettings table =
         Settings.section(
-                TableSettings.class, "table", List.of(PRESET, minimal(), set("table.writers=1")))
+                TableSettings.class,
+                "table",
+                List.of(PRESET, minimal(), set("table.batchWaitMicros=1")))
             .value();
-    assertEquals(table, new TableSettings(8192, 3, 100000, 1));
+    assertEquals(table, new TableSettings(8192, 3, 1));
     Settings<TableSettings> settings = Settings.section(TableSettings.class, "table", List.of());
     assertEquals(settings.change("table.workers"), Change.MACHINE);
     SettingsException invalid =
@@ -409,7 +410,7 @@ public class LayeringTest {
             [flags]
             labels = {q = "r"}
             [table]
-            writers = 1
+            batchWaitMicros = 1
             [evaluation.tables.x1n3]
             opponent = "nano:/x"
             walls = 4

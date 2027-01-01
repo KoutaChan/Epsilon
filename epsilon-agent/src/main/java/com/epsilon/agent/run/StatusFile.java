@@ -86,7 +86,7 @@ public final class StatusFile implements AutoCloseable {
   }
 
   /** 起動のときに読んだ設定の行を書く。 */
-  synchronized void launched(int row) throws IOException {
+  public synchronized void launched(int row) throws IOException {
     launchRow = row;
     refresh();
     write();
@@ -97,7 +97,7 @@ public final class StatusFile implements AutoCloseable {
    *
    * @param settingsRow 固定した行。固定する前は null
    */
-  synchronized void iteration(int iteration, Integer settingsRow) throws IOException {
+  public synchronized void iteration(int iteration, Integer settingsRow) throws IOException {
     this.iteration = iteration;
     this.settingsRow = settingsRow;
     write();
@@ -121,7 +121,7 @@ public final class StatusFile implements AutoCloseable {
    * @param obeyed 状態のもとになった要求の番号（無ければ null）
    * @param reason 理由（無ければ null）
    */
-  synchronized void state(State state, Integer obeyed, String reason) throws IOException {
+  public synchronized void state(State state, Integer obeyed, String reason) throws IOException {
     if (state != this.state) {
       since = Instant.now();
     }

@@ -22,25 +22,7 @@ public final class ObservationBatch {
   /** O ごとに、配列の中で始まる添字。最後の O の次の要素には、使っている {@code long} の数を入れる。 */
   private int[] starts = new int[INITIAL_OBSERVATIONS + 1];
 
-  private EventRecords.Prefix[] prefixes;
   private int size;
-
-  /** この O を書いた経路と観測席の公開順。単独でコピーした O や、公開順を使わない打ち手では null。 */
-  public EventRecords.Prefix eventPrefix(int index) {
-    Objects.checkIndex(index, size);
-    return prefixes == null || index >= prefixes.length ? null : prefixes[index];
-  }
-
-  /** 書き終えた O に公開順を付ける。バッチを次に空にするまで、同じ時点の公開順を読める。 */
-  public void rememberEvents(int index, EventRecords.Prefix prefix) {
-    Objects.checkIndex(index, size);
-    if (prefixes == null) prefixes = new EventRecords.Prefix[Math.max(2, index + 1)];
-    else if (index >= prefixes.length)
-      prefixes = Arrays.copyOf(prefixes, Math.max(index + 1, 2 * prefixes.length));
-    if (prefix != null) prefix.retain();
-    if (prefixes[index] != null) prefixes[index].release();
-    prefixes[index] = prefix;
-  }
 
   /**
    * @param initialLongs 初めに用意する {@code long} の数
@@ -88,12 +70,6 @@ public final class ObservationBatch {
 
   /** 全ての O を捨て、空のバッチとして使い回す。 */
   public void clear() {
-    if (prefixes != null) {
-      for (int row = 0, count = Math.min(size, prefixes.length); row < count; row++) {
-        if (prefixes[row] != null) prefixes[row].release();
-        prefixes[row] = null;
-      }
-    }
     size = 0;
   }
 

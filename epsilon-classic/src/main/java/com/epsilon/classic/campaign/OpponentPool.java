@@ -1,8 +1,6 @@
 package com.epsilon.classic.campaign;
 
-import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
-import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
 import java.util.SplittableRandom;
@@ -18,20 +16,6 @@ public record OpponentPool(Champion champion, List<Champion> past) {
   public OpponentPool {
     Objects.requireNonNull(champion, "champion");
     past = List.copyOf(past);
-  }
-
-  /**
-   * 王者の保存先の今の王者と過去の王者。
-   *
-   * @throws IllegalStateException 保存先に王者がいない
-   * @throws IOException 保存先が読めない
-   */
-  public static OpponentPool of(ChampionStore store) throws IOException {
-    Champion champion =
-        store
-            .current()
-            .orElseThrow(() -> new IllegalStateException("The champion store holds no champion"));
-    return new OpponentPool(champion, store.past());
   }
 
   /**

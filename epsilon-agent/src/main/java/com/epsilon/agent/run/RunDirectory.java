@@ -1,9 +1,14 @@
 package com.epsilon.agent.run;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * run のディレクトリ。中のファイルの名前と置き方は、ここにだけ書く。反復とバージョンの番号は 0 埋めの 5 桁。
@@ -26,6 +31,8 @@ public record RunDirectory(Path root) {
   public static final String EVALUATIONS = "evaluations.jsonl";
 
   private static final Pattern JOB = Pattern.compile("v(\\d+)-(.+)");
+
+  private static final Pattern NUMBER = Pattern.compile("\\d{5}|[1-9]\\d{5,8}");
 
   public RunDirectory {
     root = root.toAbsolutePath().normalize();
@@ -139,7 +146,23 @@ public record RunDirectory(Path root) {
   /** ジョブの名前を、バージョンと卓に分けたもの。 */
   public record JobName(int version, String table) {}
 
-  private static String number(int value) {
-    return String.format("%05d", value);
+  /** 番号から付ける名前。5 桁に足りない番号は 0 で埋める。 */
+  public static String number(int value) {
+    return String.format(Locale.ROOT, "%05d", value);
+  }
+
+  /** directory の中の、{@link #number} の名前を持つ物の番号（小さい順）。directory が無ければ空。 */
+  public static List<Integer> numbers(Path directory) throws IOException {
+    if (!Files.isDirectory(directory)) {
+      return List.of();
+    }
+    try (Stream<Path> listed = Files.list(directory)) {
+      return listed
+          .map(path -> path.getFileName().toString())
+          .filter(name -> NUMBER.matcher(name).matches())
+          .map(Integer::valueOf)
+          .sorted()
+          .toList();
+    }
   }
 }

@@ -2,7 +2,6 @@ package com.epsilon.classic.campaign;
 
 import ai.djl.Device;
 import ai.djl.Model;
-import ai.djl.pytorch.engine.PtEngine;
 import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.eval.StoreEvent;
@@ -24,6 +23,7 @@ import com.epsilon.agent.runtime.NetworkDevices;
 import com.epsilon.agent.runtime.NetworkRuntime;
 import com.epsilon.agent.settings.Node;
 import com.epsilon.agent.settings.SettingsException;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.app.ClassicSettings;
 import com.epsilon.classic.learn.SelfPlayLearner;
 import com.epsilon.classic.learn.TrajectoryBatch;
@@ -232,13 +232,13 @@ final class CampaignSession
   @Override
   public void clean(CampaignState state) throws IOException {
     int closed = state.next() - 1;
-    for (int cohort : numbered(run().rows(1).getParent())) {
+    for (int cohort : RunDirectory.numbers(run().rows(1).getParent())) {
       if (cohort < closed) {
         DurableFiles.delete(run().rows(cohort));
         LOG.info("Removed cohort {}", cohort);
       }
     }
-    for (int version : numbered(LearnStep.learner(run(), 1).getParent())) {
+    for (int version : RunDirectory.numbers(LearnStep.learner(run(), 1).getParent())) {
       if (version < state.next()) {
         DurableFiles.delete(LearnStep.learner(run(), version));
         LOG.info("Removed the learner state of version {}", version);
@@ -312,7 +312,7 @@ final class CampaignSession
     }
     closeLearner();
     NetworkDevices devices = machine().learner().networkDevices();
-    Model model = Model.newInstance("classic-learner", devices.primary(), PtEngine.ENGINE_NAME);
+    Model model = Torch.engine().newModel("classic-learner", devices.primary());
     try {
       model.setBlock(
           ClassicCheckpoint.read(
@@ -352,22 +352,6 @@ final class CampaignSession
   /** バージョンの名前（王者の保存先に書く）。 */
   static String label(int version) {
     return String.format(Locale.ROOT, "v%05d", version);
-  }
-
-  /** ディレクトリの中の、数だけの名前のディレクトリの番号（小さい順）。ディレクトリが無ければ空。 */
-  private static List<Integer> numbered(Path directory) throws IOException {
-    if (!Files.isDirectory(directory)) {
-      return List.of();
-    }
-    try (Stream<Path> listed = Files.list(directory)) {
-      return listed
-          .filter(Files::isDirectory)
-          .map(path -> path.getFileName().toString())
-          .filter(name -> name.matches("\\d+"))
-          .map(Integer::parseInt)
-          .sorted()
-          .toList();
-    }
   }
 
   /** ジョブを持たない run のジョブの中身。ジョブがあれば拒む。 */

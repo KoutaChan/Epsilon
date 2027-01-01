@@ -1,12 +1,12 @@
 package com.epsilon.classic;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotEquals;
 
 import com.epsilon.agent.checkpoint.CheckpointFiles;
 import com.epsilon.agent.policy.ModelFamily;
 import com.epsilon.agent.policy.Policy;
-import com.epsilon.agent.policy.PolicyOptions;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,7 +21,6 @@ import org.testng.annotations.Test;
 public class RandomCheckpointsTest {
 
   private static final Variant VARIANT = Variant.TENHOU_4P;
-  private static final PolicyOptions CPU = PolicyOptions.defaults();
 
   @Test(groups = "native")
   public void aSeedDeterminesTheCheckpoint() throws IOException {

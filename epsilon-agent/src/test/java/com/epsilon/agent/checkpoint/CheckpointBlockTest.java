@@ -3,7 +3,6 @@ package com.epsilon.agent.checkpoint;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertNotEquals;
 
-import ai.djl.Device;
 import ai.djl.ndarray.NDManager;
 import ai.djl.ndarray.types.DataType;
 import ai.djl.ndarray.types.Shape;
@@ -14,6 +13,7 @@ import ai.djl.nn.SequentialBlock;
 import ai.djl.nn.core.Linear;
 import ai.djl.util.Pair;
 import ai.djl.util.PairList;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -33,7 +33,7 @@ public class CheckpointBlockTest {
   @Test(groups = "native")
   public void parametersRoundTripThroughTheDirectory() throws IOException {
     Path root = Files.createTempDirectory("checkpoint-block");
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       Block written = initialized(manager);
       Path directory = root.resolve("00001");
       CheckpointFiles.write(directory, written, HEADER);

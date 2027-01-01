@@ -27,7 +27,8 @@ import org.slf4j.LoggerFactory;
     value = "status",
     doc =
         "Print the run state, the heartbeat age, whether the pid is alive, and the pending"
-            + " requests")
+            + " requests",
+    reads = Reads.RUN)
 public record Status(@Key(doc = "Run directory", presence = Presence.REQUIRED) Path run)
     implements BuiltinCommand {
 
@@ -35,7 +36,6 @@ public record Status(@Key(doc = "Run directory", presence = Presence.REQUIRED) P
 
   @Override
   public Outcome run(Context<Record> context) throws Exception {
-    context.requireNoLayers();
     RunDirectory directory = new RunDirectory(run);
     if (!Files.isRegularFile(directory.settings())) {
       throw new SettingsException(

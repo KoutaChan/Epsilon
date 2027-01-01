@@ -19,8 +19,7 @@ import org.testng.annotations.Test;
 
 /**
  * 止め方ごとに、判定する時点と判定の結果を確かめる。良い・悪いは互角より先に判定する。標準誤差が 0 なら区間は平均の 1 点になり、
- * 互角の幅が正なら互角、幅が 0 なら最後の時点まで打つ。精度の止め方は標準誤差が目標以下になると止まり、固定の止め方は最後に 1 回だけ
- * 判定する。
+ * 互角の幅が正なら互角、幅が 0 なら最後の時点まで打つ。固定の止め方は最後に 1 回だけ判定する。
  */
 public class StoppingTest {
 
@@ -41,25 +40,6 @@ public class StoppingTest {
         assertDecision(stopping.decide(0, 0.001, 0.003), Verdict.UNDECIDED, Stopped.LIMIT);
     assertEquals(undecided.estimate().low(), 0.001 - FIXED_99 * 0.003, 1e-12);
     assertEquals(undecided.estimate().high(), 0.001 + FIXED_99 * 0.003, 1e-12);
-  }
-
-  @Test
-  public void aPrecisionRuleStopsOnceTheErrorReachesTheTarget() {
-    Stopping stopping = Stopping.of(new StopRule.Precision(0.005, 0.01, 512), 4096);
-    assertEquals(stopping.looks(), 8);
-    for (int look = 0; look < 8; look++) {
-      assertEquals(stopping.wallsAt(look), (look + 1) * 512);
-      assertEquals(stopping.critical(look), FIXED_99, 1e-9);
-    }
-    assertTrue(stopping.decide(0, 0.05, 0.006).isEmpty());
-    assertDecision(stopping.decide(1, 0.0, 0.005), Verdict.UNDECIDED, Stopped.PRECISE);
-    assertDecision(stopping.decide(2, 0.02, 0.004), Verdict.BETTER, Stopped.PRECISE);
-    assertDecision(stopping.decide(3, -0.02, 0.004), Verdict.WORSE, Stopped.PRECISE);
-    assertDecision(stopping.decide(7, 0.05, 0.006), Verdict.BETTER, Stopped.LIMIT);
-    assertDecision(stopping.decide(7, 0.0, 0.006), Verdict.UNDECIDED, Stopped.LIMIT);
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> Stopping.of(new StopRule.Precision(0.005, 0.01, 512), 4000));
   }
 
   @Test
@@ -126,10 +106,6 @@ public class StoppingTest {
     assertEquals(ahead.error(), 0.0);
     assertDecision(noMargin.decide(0, ahead), Verdict.BETTER, Stopped.DECIDED);
     assertDecision(noMargin.decide(0, -0.1, 0), Verdict.WORSE, Stopped.DECIDED);
-    assertDecision(
-        Stopping.of(new StopRule.Precision(0, 0.01, 512), 4096).decide(0, same),
-        Verdict.UNDECIDED,
-        Stopped.PRECISE);
   }
 
   @Test
@@ -145,8 +121,6 @@ public class StoppingTest {
     assertThrows(IllegalArgumentException.class, () -> Stopping.of(EVEN_TEST, 0));
     assertThrows(NullPointerException.class, () -> Stopping.of(null, 512));
     assertThrows(IllegalArgumentException.class, () -> new StopRule.Fixed(0));
-    assertThrows(IllegalArgumentException.class, () -> new StopRule.Precision(-0.001, 0.01, 512));
-    assertThrows(IllegalArgumentException.class, () -> new StopRule.Precision(0.005, 0.01, 0));
     assertThrows(IllegalArgumentException.class, () -> new StopRule.Test(SEQUENTIAL, -0.01, 0.01));
     assertThrows(
         IllegalArgumentException.class, () -> new StopRule.Test(SEQUENTIAL, 0.01, Double.NaN));
@@ -232,11 +206,6 @@ public class StoppingTest {
       new StopRule.Test(new Sequential(ALPHA, 3, CHECK_EVERY), MARGIN, MARGIN);
   private static final StopRule FIXED = new StopRule.Fixed(ALPHA);
 
-  /** 精度の止め方。牌山 4,500 個ほどで標準誤差が目標に届く。 */
-  private static final StopRule PRECISION = new StopRule.Precision(0.003, ALPHA, 128);
-
-  private static final int PRECISION_WALLS = 8192;
-
   /** 牌山の値に足す乱数の分布。平均 0・分散 1。 */
   enum Shape {
     NORMAL {
@@ -310,25 +279,6 @@ public class StoppingTest {
     log("fixed, truth 0", shape, rates);
     assertTrue(rates.get(Verdict.BETTER) <= FALSE_RATE, shape + ": " + rates);
     assertTrue(rates.get(Verdict.WORSE) <= FALSE_RATE, shape + ": " + rates);
-  }
-
-  /** 精度で止めた区間が真の差を外す割合は、上側・下側とも上限以内。99% 以上の決闘は、標準誤差が目標に届いて止まる。 */
-  @Test(groups = "slow", dataProvider = "shapes", timeOut = 1_800_000)
-  public void aPrecisionRuleCoversTheTruth(Shape shape) {
-    double truth = 0.003;
-    List<Stopping.Decision> decisions = duels(PRECISION, PRECISION_WALLS, shape, truth, 6);
-    double missBelow = rate(decisions, decision -> decision.estimate().high() < truth);
-    double missAbove = rate(decisions, decision -> decision.estimate().low() > truth);
-    double precise = rate(decisions, decision -> decision.stopped() == Stopped.PRECISE);
-    log.info(
-        "STOPPING-SIM precision {}: miss below {} above {}, precise {}",
-        shape,
-        missBelow,
-        missAbove,
-        precise);
-    assertTrue(missBelow <= FALSE_RATE, shape + ": " + missBelow);
-    assertTrue(missAbove <= FALSE_RATE, shape + ": " + missAbove);
-    assertTrue(precise >= 0.99, shape + ": " + precise);
   }
 
   /**

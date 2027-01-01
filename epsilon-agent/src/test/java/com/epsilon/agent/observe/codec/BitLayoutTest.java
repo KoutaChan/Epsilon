@@ -90,6 +90,11 @@ public class BitLayoutTest {
       Assert.assertEquals(head.get(word, Head.OPTIONAL), record - 1);
       Assert.assertEquals(
           head.with(head.with(0L, Head.SEAT, record % 4), Head.OPTIONAL, record - 1), word);
+      BitLayout.Slot seat = head.slot(Head.SEAT);
+      BitLayout.Slot optional = head.slot(Head.OPTIONAL);
+      Assert.assertEquals(seat.get(word), record % 4);
+      Assert.assertEquals(optional.get(word), record - 1);
+      Assert.assertEquals(seat.bits(record % 4) | optional.bits(record - 1), word);
     }
     Assert.assertEquals(words[0], 0L);
     Assert.assertEquals(head.get(new long[1], 0, 0, Head.OPTIONAL), -1);
@@ -98,6 +103,7 @@ public class BitLayoutTest {
         IllegalArgumentException.class, () -> head.put(words, 1, 0, Head.OPTIONAL, -2));
     Assert.assertThrows(
         IllegalArgumentException.class, () -> head.putRecord(words, 1, 0, 1L << Short.SIZE));
+    Assert.assertThrows(IllegalArgumentException.class, () -> head.slot(Head.OPTIONAL).bits(7));
   }
 
   @Test
@@ -111,6 +117,7 @@ public class BitLayoutTest {
     Assert.assertThrows(IllegalArgumentException.class, () -> body.get(words, 0, 1, Body.FLAGS));
     Assert.assertThrows(
         IndexOutOfBoundsException.class, () -> body.get(words, 0, 1, Body.FLAGS, 4));
+    Assert.assertThrows(IllegalArgumentException.class, () -> body.slot(Body.FLAGS));
   }
 
   /** 語彙が全ての定数を持つなら、その文字列は enum の {@code values()} を文字列にしたものと同じ。名前はパッケージを除いた Outer$Inner。 */

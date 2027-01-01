@@ -5,7 +5,6 @@ import static org.testng.Assert.expectThrows;
 
 import com.epsilon.agent.play.TableSettings;
 import com.epsilon.agent.runtime.InferenceSettings;
-import com.epsilon.agent.runtime.RuntimeSettings;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Arrays;
@@ -120,7 +119,6 @@ final class Fixtures {
       @Key(doc = "フラグ", change = Change.MACHINE) Flags flags,
       @Key(doc = "推論", change = Change.MACHINE) InferenceSettings inference,
       @Key(doc = "卓", change = Change.MACHINE) TableSettings table,
-      @Key(doc = "ランタイム", change = Change.MACHINE) RuntimeSettings runtime,
       @Key(doc = "評価", change = Change.SCHEDULE) Evaluation evaluation,
       @Key(doc = "RiichiLab", change = Change.MACHINE) Riichi riichi) {}
 

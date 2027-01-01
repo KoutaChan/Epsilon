@@ -4,6 +4,7 @@ import com.epsilon.grp.GrpKey;
 import com.epsilon.grp.GrpState;
 import com.epsilon.mahjong.rules.Variant;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -35,9 +36,9 @@ public final class GrpRows implements TrainingLoop.Rows {
     excluded = column.excluded;
   }
 
-  /** 範囲にあるコホートの半荘から、学習用の行と検証用の行を作る。 */
-  public static Builder builder(Variant variant, RecencyWindow window, GateCohort gate) {
-    return new Builder(variant, window, gate);
+  /** 範囲にあるコホートの半荘から、学習用の行と検証用の行を作る。範囲に入るコホートは 1 から 256 個であること。 */
+  public static Builder builder(Variant variant, RecencyWindow window) {
+    return new Builder(variant, window);
   }
 
   public Variant variant() {
@@ -93,39 +94,50 @@ public final class GrpRows implements TrainingLoop.Rows {
   /** 範囲の学習用の行と検証用の行。 */
   public record Split(GrpRows train, GrpRows stop) {}
 
-  /** 範囲のコホートを 1 つずつ足して行を作る。半荘の分け方は CohortSplit に従う。 */
+  /**
+   * 範囲のコホートを 1 つずつ足して行を作る。半荘は {@link GrpSlice} で分け、検証用の行にするのは、範囲の新しい方から
+   * {@link #STOP_COHORTS} 個のコホートのものだけ。
+   */
   public static final class Builder {
 
     private final Variant variant;
-    private final CohortSplit split;
+    private final CohortWeights weights;
+    private final BitSet added = new BitSet();
     private final Column train = new Column();
     private final Column stop = new Column();
 
-    private Builder(Variant variant, RecencyWindow window, GateCohort gate) {
-      this.variant = variant;
-      split = new CohortSplit(variant, window, gate);
+    private Builder(Variant variant, RecencyWindow window) {
+      this.variant = Objects.requireNonNull(variant, "variant");
+      weights = new CohortWeights(window);
     }
 
     /** 範囲の外のコホート、既に足したコホート、ルールの違う半荘を渡すと IllegalArgumentException を投げる。 */
     public Builder add(int cohort, List<GameRecord> games) {
-      CohortSplit.Target[] targets = split.accept(cohort, games);
-      byte offset = split.weights().offset(cohort);
-      for (int index = 0; index < targets.length; index++) {
-        switch (targets[index]) {
-          case TRAIN -> train.add(games.get(index), offset);
-          case STOP -> stop.add(games.get(index), offset);
-          case NONE -> {
-            // 行にしない。
-          }
+      RecencyWindow window = weights.window();
+      if (!window.contains(cohort)) {
+        throw new IllegalArgumentException("Cohort " + cohort + " is outside " + window);
+      }
+      for (GameRecord game : games) {
+        if (game.variant() != variant) {
+          throw new IllegalArgumentException(
+              "A " + game.variant() + " game in " + variant + " rows");
         }
+      }
+      if (added.get(cohort - window.first())) {
+        throw new IllegalArgumentException("Cohort " + cohort + " was already added");
+      }
+      added.set(cohort - window.first());
+      byte offset = weights.offset(cohort);
+      boolean stopping = cohort > window.newest() - STOP_COHORTS;
+      for (GameRecord game : games) {
+        if (GrpSlice.of(game.gameId()) == GrpSlice.TRAIN) train.add(game, offset);
+        else if (stopping) stop.add(game, offset);
       }
       return this;
     }
 
     public Split build() {
-      return new Split(
-          new GrpRows(variant, split.weights(), train),
-          new GrpRows(variant, split.weights(), stop));
+      return new Split(new GrpRows(variant, weights, train), new GrpRows(variant, weights, stop));
     }
   }
 

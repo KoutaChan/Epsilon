@@ -1,12 +1,12 @@
 package com.epsilon.classic.campaign;
 
+import static com.epsilon.classic.RandomCheckpoints.CPU;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 
 import com.epsilon.agent.eval.Alarm;
-import com.epsilon.agent.eval.Alarms;
 import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
 import com.epsilon.agent.eval.ChampionStore.Entry;
@@ -22,7 +22,6 @@ import com.epsilon.agent.eval.StoreEvent;
 import com.epsilon.agent.eval.TableSpec;
 import com.epsilon.agent.eval.Verdict;
 import com.epsilon.agent.eval.WallSet;
-import com.epsilon.agent.eval.Watch;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.play.TableLoop;
 import com.epsilon.agent.play.TableSettings;
@@ -88,7 +87,6 @@ public class DuelDecideTest {
             64,
             new StopSettings.Test(MARGIN, 0.01, 3, 16, true),
             Score.UTILITY,
-            null,
             OUTSIDE,
             null,
             10,
@@ -103,19 +101,17 @@ public class DuelDecideTest {
             new StopSettings.Fixed(),
             Score.UTILITY,
             null,
-            null,
             MARGIN,
             0,
             0);
-    return new EvaluationSettings(
-        null, 3.0, 0.01, onWorse, Map.of(CHAMPION, champion, OUTSIDE, outside));
+    return new EvaluationSettings(onWorse, Map.of(CHAMPION, champion, OUTSIDE, outside));
   }
 
   @Test(timeOut = 600_000)
   public void theFirstChampionIsCrownedAndABetterCandidateIsConfirmedAndPromoted()
       throws Exception {
     Path root = Files.createTempDirectory("classic-duel-promote");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       EvaluationSettings evaluation = evaluation(new OnWorseSettings.Pause(1));
       // 予定でない macro では、どちらの段も行わない
       Macro between = new Macro(root, 15, evaluation, RANDOM, table);
@@ -176,7 +172,7 @@ public class DuelDecideTest {
   @Test(timeOut = 600_000)
   public void aWorseDuelHoldsTheChampionAndPausesTheRunOnce() throws Exception {
     Path root = Files.createTempDirectory("classic-duel-hold");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       Macro macro = new Macro(root, 20, evaluation(new OnWorseSettings.Pause(1)), RANDOM, table);
       Champion champion = crown(macro, 10, RULES);
       Decision held = steps(macro);
@@ -187,8 +183,9 @@ public class DuelDecideTest {
           held.alarms().stream().map(Alarm::signal).toList(),
           List.of(Signal.CHAMPION_WORSE, Signal.WORSE_STREAK));
       assertEquals(held.alarms().get(1).handling(), Alarm.Handling.PAUSE);
-      Alarms alarms = new Alarms(Watch.of(macro.evaluation()), macro.run());
-      assertEquals(alarms.read(), held.alarms());
+      Path alarms = macro.run().report(Alarm.FILE);
+      List<String> written = held.alarms().stream().map(RecordFile::json).toList();
+      assertEquals(DurableFiles.lines(alarms), written);
       ChampionStore store = ChampionStore.open(macro.run().champion());
       assertEquals(store.current().orElseThrow(), champion);
       assertEquals(
@@ -200,7 +197,7 @@ public class DuelDecideTest {
       Files.delete(macro.work().resolve(DecideStep.FILE));
       assertEquals(new DecideStep<Macro>().run(macro).metrics(), held);
       assertEquals(pauses(macro), 1);
-      assertEquals(alarms.read(), held.alarms());
+      assertEquals(DurableFiles.lines(alarms), written);
       assertEquals(store.history().size(), 2);
     } finally {
       DurableFiles.delete(root);
@@ -210,7 +207,7 @@ public class DuelDecideTest {
   @Test(timeOut = 600_000)
   public void aBetterCandidateThatTheConfirmTableRejectsLeavesTheChampion() throws Exception {
     Path root = Files.createTempDirectory("classic-duel-confirm");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       Macro macro = new Macro(root, 20, evaluation(new OnWorseSettings.Pause(1)), RANDOM, table);
       Champion champion = crown(macro, 10, RULES);
       // 決闘では良いと出た形（乱択の打ち手を候補に置いた決闘の段の報告）
@@ -254,7 +251,7 @@ public class DuelDecideTest {
   @Test(timeOut = 600_000)
   public void aFailedDuelIsUndecidedAndKeepsTheChampion() throws Exception {
     Path root = Files.createTempDirectory("classic-duel-failed");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       Macro macro = new Macro(root, 20, evaluation(new OnWorseSettings.Pause(1)), BROKEN, table);
       Champion champion = crown(macro, 10, RULES);
       Decision kept = steps(macro);
@@ -280,7 +277,7 @@ public class DuelDecideTest {
   @Test(timeOut = 600_000)
   public void aFailedChampionMeasurementIsPlayedAgainAtTheNextBetterDuel() throws Exception {
     Path root = Files.createTempDirectory("classic-duel-measure-again");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       EvaluationSettings evaluation = evaluation(new OnWorseSettings.Pause(1));
       // macro 20: 決闘は良いと出たが、打ち手を開けず、王者を確かめの卓で測るジョブが FAILED になる
       Macro outage = new Macro(root, 20, evaluation, RULES, table).unavailable();
@@ -317,7 +314,7 @@ public class DuelDecideTest {
   @Test(timeOut = 600_000)
   public void theChampionIsMeasuredAgainWhenThePrecisionOfThePlayersChanges() throws Exception {
     Path root = Files.createTempDirectory("classic-duel-precision");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       EvaluationSettings evaluation = evaluation(new OnWorseSettings.Pause(1));
       // macro 10: 初めの王者を、FLOAT32 の打ち手で確かめの卓で測る
       Macro first = new Macro(root, 10, evaluation, RANDOM, table);
@@ -349,7 +346,7 @@ public class DuelDecideTest {
   @Test(timeOut = 600_000)
   public void aPlacedChampionRewrittenAfterItWasPlacedIsNotOpened() throws Exception {
     Path root = Files.createTempDirectory("classic-duel-placed");
-    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L, 4))) {
+    try (TableLoop table = new TableLoop(new TableSettings(64, 8, 1000L))) {
       EvaluationSettings evaluation = evaluation(new OnWorseSettings.Pause(1));
       Macro first = new Macro(root, 20, evaluation, RANDOM, table);
       Path outside = root.resolve("nano-stage8");
@@ -465,7 +462,7 @@ public class DuelDecideTest {
     private final EvaluationSettings evaluation;
     private final String learner;
     private final TableLoop table;
-    private final RunControl control = RunControl.detached(() -> false);
+    private final RunControl control;
     private boolean unavailable;
     private Precision precision = Precision.FLOAT32;
     private final List<String> opened = new CopyOnWriteArrayList<>();
@@ -474,6 +471,7 @@ public class DuelDecideTest {
     Macro(
         Path root, int published, EvaluationSettings evaluation, String learner, TableLoop table) {
       this.run = new RunDirectory(root.resolve("run"));
+      control = RunControl.open(run, null, () -> false, null, RunControl.CHECK_INTERVAL);
       this.published = published;
       this.evaluation = evaluation;
       this.learner = learner;
@@ -569,9 +567,7 @@ public class DuelDecideTest {
 
     @Override
     public PolicyOptions options() {
-      PolicyOptions defaults = PolicyOptions.defaults();
-      return new PolicyOptions(
-          defaults.device(), precision, defaults.maxBatch(), defaults.kernels());
+      return new PolicyOptions(CPU.device(), precision, CPU.maxBatch(), CPU.kernels());
     }
 
     @Override

@@ -41,7 +41,7 @@ public class GrpLayoutTest {
         new GrpState(Variant.TENHOU_4P, 6, 2, 1, new int[] {32_000, 18_000, 32_000, 17_000});
     GrpLayout layout = GrpLayout.of(Variant.TENHOU_4P, GrpFixtures.plainFields());
     float[] x = new float[layout.width()];
-    layout.encode(state, x);
+    GrpEncoder.of(layout).encode(state, x);
     float[] expected = new float[40];
     expected[6] = 1;
     expected[12] = 2 * 300 / 10_000f;

@@ -123,7 +123,7 @@ public class ClassicTokenizerTest {
           empty.add(((Enum<?>) field).getDeclaringClass().getSimpleName() + "." + field);
         }
       }
-      assertEquals(empty, List.of(), check.architecture + " fields that stayed 0");
+      assertEquals(String.join("\n", empty), "", check.architecture + " fields that stayed 0");
     }
   }
 
@@ -482,7 +482,8 @@ public class ClassicTokenizerTest {
       int ids = in.start(Tensor.WAIT_TILE_IDS, 0) + index * ClassicSchema.MAX_WAITS;
       int count = 0;
       while (count < ClassicSchema.MAX_WAITS && categorical[ids + count] != 0) {
-        assertTrue(categorical[ids + count] < ClassicSchema.WAIT_TILE_VALUES);
+        int tile = categorical[ids + count];
+        assertTrue(tile >= 1 && tile <= Tiles.KINDS, "wait tile " + tile);
         count++;
       }
       assertZero(
@@ -512,7 +513,7 @@ public class ClassicTokenizerTest {
           int value = categorical[chunks + chunk] & 0xFFFF;
           if (real) {
             assertTrue(
-                value >= 1 && value < ClassicSchema.YAKU_CHUNK_VALUES, "yaku chunk " + value);
+                value >= 1 && value <= (1 << ClassicSchema.YAKU_CHUNK_BITS), "yaku chunk " + value);
           } else {
             assertEquals(value, 0, "yaku chunk of padding");
           }

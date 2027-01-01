@@ -28,7 +28,6 @@ public class InferenceDispatcherTest {
         var two = b.tryReserve().reservation();
         var blocked = a.tryReserve();
         assertFalse(blocked.acquired());
-        assertEquals(dispatcher.metrics(), new InferenceDispatcher.Metrics(2, 2));
 
         CompletableFuture<Integer> result = one.submit(17);
         Flight flight = first.next();
@@ -40,10 +39,6 @@ public class InferenceDispatcherTest {
         assertEquals(result.get(5, TimeUnit.SECONDS), Integer.valueOf(17));
 
         two.close();
-        dispatcher.awaitIdle();
-        dispatcher.resetMetrics();
-        a.tryReserve().reservation().close();
-        assertEquals(dispatcher.metrics(), new InferenceDispatcher.Metrics(2, 1));
       }
     }
   }
@@ -106,7 +101,6 @@ public class InferenceDispatcherTest {
                 kept.tryReserve().reservation(),
                 kept.tryReserve().reservation());
         removed.close();
-        assertEquals(dispatcher.metrics().hostCapacity(), 2);
         for (int index = 0; index < 3; index++) {
           assertFalse(kept.tryReserve().acquired());
           reservations.get(index).close();

@@ -125,7 +125,7 @@ public class DuelPairsTest {
     public void close() {}
   }
 
-  /** 半荘ごとの主経路の要約（判断と選んだ手、局末の点の移動、終局の点）と、鳴き・槓・抜きの数を集める。 */
+  /** 半荘ごとの要約（判断と選んだ手、局末の点の移動、終局の点）と、鳴き・槓・抜きの数を集める。 */
   static final class Digests implements GameObserver {
     final Map<GameKey, long[]> games = new ConcurrentHashMap<>();
     final AtomicInteger calls = new AtomicInteger(), rounds = new AtomicInteger();
@@ -202,7 +202,7 @@ public class DuelPairsTest {
    * @param open 方策を開く関数（呼ぶたびに別の打ち手を返す）
    */
   static void assertZeroOnEveryWall(Function<Variant, Policy> open) {
-    try (var table = new TableLoop(new TableSettings(16, 4, 1000L, 4))) {
+    try (var table = new TableLoop(new TableSettings(16, 4, 1000L))) {
       for (Variant variant : List.of(Variant.TENHOU_4P, Variant.TENHOU_3P)) {
         for (List<Split> splits : methods(variant)) {
           for (DrawOrder order : DrawOrder.values()) {
@@ -267,7 +267,7 @@ public class DuelPairsTest {
   /** ツモ切りだけの打ち手は、2 つのツモの順で同じ半荘になる。鳴く打ち手では半荘が分かれる。 */
   @Test(timeOut = 600_000)
   public void tsumogiriPlaysTheSameGamesInBothDrawOrders() {
-    try (var table = new TableLoop(new TableSettings(16, 4, 1000L, 4))) {
+    try (var table = new TableLoop(new TableSettings(16, 4, 1000L))) {
       for (Variant variant : List.of(Variant.TENHOU_4P, Variant.TENHOU_3P)) {
         List<Split> one = List.of(Split.oneAgainstRest(variant));
         Map<DrawOrder, Map<GameKey, Long>> games = new TreeMap<>();

@@ -5,15 +5,16 @@ import com.epsilon.agent.settings.Presence;
 import com.epsilon.agent.settings.Settings;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** 使い方の表示。コマンドの注釈と、引数のキーの注釈から作る。 */
 final class Usage {
 
   private static final String LAYERS =
-      "Every command accepts (except the commands that drive a run):\n"
-          + "  --settings FILE  settings file\n"
+      "  --settings FILE  settings file\n"
           + "  --preset NAME    bundled preset (repeatable, layered after the presets at the top of"
           + " the file)\n"
           + "  --set PATH=VALUE override of one key (repeatable)";
@@ -34,23 +35,28 @@ final class Usage {
           .append(entry.named().doc())
           .append('\n');
     }
-    out.append('\n').append(LAYERS).append('\n');
     return out.toString();
   }
 
   /** 1 つのコマンドの引数の表。 */
   static String command(Application<?> application, Catalog.Entry entry) {
     List<String[]> rows = new ArrayList<>();
+    List<KeyInfo> secrets = new ArrayList<>();
     StringBuilder synopsis = new StringBuilder(application.name()).append(' ').append(entry.name());
     Map<String, KeyInfo> keys = new LinkedHashMap<>();
     for (KeyInfo info : Settings.describe(entry.type())) {
       keys.put(info.path(), info);
     }
+    Set<String> sections = new LinkedHashSet<>();
     entry
         .arguments()
         .forEach(
-            (argument, component) -> {
-              KeyInfo info = keys.get(component.getName());
+            (argument, parameter) -> {
+              KeyInfo info = keys.get(String.join(".", parameter.path()));
+              if (info.secret()) {
+                secrets.add(info);
+                return;
+              }
               boolean repeated = info.type().endsWith(" list");
               String value =
                   "<"
@@ -60,10 +66,15 @@ final class Usage {
                       + ">";
               String form = "--" + argument + " " + value;
               boolean required = info.presence() == Presence.REQUIRED;
-              synopsis
-                  .append(' ')
-                  .append(required ? form : "[" + form + "]")
-                  .append(repeated ? " ..." : "");
+              if (parameter.path().size() == 1) {
+                synopsis
+                    .append(' ')
+                    .append(required ? form : "[" + form + "]")
+                    .append(repeated ? " ..." : "");
+              } else if (sections.add(parameter.path().getFirst())) {
+                String section = argument.substring(0, argument.indexOf('.'));
+                synopsis.append(" [--").append(section).append(".<key> <value>] ...");
+              }
               List<String> notes = new ArrayList<>();
               notes.add(
                   switch (info.presence()) {
@@ -76,9 +87,6 @@ final class Usage {
               }
               if (repeated) {
                 notes.add("repeatable");
-              }
-              if (info.secret()) {
-                notes.add("settings file only");
               }
               rows.add(new String[] {form, String.join(", ", notes), info.doc()});
             });
@@ -98,19 +106,39 @@ final class Usage {
             .append('\n');
       }
     }
-    out.append('\n')
-        .append(
-            entry.named().reads() == Reads.RUN
-                ? "Reads the settings recorded in the run. Change them only with "
-                    + application.name()
-                    + " settings change --run DIR."
-                : LAYERS
-                    + "\n"
-                    + "The arguments can also be written in the settings file, in the command"
-                    + " section ["
-                    + entry.section()
-                    + "].")
-        .append('\n');
+    if (entry.reads() == Reads.RUN) {
+      out.append("\nReads the settings recorded in the run. ");
+      if (entry.type() == SettingsChange.class) {
+        out.append("Use --change or --apply to supply changes.\n");
+      } else {
+        out.append("Change them only with ")
+            .append(application.name())
+            .append(" settings change --run DIR.\n");
+      }
+      return out.toString();
+    }
+    out.append(
+        Catalog.OptionalRun.class.isAssignableFrom(entry.type())
+            ? "\nSettings (only without --run):\n"
+            : "\nSettings:\n");
+    out.append(LAYERS).append('\n');
+    if (!rows.isEmpty()) {
+      out.append("The arguments can also be written in the settings file, in the command section [")
+          .append(entry.section())
+          .append("].\n");
+    }
+    if (!secrets.isEmpty()) {
+      out.append("\nSettings file only:\n");
+      for (KeyInfo info : secrets) {
+        out.append("  ")
+            .append(entry.section())
+            .append('.')
+            .append(info.path())
+            .append("  ")
+            .append(info.doc())
+            .append('\n');
+      }
+    }
     return out.toString();
   }
 

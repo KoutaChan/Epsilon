@@ -23,6 +23,7 @@ import com.epsilon.agent.learn.DataParallelGroup.Lane;
 import com.epsilon.agent.learn.DataParallelGroup.LaneWork;
 import com.epsilon.agent.learn.DataParallelGroup.Update;
 import com.epsilon.agent.runtime.NetworkRuntime;
+import com.epsilon.base.torch.Torch;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -227,7 +228,7 @@ public class DataParallelGroupTest {
 
   /** 同じ乱数で初期化した、actor と value の 2 つの線形のヘッドを持つネットワーク。 */
   private static Model model() {
-    Model model = Model.newInstance("data-parallel", Device.cpu(), "PyTorch");
+    Model model = Torch.engine().newModel("data-parallel", Device.cpu());
     TwoHeads block = new TwoHeads();
     model.setBlock(block);
     block.initialize(model.getNDManager(), DataType.FLOAT32, new Shape(1, FEATURES));

@@ -26,6 +26,12 @@
     </dependency>
     <!-- 学習（com.epsilon.grp.train の GrpTrainer）だけが使う。推論だけを使うモジュールには伝わらない。 -->
     <dependency>
+      <groupId>com.epsilon</groupId>
+      <artifactId>epsilon-torch</artifactId>
+      <version>${project.version}</version>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
       <groupId>ai.djl</groupId>
       <artifactId>api</artifactId>
       <optional>true</optional>

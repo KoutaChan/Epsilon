@@ -101,6 +101,11 @@ public final class ControlRequests {
     DurableFiles.write(stoppedMark(), reason + "\n");
   }
 
+  /** 停止マーカーを消す。止めた run をもう一度始めるときに呼ぶ。 */
+  public void clearStopped() throws IOException {
+    Files.deleteIfExists(stoppedMark());
+  }
+
   /** 停止マーカーがあれば true。 */
   public boolean stopped() {
     return Files.exists(stoppedMark());

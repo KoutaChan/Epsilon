@@ -81,15 +81,6 @@ public final class GrpLayout {
   }
 
   /**
-   * 卓を入力に書く。呼ぶたびに作業領域を作るので、繰り返し書くなら GrpEncoder を使う。
-   *
-   * @param out 書き先。先頭から入力の幅の分だけ書く
-   */
-  public void encode(GrpState state, float[] out) {
-    GrpEncoder.of(this).encode(state, out);
-  }
-
-  /**
    * 半荘が続く卓を入力に書く。
    *
    * @param out 書き先。先頭から入力の幅の分だけ書く

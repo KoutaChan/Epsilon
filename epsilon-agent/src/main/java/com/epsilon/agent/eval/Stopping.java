@@ -1,6 +1,5 @@
 package com.epsilon.agent.eval;
 
-import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -33,16 +32,6 @@ public final class Stopping {
       case StopRule.Fixed fixed ->
           new Stopping(
               rule, new int[] {walls}, new double[] {Normal.upperPoint(fixed.alpha() / 2)});
-      case StopRule.Precision precision -> {
-        int checkEvery = precision.checkEvery();
-        if (walls % checkEvery != 0) {
-          throw new IllegalArgumentException(
-              walls + " walls are not a multiple of the check interval " + checkEvery);
-        }
-        double[] critical = new double[walls / checkEvery];
-        Arrays.fill(critical, Normal.upperPoint(precision.alpha() / 2));
-        yield new Stopping(rule, schedule(critical.length, checkEvery), critical);
-      }
       case StopRule.Test test -> {
         Sequential sequential = test.sequential();
         double[] critical = sequential.boundaries(walls);
@@ -89,10 +78,6 @@ public final class Stopping {
       walls[k] = (k + 1) * checkEvery;
     }
     return walls;
-  }
-
-  public StopRule rule() {
-    return rule;
   }
 
   /** @return 判定の時点の数 */
@@ -153,12 +138,6 @@ public final class Stopping {
     boolean last = look == walls.length - 1;
     return switch (rule) {
       case StopRule.Fixed fixed -> Optional.of(new Decision(sided, Stopped.LIMIT, estimate));
-      case StopRule.Precision precision -> {
-        if (error <= precision.error()) {
-          yield Optional.of(new Decision(sided, Stopped.PRECISE, estimate));
-        }
-        yield last ? Optional.of(new Decision(sided, Stopped.LIMIT, estimate)) : Optional.empty();
-      }
       case StopRule.Test test -> {
         Verdict verdict = sided;
         if (verdict == Verdict.UNDECIDED

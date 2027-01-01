@@ -5,7 +5,6 @@ import com.epsilon.grp.GrpField;
 import com.epsilon.grp.GrpShape;
 import com.epsilon.grp.RankPermutations;
 import com.epsilon.grp.train.GameRecord;
-import com.epsilon.grp.train.GateCohort;
 import com.epsilon.grp.train.GrpInit;
 import com.epsilon.grp.train.GrpRows;
 import com.epsilon.grp.train.GrpTrained;
@@ -62,7 +61,7 @@ public final class GrpPretrain {
       int threads,
       BooleanSupplier closing) {
     GrpRows.Split split =
-        GrpRows.builder(variant, RecencyWindow.uniform(LogGames.COHORT, 1), GateCohort.NEXT)
+        GrpRows.builder(variant, RecencyWindow.uniform(LogGames.COHORT, 1))
             .add(LogGames.COHORT, games)
             .build();
     GrpShape shape = new GrpShape(variant, FIELDS, HIDDEN, false);

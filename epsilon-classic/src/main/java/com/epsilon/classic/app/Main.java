@@ -3,10 +3,9 @@ package com.epsilon.classic.app;
 import com.epsilon.agent.app.App;
 import com.epsilon.agent.app.Application;
 import com.epsilon.agent.eval.TableSpec;
-import com.epsilon.agent.policy.Series;
+import com.epsilon.classic.campaign.CampaignKind;
 import com.epsilon.classic.model.ClassicCheckpoint;
 import com.epsilon.grp.GrpCheckpoint;
-import com.epsilon.grp.GrpModel;
 import com.epsilon.grp.GrpNetwork;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
@@ -23,8 +22,13 @@ public final class Main {
 
   /** classic のアプリの宣言。 */
   public static Application<ClassicSettings> application() {
-    return Application.of("classic", ClassicSettings.class, List.of(ClassicCommand.class))
-        .withCheck(Main::problems);
+    return new Application<>(
+        "classic",
+        ClassicSettings.class,
+        List.of(ClassicCommand.class),
+        null,
+        (settings, run) -> problems(settings),
+        CampaignKind.STANDARD);
   }
 
   /** コマンドを 1 つ実行し、終了コードで JVM を終える。残ったスレッドのせいで JVM が終われなくなるのを防ぐため。 */
@@ -54,18 +58,10 @@ public final class Main {
     Path grp = settings.run().grp();
     if (grp != null) {
       try {
-        GrpModel model = GrpCheckpoint.read(grp);
-        if (model.variant() != variant) {
+        GrpNetwork network = GrpCheckpoint.read(grp);
+        if (network.variant() != variant) {
           problems.add(
-              "The GRP run.grp " + grp + " is for " + model.variant() + ", not " + variant);
-        }
-        if (!(model instanceof GrpNetwork)) {
-          problems.add(
-              "The GRP run.grp "
-                  + grp
-                  + " must be a network GRP, not "
-                  + model.getClass().getSimpleName()
-                  + ": the self-play reads only a network GRP");
+              "The GRP run.grp " + grp + " is for " + network.variant() + ", not " + variant);
         }
       } catch (IOException unusable) {
         problems.add(
@@ -73,15 +69,13 @@ public final class Main {
       }
     }
     for (Map.Entry<String, TableSpec> entry : settings.evaluation().tables().entrySet()) {
-      if (TableSpec.kind(entry.getValue().opponent()) == TableSpec.Opponent.CHECKPOINT) {
-        Series.Spec spec = Series.parse(entry.getValue().opponent());
-        if (!Files.isDirectory(spec.checkpoint())) {
-          problems.add(
-              "The opponent checkpoint of evaluation table "
-                  + entry.getKey()
-                  + " does not exist: "
-                  + spec.checkpoint());
-        }
+      Path checkpoint = TableSpec.checkpoint(entry.getValue().opponent());
+      if (checkpoint != null && !Files.isDirectory(checkpoint)) {
+        problems.add(
+            "The opponent checkpoint of evaluation table "
+                + entry.getKey()
+                + " does not exist: "
+                + checkpoint);
       }
     }
     return problems;

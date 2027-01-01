@@ -1,27 +1,15 @@
 package com.epsilon.classic.campaign;
 
-import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertTrue;
 import static org.testng.Assert.expectThrows;
 
-import com.epsilon.agent.eval.ChampionStore;
 import com.epsilon.agent.eval.ChampionStore.Champion;
-import com.epsilon.agent.eval.StoreEvent.Initial;
-import com.epsilon.agent.eval.StoreEvent.Promoted;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
-/**
- * 学習器の相手の選び: 確率 p で今の王者、残りは過去の王者から一様に 1 人。過去の王者がいなければいつも今の王者。選びは種だけで決まり、王者の
- * 保存先の今の王者と過去の王者から候補を作る。
- */
+/** 今の王者を選ぶ確率と、過去の王者を一様に選ぶこと、同じ種なら同じ相手を選ぶことを確かめる。 */
 public class OpponentPoolTest {
 
   private static final int DRAWS = 60_000;
@@ -73,41 +61,10 @@ public class OpponentPoolTest {
     expectThrows(IllegalArgumentException.class, () -> pool.draw(Double.NaN, 1));
   }
 
-  @Test
-  public void thePoolHoldsTheStoresChampionAndItsPastChampions() throws IOException {
-    Path root = Files.createTempDirectory("opponent-pool");
-    try {
-      Champion first = Champion.of("v00001", checkpoint(root, "v1", "a"), 1);
-      Champion second = Champion.of("v00011", checkpoint(root, "v11", "b"), 11);
-      Champion third = Champion.of("v00021", checkpoint(root, "v21", "c"), 21);
-      ChampionStore store = ChampionStore.open(root.resolve("champion"));
-      expectThrows(IllegalStateException.class, () -> OpponentPool.of(store));
-      store.append(new Initial(first));
-      assertEquals(OpponentPool.of(store), new OpponentPool(first, List.of()));
-      store.append(new Promoted(second, "v00011-champion"));
-      store.append(new Promoted(third, "v00021-champion"));
-      assertEquals(OpponentPool.of(store), new OpponentPool(third, List.of(first, second)));
-    } finally {
-      try (Stream<Path> files = Files.walk(root)) {
-        for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
-          Files.delete(file);
-        }
-      }
-    }
-  }
-
   private static void assertWithin(int count, double probability) {
     double error = Math.sqrt(probability * (1 - probability) / DRAWS);
     double frequency = (double) count / DRAWS;
     assertTrue(
         Math.abs(frequency - probability) <= SIGMAS * error, frequency + " vs " + probability);
-  }
-
-  private static Path checkpoint(Path root, String name, String weights) throws IOException {
-    Path directory = root.resolve(name);
-    Files.createDirectories(directory);
-    Files.writeString(directory.resolve("weights.bin"), weights, StandardCharsets.UTF_8);
-    Files.writeString(directory.resolve("model.json"), "{}", StandardCharsets.UTF_8);
-    return directory;
   }
 }

@@ -6,7 +6,7 @@ import java.util.Objects;
  * JVM を起動したときに決まる値。リソースはこの値で開き、JVM が動いている間は開き直さない。
  *
  * @param run run のディレクトリ
- * @param control セーフポイントの確認（段の中で待つときと、バックグラウンドの処理を一時停止するときに使う）
+ * @param control 段の途中で停止や一時停止の要求を確かめる
  * @param row 起動したときの最新の設定の行（速さに関わるキーは、この行の値を使う）
  * @param settings その行の設定
  * @param jar この JVM の jar の ID

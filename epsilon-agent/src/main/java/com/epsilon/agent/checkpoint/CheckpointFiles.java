@@ -104,13 +104,24 @@ public final class CheckpointFiles {
    */
   public static void loadParameters(Path directory, Block block, NDManager manager)
       throws IOException {
+    if (!loadLeadingParameters(directory, block, manager)) {
+      throw new IOException("Trailing weight data in " + directory.resolve(WEIGHTS));
+    }
+  }
+
+  /**
+   * weights.bin の先頭から、ブロックのパラメーターだけを読み込む。ブロックより後ろに書いた子は読まない。
+   *
+   * @return ファイルの最後まで読んだら true
+   * @throws IOException 読めないとき、または形式が合わないとき
+   */
+  public static boolean loadLeadingParameters(Path directory, Block block, NDManager manager)
+      throws IOException {
     Path file = directory.resolve(WEIGHTS);
     try (DataInputStream in =
         new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
       block.loadParameters(manager, in);
-      if (in.read() != -1) {
-        throw new IOException("Trailing weight data in " + file);
-      }
+      return in.read() == -1;
     } catch (MalformedModelException invalid) {
       throw new IOException("Invalid weights " + file, invalid);
     }

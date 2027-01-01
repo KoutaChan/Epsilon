@@ -13,6 +13,7 @@ import ai.djl.nn.Parameter;
 import ai.djl.util.Pair;
 import com.epsilon.agent.observe.Observation;
 import com.epsilon.agent.runtime.NetworkDevices;
+import com.epsilon.base.torch.Torch;
 import com.epsilon.classic.Architecture;
 import com.epsilon.classic.RandomCheckpoints;
 import com.epsilon.classic.model.ClassicCheckpoint;
@@ -42,6 +43,7 @@ public class SelfPlayLearnerTest {
 
   private static final Logger LOG = LoggerFactory.getLogger(SelfPlayLearnerTest.class);
   private static final Variant VARIANT = Variant.TENHOU_4P;
+  private static final NetworkDevices CPU = NetworkDevices.parse("cpu");
   private static final int MEMORIZE_STEPS = 8;
   private static final int MEMORIZE_MACROS = 25;
 
@@ -110,8 +112,7 @@ public class SelfPlayLearnerTest {
     SelfPlayLearner.Macro[] macros = new SelfPlayLearner.Macro[2];
     for (int run = 0; run < 2; run++) {
       try (Model model = model(start);
-          SelfPlayLearner learner =
-              new SelfPlayLearner(model, NetworkDevices.of(Device.cpu()), null, settings)) {
+          SelfPlayLearner learner = new SelfPlayLearner(model, CPU, null, settings)) {
         initial = Weights.of(network(model));
         macros[run] = learner.learn(batch, 5);
         after[run] = Weights.of(network(model));
@@ -157,8 +158,7 @@ public class SelfPlayLearnerTest {
     SelfPlayLearner.Macro unbrokenSecond;
     Weights unbroken;
     try (Model model = model(start);
-        SelfPlayLearner learner =
-            new SelfPlayLearner(model, NetworkDevices.of(Device.cpu()), null, settings)) {
+        SelfPlayLearner learner = new SelfPlayLearner(model, CPU, null, settings)) {
       learner.learn(batch, 11);
       learner.save(state);
       assertThrows(FileAlreadyExistsException.class, () -> learner.save(state));
@@ -169,8 +169,7 @@ public class SelfPlayLearnerTest {
     assertFalse(Files.exists(root.resolve("state.tmp")), "the temporary directory is left");
     assertNotEquals(unbrokenSecond.rate().action(), KlLearningRate.Action.WARMUP);
     try (Model model = model(middle);
-        SelfPlayLearner learner =
-            SelfPlayLearner.resume(model, NetworkDevices.of(Device.cpu()), null, settings, state)) {
+        SelfPlayLearner learner = SelfPlayLearner.resume(model, CPU, null, settings, state)) {
       assertEquals(learner.macros(), 1);
       assertEquals(learner.actorRate().state().macros(), 1);
       SelfPlayLearner.Macro resumedSecond = learner.learn(batch, 12);
@@ -183,9 +182,7 @@ public class SelfPlayLearnerTest {
     try (Model model = model(major)) {
       assertThrows(
           IllegalArgumentException.class,
-          () ->
-              SelfPlayLearner.resume(
-                  model, NetworkDevices.of(Device.cpu()), null, settings, state));
+          () -> SelfPlayLearner.resume(model, CPU, null, settings, state));
     }
   }
 
@@ -197,9 +194,7 @@ public class SelfPlayLearnerTest {
   public void stepsOverTheKlLimitDropOnlyThePolicyUpdate() throws IOException {
     double limit = 1e-30;
     try (Model model = model(start);
-        SelfPlayLearner learner =
-            new SelfPlayLearner(
-                model, NetworkDevices.of(Device.cpu()), null, settings(2, limit, 1e-3))) {
+        SelfPlayLearner learner = new SelfPlayLearner(model, CPU, null, settings(2, limit, 1e-3))) {
       Weights initial = Weights.of(network(model));
       double rate = learner.actorRate().rate();
       SelfPlayLearner.Macro macro = learner.learn(batch, 21);
@@ -224,9 +219,7 @@ public class SelfPlayLearnerTest {
       }
     }
     try (Model model = model(start);
-        SelfPlayLearner learner =
-            new SelfPlayLearner(
-                model, NetworkDevices.of(Device.cpu()), null, settings(2, 1e9, 1e-3))) {
+        SelfPlayLearner learner = new SelfPlayLearner(model, CPU, null, settings(2, 1e9, 1e-3))) {
       SelfPlayLearner.Macro macro = learner.learn(batch, 21);
       assertEquals(macro.actorSteps(), 2);
       assertEquals(learner.actorRate().state().macros(), 1);
@@ -240,9 +233,7 @@ public class SelfPlayLearnerTest {
     SelfPlayLearner.Macro[] macros = new SelfPlayLearner.Macro[2];
     Weights[] moved = new Weights[2];
     Weights initial = null;
-    NetworkDevices[] devices = {
-      NetworkDevices.of(Device.cpu()), NetworkDevices.of(Device.cpu(), Device.cpu())
-    };
+    NetworkDevices[] devices = {CPU, new NetworkDevices(List.of(Device.cpu(), Device.cpu()))};
     for (int run = 0; run < 2; run++) {
       try (Model model = model(start);
           SelfPlayLearner learner = new SelfPlayLearner(model, devices[run], null, settings)) {
@@ -318,8 +309,7 @@ public class SelfPlayLearnerTest {
             new SelfPlayLearner.VTrace(1),
             new SelfPlayLearner.Batches(64, 16_384));
     try (Model model = model(start);
-        SelfPlayLearner learner =
-            new SelfPlayLearner(model, NetworkDevices.of(Device.cpu()), null, settings)) {
+        SelfPlayLearner learner = new SelfPlayLearner(model, CPU, null, settings)) {
       double floor = targetEntropy(network(model), small);
       double first = Double.NaN;
       double last = Double.NaN;
@@ -355,7 +345,7 @@ public class SelfPlayLearnerTest {
                     trajectory.hand(decision), trajectory.seat(decision), network.utility());
       }
     }
-    try (NDManager manager = NDManager.newBaseManager(Device.cpu(), "PyTorch")) {
+    try (NDManager manager = Torch.cpu()) {
       float[] targets = network.support().targets(manager.create(ends)).toFloatArray();
       double entropy = 0;
       for (float probability : targets) {
@@ -369,9 +359,7 @@ public class SelfPlayLearnerTest {
   @Test(groups = "native", timeOut = 600_000)
   public void emptyAndForeignBatches() throws IOException {
     try (Model model = model(start);
-        SelfPlayLearner learner =
-            new SelfPlayLearner(
-                model, NetworkDevices.of(Device.cpu()), null, settings(4, 0.01, 1e-4))) {
+        SelfPlayLearner learner = new SelfPlayLearner(model, CPU, null, settings(4, 0.01, 1e-4))) {
       Weights initial = Weights.of(network(model));
       assertThrows(
           IllegalArgumentException.class,
@@ -410,7 +398,7 @@ public class SelfPlayLearnerTest {
   }
 
   static Model model(Path checkpoint) throws IOException {
-    Model model = Model.newInstance("learner-test", Device.cpu(), "PyTorch");
+    Model model = Torch.engine().newModel("learner-test", Device.cpu());
     try {
       model.setBlock(ClassicCheckpoint.read(checkpoint, VARIANT, model.getNDManager()));
       return model;

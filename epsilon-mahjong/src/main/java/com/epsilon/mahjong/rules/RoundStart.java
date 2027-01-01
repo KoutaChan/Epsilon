@@ -52,13 +52,6 @@ public record RoundStart(Variant variant, int round, int honba, int kyotaku, int
     }
   }
 
-  /** 半荘の始め（東 1 局 0 本場、供託なし、全員が配給点）。 */
-  public static RoundStart first(Variant variant) {
-    int[] scores = new int[variant.seats()];
-    Arrays.fill(scores, variant.startPoints());
-    return new RoundStart(variant, 0, 0, 0, scores);
-  }
-
   public int score(int seat) {
     return scores[seat];
   }

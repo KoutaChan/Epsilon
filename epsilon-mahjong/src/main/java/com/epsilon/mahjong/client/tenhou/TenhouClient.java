@@ -8,6 +8,7 @@ import com.epsilon.mahjong.io.tenhou.TenhouTag;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
 import java.net.URI;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -16,8 +17,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 天鳳の個室で 1 半荘を打つ。ログインして卓を申し込み、サーバのメッセージを TenhouSession に渡して、その返事を送る。接続している
- * 間は、10 秒ごとにキープアライブを送る。
+ * 天鳳の個室で 1 半荘を打つ。ログインして卓を申し込み、サーバのメッセージを TenhouSession に渡して、その返事を送る。
+ * ログインの応答と対局中の受信には期限を設ける。卓が決まるまでは時間を限らずに待つ。10 秒ごとのキープアライブを送れなければ接続を閉じる。
  */
 public final class TenhouClient {
 
@@ -35,8 +36,11 @@ public final class TenhouClient {
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)"
               + " Chrome/146.0.0.0 Safari/537.36");
 
-  /** キープアライブを送る間隔（秒）。 */
-  private static final long KEEPALIVE_SECONDS = 10;
+  /** ログインの応答を待つ時間、対局中に次のメッセージを待つ時間、キープアライブを送る間隔。 */
+  record Timing(Duration login, Duration inGame, Duration keepAlive) {}
+
+  private static final Timing TIMING =
+      new Timing(Duration.ofSeconds(30), Duration.ofMinutes(2), Duration.ofSeconds(10));
 
   private TenhouClient() {}
 
@@ -58,7 +62,19 @@ public final class TenhouClient {
   }
 
   /** 開いている接続で個室に入り、1 半荘を打つ。接続は呼び出し元が閉じる。 */
-  static int play(Transport transport, Variant variant, String room, String name, Decider decider)
+  static int play(
+      Transport.Timed transport, Variant variant, String room, String name, Decider decider)
+      throws IOException, InterruptedException {
+    return play(transport, variant, room, name, decider, TIMING);
+  }
+
+  static int play(
+      Transport.Timed transport,
+      Variant variant,
+      String room,
+      String name,
+      Decider decider,
+      Timing timing)
       throws IOException, InterruptedException {
     ScheduledExecutorService keepalive =
         Executors.newSingleThreadScheduledExecutor(
@@ -69,18 +85,21 @@ public final class TenhouClient {
             });
     try {
       transport.send(TenhouCodec.helo(name));
-      TenhouTag helo = TenhouCodec.parse(transport.read().text());
+      TenhouTag helo = TenhouCodec.parse(transport.read(timing.login()).text());
       if (!helo.name().equals("HELO")) {
         throw new IOException("Tenhou answers the login with " + helo.name());
       }
+      long interval = timing.keepAlive().toNanos();
       keepalive.scheduleAtFixedRate(
-          () -> keepAlive(transport), KEEPALIVE_SECONDS, KEEPALIVE_SECONDS, TimeUnit.SECONDS);
+          () -> keepAlive(transport, keepalive), interval, interval, TimeUnit.NANOSECONDS);
       transport.send(TenhouCodec.lobby(room));
       transport.send(TenhouCodec.join(room + "," + TenhouRule.hanchan(variant)));
       log.info("Tenhou room {} is joined as {} for {}", room, name, variant);
       TenhouSession session = new TenhouSession(variant, decider);
       while (!session.ended()) {
-        String message = transport.read().text();
+        Transport.Frame frame =
+            session.waitingForTable() ? transport.read() : transport.read(timing.inGame());
+        String message = frame.text();
         if (message.isBlank()) {
           continue;
         }
@@ -94,10 +113,12 @@ public final class TenhouClient {
     }
   }
 
-  private static void keepAlive(Transport transport) {
+  private static void keepAlive(Transport transport, ScheduledExecutorService keepalive) {
     try {
       transport.send(TenhouCodec.keepAlive());
     } catch (IOException failure) {
+      keepalive.shutdown();
+      transport.close();
       log.warn("Tenhou keepalive failed", failure);
     }
   }

@@ -4,12 +4,16 @@ import com.epsilon.mahjong.client.Decider;
 import com.epsilon.mahjong.client.FakeTransport;
 import com.epsilon.mahjong.rules.Variant;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.testng.Assert;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /** RiichiLab のクライアントを偽の接続で動かし、認証、検証、再接続、止まり方と、どの接続も閉じることを確かめる。 */
@@ -52,6 +56,76 @@ public class RiichiClientTest {
     script.assertAllClosed();
   }
 
+  /** 席が決まった後に本文が届かなくなった対局は、接続が生きていても打ち切り、切断と同じくつなぎ直す。 */
+  @Test
+  public void aGameThatStallsOnALiveConnectionIsAbandoned() throws Exception {
+    Script script = new Script(FakeTransport.stalling(List.of(START)), transport(START, END));
+    Assert.assertEquals(script.play(1), new RiichiClient.Result(1, 1));
+    Assert.assertEquals(script.delays, List.of(1_000L));
+    script.assertAllClosed();
+  }
+
+  @Test
+  public void anEndBeforeTheSeatAssignmentDoesNotCountAsAGame() throws Exception {
+    Script script =
+        new Script(transport("{\"type\":\"end_game\"}"), transport(END), transport(START, END));
+    Assert.assertEquals(script.play(1), new RiichiClient.Result(1, 0));
+    Assert.assertEquals(script.delays, List.of(1_000L, 2_000L));
+    Assert.assertEquals(script.deciders.get(), 3);
+    script.assertAllClosed();
+  }
+
+  @DataProvider
+  public Object[][] incompleteScores() {
+    return new Object[][] {
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\"}"},
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\",\"scores\":null}"},
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\",\"scores\":{}}"},
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\",\"scores\":[25000,\"x\",25000,25000]}"},
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\",\"scores\":[35000,35000,35000]}"},
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\",\"scores\":[25000,null,25000,25000]}"},
+      {Variant.TENHOU_4P, "{\"type\":\"end_game\",\"scores\":[25000,0.5,25000,25000]}"},
+      {Variant.TENHOU_3P, END}
+    };
+  }
+
+  @Test(dataProvider = "incompleteScores")
+  public void anEndWithoutScoresForEverySeatInterruptsTheGame(Variant variant, String end)
+      throws Exception {
+    String complete =
+        variant == Variant.TENHOU_4P
+            ? END
+            : "{\"type\":\"end_game\",\"scores\":[-100,50000,55100]}";
+    Script script =
+        new Script(variant, transport(START, end, complete), transport(START, complete));
+    Assert.assertEquals(script.play(1), new RiichiClient.Result(1, 1));
+    Assert.assertEquals(script.delays, List.of(1_000L));
+    script.assertAllClosed();
+  }
+
+  @Test
+  public void incompleteGamesCannotResetTheFailureLimit() {
+    FakeTransport[] transports = new FakeTransport[RiichiClient.MAX_FAILURES];
+    Arrays.setAll(transports, ignored -> transport(END));
+    Script script = new Script(transports);
+    IOException failure = Assert.expectThrows(IOException.class, () -> script.play(0));
+    Assert.assertTrue(failure.getMessage().contains("failure limit"));
+    Assert.assertEquals(script.delays.size(), RiichiClient.MAX_FAILURES - 1);
+    script.assertAllClosed();
+  }
+
+  @Test
+  public void anIncompleteValidationGameCannotPass() {
+    Script script =
+        new Script(
+            transport(INACTIVE),
+            transport(START, "{\"type\":\"end_game\"}", PASSED),
+            transport(START, END));
+    IOException failure = Assert.expectThrows(IOException.class, () -> script.play(1));
+    Assert.assertTrue(failure.getMessage().contains("Connection lost during validation"));
+    script.assertAllClosed();
+  }
+
   @Test
   public void aRejectionAfterValidationDoesNotValidateAgain() {
     Script script = new Script(transport(INACTIVE), transport(PASSED), transport(INACTIVE));
@@ -79,6 +153,55 @@ public class RiichiClientTest {
     script.assertAllClosed();
   }
 
+  @DataProvider
+  public Object[][] failuresWithToken() {
+    String receipt = "{\"type\":\"action_ack\",\"request_id\":7,\"status\":";
+    return new Object[][] {
+      {receipt + "\"rejected\",\"reason\":\"denied " + TOKEN + "\"}"},
+      {receipt + "\"unparseable\",\"reason\":\"bad " + TOKEN + "\"}"},
+      {receipt + "\"" + TOKEN + "\"}"},
+      {"{\"type\":\"start_game\",\"id\":\"" + TOKEN + "\"}"},
+      {"{\"error\":{\"detail\":\"" + TOKEN + "\"}}"},
+      {TOKEN}
+    };
+  }
+
+  @Test(dataProvider = "failuresWithToken")
+  public void aProtocolFailureKeepsTheTokenOutOfTheStackTrace(String frame) {
+    Script script = new Script(transport(frame));
+    IOException failure = Assert.expectThrows(IOException.class, () -> script.play(1));
+    assertRedacted(failure);
+    Assert.assertTrue(script.delays.isEmpty());
+    script.assertAllClosed();
+  }
+
+  @Test
+  public void theLastConnectionFailureDoesNotExposeHeadersOrNestedErrors() {
+    IOException lost = new IOException("Bearer " + TOKEN, new IOException(TOKEN));
+    lost.addSuppressed(new IOException(TOKEN));
+    IOException failure =
+        Assert.expectThrows(
+            IOException.class,
+            () ->
+                RiichiClient.play(
+                    TOKEN,
+                    Variant.TENHOU_4P,
+                    1,
+                    RiichiClientTest::unused,
+                    (uri, headers) -> {
+                      throw lost;
+                    },
+                    delay -> {}));
+    Assert.assertTrue(failure.getMessage().contains("failure limit"));
+    assertRedacted(failure);
+  }
+
+  private static void assertRedacted(Throwable failure) {
+    StringWriter trace = new StringWriter();
+    failure.printStackTrace(new PrintWriter(trace));
+    Assert.assertFalse(trace.toString().toLowerCase(Locale.ROOT).contains(TOKEN));
+  }
+
   @Test
   public void aValidationDisconnectIsNotAPass() {
     Script script = new Script(transport(INACTIVE), transport(START, END));
@@ -86,6 +209,14 @@ public class RiichiClientTest {
     Assert.assertTrue(error.getMessage().contains("Connection lost during validation"));
     Assert.assertEquals(script.deciders.get(), 2);
     Assert.assertTrue(script.delays.isEmpty());
+    script.assertAllClosed();
+  }
+
+  @Test
+  public void aValidationResultThatNeverComesIsNotWaitedForForever() {
+    Script script = new Script(transport(INACTIVE), FakeTransport.stalling(List.of(START, END)));
+    IOException error = Assert.expectThrows(IOException.class, () -> script.play(1));
+    Assert.assertTrue(error.getMessage().contains("Connection lost during validation"));
     script.assertAllClosed();
   }
 

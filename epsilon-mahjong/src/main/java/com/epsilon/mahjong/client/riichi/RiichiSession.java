@@ -18,6 +18,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -27,6 +28,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.IntPredicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +52,9 @@ import org.slf4j.LoggerFactory;
 public final class RiichiSession {
 
   private static final Logger log = LoggerFactory.getLogger(RiichiSession.class);
+
+  /** 読めない項目のエラーメッセージ。届いた値は載せない。 */
+  private static final String INVALID_FIELD = "Invalid RiichiLab message field";
 
   /**
    * 行動の種類。{@code _legal_actions} の {@code action_type} と、それに当たる mjai の {@code type}
@@ -83,7 +88,7 @@ public final class RiichiSession {
           return legal;
         }
       }
-      throw new IllegalArgumentException("Unknown RiichiLab action " + actionType);
+      throw new IllegalArgumentException("Unknown RiichiLab action");
     }
   }
 
@@ -96,7 +101,38 @@ public final class RiichiSession {
     UNPARSEABLE;
 
     static Receipt parse(String text) {
-      return valueOf(text.toUpperCase(Locale.ROOT));
+      for (Receipt receipt : values()) {
+        if (receipt.name().equalsIgnoreCase(text)) {
+          return receipt;
+        }
+      }
+      throw new IllegalArgumentException("Unknown RiichiLab action status");
+    }
+  }
+
+  /** {@code end_game} が届いても、自分の席と全員の点がそろわなければ切断として扱う。 */
+  private enum GameEnd {
+    PENDING,
+    COMPLETED,
+    INTERRUPTED
+  }
+
+  /** 立直の宣言を送った要求の番号と、続く打牌の要求で使う手。受け付けは action_ack か自分の reach で分かる。 */
+  private record Declaration(long requestId, int code, boolean accepted) {
+
+    Declaration accept() {
+      return new Declaration(requestId, code, true);
+    }
+
+    /** 宣言牌は通常の打牌として返す。赤とツモ切りの選択は宣言のときのまま。 */
+    int discard() {
+      if (!accepted) {
+        throw new IllegalStateException(
+            "RiichiLab asks for the riichi discard before accepting the declaration");
+      }
+      Action riichi = Action.of(code);
+      return Action.discard(
+          riichi.tile(), riichi.selection().red(), riichi.selection().tsumogiri(), false);
     }
   }
 
@@ -111,20 +147,14 @@ public final class RiichiSession {
   private LiveTable live;
   private int seat = TurnEvent.NONE;
   private long requestId = -1;
-  private boolean completed;
+  private GameEnd gameEnd = GameEnd.PENDING;
   private Boolean validationPassed;
 
   /** いまの要求で立直の宣言を出せるなら、その {@code possible_actions} の要素。出せなければ null。 */
   private JsonObject reachWire;
 
-  /** 最後に送った手。受け付けられたかは {@code action_ack} で分かる。 */
-  private int submitted = LiveTable.NO_DECISION;
-
-  /** 立直の宣言を送ったときに選んだ宣言牌（立直の打牌の行動の番号）。続く打牌の要求で、これを送る。 */
-  private int riichiDiscard = LiveTable.NO_DECISION;
-
-  /** 立直の宣言が受け付けられたか。{@code action_ack} か、観測の {@code reach} のイベントで分かる。 */
-  private boolean riichiAccepted;
+  /** 次の要求で宣言牌を返す立直。自分の打牌が既に観測にあれば破棄する。 */
+  private Declaration pending;
 
   /**
    * @param variant 打つルール（四人打ちか三人打ちか）
@@ -145,12 +175,16 @@ public final class RiichiSession {
 
   /** 対局が最後まで終わったなら true。 */
   public boolean completed() {
-    return completed;
+    return gameEnd == GameEnd.COMPLETED;
   }
 
-  /** この接続でやることが終わったなら true。検証の接続なら結果が届いたとき、ほかは対局が終わったとき。 */
+  boolean interrupted() {
+    return gameEnd == GameEnd.INTERRUPTED;
+  }
+
+  /** この接続でやることが終わったなら true。検証では結果を待つが、不完全な終局の後は待たない。 */
   public boolean ended() {
-    return validation ? validationPassed != null : completed;
+    return interrupted() || (validation ? validationPassed != null : completed());
   }
 
   public boolean validationPassed() {
@@ -167,32 +201,67 @@ public final class RiichiSession {
    * @throws IllegalStateException 観測が卓の進みと合わないとき
    */
   public String handle(String message, long receivedNanos) {
-    JsonObject object;
+    return handle(parse(message), receivedNanos);
+  }
+
+  /** JSON の読み取りエラーには、受け取った本文やその一部が載ることがある。 */
+  static JsonObject parse(String text) {
     try {
-      object = JsonParser.parseString(message).getAsJsonObject();
+      return JsonParser.parseString(text).getAsJsonObject();
     } catch (JsonParseException | IllegalStateException failure) {
-      throw new IllegalArgumentException("Not a RiichiLab message: " + message, failure);
+      throw new IllegalArgumentException("RiichiLab received a frame that is not a JSON object");
     }
+  }
+
+  String handle(JsonObject object, long receivedNanos) {
+    try {
+      return dispatch(object, receivedNanos);
+    } catch (NumberFormatException | UnsupportedOperationException | ClassCastException failure) {
+      throw new IllegalArgumentException(INVALID_FIELD);
+    }
+  }
+
+  private String dispatch(JsonObject object, long receivedNanos) {
     String type = object.has("type") ? object.get("type").getAsString() : "";
     switch (type) {
-      case "start_game" -> assignSeat(object.get("id").getAsInt());
+      case "start_game" -> assignSeat(integer(object.get("id")));
       case "request_action" -> {
         return respond(object, receivedNanos);
       }
       case "action_ack" -> acknowledge(object);
-      case "end_game" -> {
-        completed = true;
-        riichiDiscard = LiveTable.NO_DECISION;
-        log.info("RiichiLab game ends: scores={}", object.get("scores"));
-      }
+      case "end_game" -> finish(object.get("scores"));
       case "validation_result" -> {
         validationPassed = object.get("passed").getAsBoolean();
-        log.info(
-            "RiichiLab validation passed={} reason={}", validationPassed, object.get("reason"));
+        log.info("RiichiLab validation passed={}", validationPassed);
       }
-      default -> log.debug("RiichiLab message {} is not read", type);
+      default -> log.debug("Ignoring an unknown RiichiLab message");
     }
     return null;
+  }
+
+  private void finish(JsonElement scores) {
+    pending = null;
+    int[] points = started() ? finalScores(scores) : null;
+    if (points == null) {
+      gameEnd = GameEnd.INTERRUPTED;
+      return;
+    }
+    gameEnd = GameEnd.COMPLETED;
+    log.info("RiichiLab game ends: scores={}", points);
+  }
+
+  /** 全席の点が整数でそろっていれば席の順で返す。欠けや端数があれば null。 */
+  private int[] finalScores(JsonElement scores) {
+    if (scores == null
+        || !scores.isJsonArray()
+        || scores.getAsJsonArray().size() != variant.seats()) {
+      return null;
+    }
+    try {
+      return integers(scores.getAsJsonArray());
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
   }
 
   private void assignSeat(int id) {
@@ -207,39 +276,39 @@ public final class RiichiSession {
   }
 
   private String respond(JsonObject message, long receivedNanos) {
-    long id = message.get("request_id").getAsLong();
+    long id = number(message.get("request_id"), BigDecimal::longValueExact);
     if (id <= requestId) {
       return null;
     }
-    requestId = id;
-    submitted = LiveTable.NO_DECISION;
+    // 締め切りまでの時間に端数があれば切り捨てる。
+    long deadline =
+        number(message.getAsJsonObject("time").get("deadline_ms"), BigDecimal::longValue);
     byte[] encoded = Base64.getDecoder().decode(message.get("observation").getAsString());
-    JsonObject observation =
-        JsonParser.parseString(new String(encoded, StandardCharsets.UTF_8)).getAsJsonObject();
-    assignSeat(observation.get("player_id").getAsInt());
+    JsonObject observation = parse(new String(encoded, StandardCharsets.UTF_8));
+    assignSeat(integer(observation.get("player_id")));
+    requestId = id;
     for (JsonElement event : observation.getAsJsonArray("events")) {
-      apply(JsonParser.parseString(event.getAsString()).getAsJsonObject());
+      apply(parse(event.getAsString()));
     }
     if (live == null) {
       throw new IllegalStateException("RiichiLab requests an action before start_kyoku");
     }
-    long deadline = message.getAsJsonObject("time").get("deadline_ms").getAsLong();
+    // 宣言牌はこの要求だけで使う。締め切りを過ぎても次の要求には持ち越さない。
+    Declaration declaration = pending;
+    pending = null;
     if (expired(receivedNanos, deadline)) {
       return null;
     }
     offers(observation, message.getAsJsonArray("possible_actions"));
-    boolean followUp = riichiDiscard != LiveTable.NO_DECISION;
-    int code = followUp ? riichiDiscard : choose();
-    JsonObject wire = wireOf(code, followUp, id);
+    int code = declaration == null ? choose() : declaration.discard();
+    JsonObject wire = wireOf(code, id);
     if (expired(receivedNanos, deadline)) {
       return null;
     }
-    String reply = encode(code, wire, id, followUp);
-    submitted = code;
-    boolean declares =
-        !followUp && code != LiveTable.NO_DECISION && Action.of(code).type() == Type.RIICHI_DAHAI;
-    riichiDiscard = declares ? code : LiveTable.NO_DECISION;
-    riichiAccepted &= !declares;
+    String reply = encode(code, wire, id);
+    if (code != LiveTable.NO_DECISION && Action.of(code).type() == Type.RIICHI_DAHAI) {
+      pending = new Declaration(id, code, false);
+    }
     return reply;
   }
 
@@ -269,31 +338,20 @@ public final class RiichiSession {
   }
 
   /**
-   * 選んだ手に当たる {@code possible_actions} の要素を返す。立直の打牌なら、宣言のときは {@code reach} の要素を返し、続く
-   * 打牌の要求では宣言牌の打牌の要素を返す。当たる要素が無いときと、宣言が受け付けられる前に宣言牌を求められたときは、
-   * IllegalStateException を投げる。
+   * 選んだ手に当たる {@code possible_actions} の要素を返す。立直の宣言なら {@code reach} の要素を返す。
+   * 当たる要素が無いときは IllegalStateException を投げる。
    *
    * @param code 選んだ手の行動の番号。選ぶ手が無ければ {@code NO_DECISION} で、そのときは見送りの要素を返す
-   * @param followUp 立直の宣言の後の打牌の要求なら true
    * @param id 要求の番号
    */
-  private JsonObject wireOf(int code, boolean followUp, long id) {
+  private JsonObject wireOf(int code, long id) {
     JsonObject wire;
     if (code == LiveTable.NO_DECISION) {
       wire = wires.get(Action.code(Type.PASS));
-    } else if (Action.of(code).type() != Type.RIICHI_DAHAI) {
-      wire = wires.get(code);
-    } else if (!followUp) {
+    } else if (Action.of(code).type() == Type.RIICHI_DAHAI) {
       wire = reachWire;
-    } else if (!riichiAccepted) {
-      throw new IllegalStateException(
-          "RiichiLab asks for the riichi discard before accepting the declaration");
     } else {
-      Action riichi = Action.of(code);
-      wire =
-          wires.get(
-              Action.discard(
-                  riichi.tile(), riichi.selection().red(), riichi.selection().tsumogiri(), false));
+      wire = wires.get(code);
     }
     if (wire == null) {
       throw new IllegalStateException(
@@ -314,9 +372,8 @@ public final class RiichiSession {
    * @param code 選んだ手の行動の番号。選ぶ手が無ければ {@code NO_DECISION}
    * @param wire 選んだ手に当たる {@code possible_actions} の要素
    * @param id 要求の番号
-   * @param followUp 立直の宣言の後の打牌の要求なら true
    */
-  private String encode(int code, JsonObject wire, long id, boolean followUp) {
+  private String encode(int code, JsonObject wire, long id) {
     JsonObject reply = wire.deepCopy();
     reply.addProperty("request_id", id);
     reply.addProperty("actor", seat);
@@ -326,11 +383,6 @@ public final class RiichiSession {
     Action action = Action.of(code);
     switch (action.type()) {
       case DAHAI -> reply.addProperty("tsumogiri", action.selection().tsumogiri());
-      case RIICHI_DAHAI -> {
-        if (followUp) {
-          reply.addProperty("tsumogiri", action.selection().tsumogiri());
-        }
-      }
       case CHI, PON, DAIMINKAN, RON_AGARI -> reply.addProperty("target", live.view().last().seat());
       case TSUMO_AGARI -> reply.addProperty("target", seat);
       default -> {}
@@ -346,9 +398,9 @@ public final class RiichiSession {
     wires.clear();
     reachWire = null;
     JsonElement drawnTile = observation.get("drawn_tile");
-    int drawn = drawnTile == null || drawnTile.isJsonNull() ? TurnEvent.NONE : drawnTile.getAsInt();
+    int drawn = drawnTile == null || drawnTile.isJsonNull() ? TurnEvent.NONE : integer(drawnTile);
     for (JsonElement value : observation.getAsJsonArray("_legal_actions")) {
-      JsonObject raw = value.getAsJsonObject();
+      JsonObject raw = action(value);
       Legal legal = Legal.parse(raw.get("action_type").getAsString());
       JsonObject wire = match(legal, raw, possible, drawn);
       if (legal == Legal.RIICHI) {
@@ -357,6 +409,13 @@ public final class RiichiSession {
         wires.putIfAbsent(code(legal, raw, drawn), wire);
       }
     }
+  }
+
+  private static JsonObject action(JsonElement value) {
+    if (!value.isJsonObject()) {
+      throw new IllegalArgumentException("Invalid RiichiLab action");
+    }
+    return value.getAsJsonObject();
   }
 
   /** 自分の合法手にその手があれば true。 */
@@ -372,7 +431,7 @@ public final class RiichiSession {
 
   /** {@code _legal_actions} の要素を行動の番号に直す。要素の牌は 0〜135 の番号で、天鳳と同じ物理 id。 */
   private int code(Legal legal, JsonObject raw, int drawn) {
-    int tile = raw.get("tile").isJsonNull() ? TurnEvent.NONE : raw.get("tile").getAsInt();
+    int tile = raw.get("tile").isJsonNull() ? TurnEvent.NONE : integer(raw.get("tile"));
     int[] consumed = integers(raw.getAsJsonArray("consume_tiles"));
     return switch (legal) {
       case DISCARD -> Action.discard(Tiles.kind(tile), set.red(tile), tile == drawn, false);
@@ -407,13 +466,13 @@ public final class RiichiSession {
    */
   private JsonObject match(Legal legal, JsonObject raw, JsonArray possible, int drawn) {
     for (JsonElement value : possible) {
-      JsonObject wire = value.getAsJsonObject();
+      JsonObject wire = action(value);
       if (!legal.mjai.equals(wire.get("type").getAsString())) {
         continue;
       }
       if (wire.has("pai")
           && !raw.get("tile").isJsonNull()
-          && face(raw.get("tile").getAsInt()) != Face.parse(wire.get("pai").getAsString())) {
+          && face(integer(raw.get("tile"))) != parseFace(wire.get("pai").getAsString())) {
         continue;
       }
       if (wire.has("consumed")
@@ -423,13 +482,13 @@ public final class RiichiSession {
       }
       if (legal == Legal.DISCARD
           && wire.has("tsumogiri")
-          && wire.get("tsumogiri").getAsBoolean() != (raw.get("tile").getAsInt() == drawn)) {
+          && wire.get("tsumogiri").getAsBoolean() != (integer(raw.get("tile")) == drawn)) {
         continue;
       }
       return wire;
     }
     throw new IllegalArgumentException(
-        "RiichiLab offers " + raw + " without a matching possible action");
+        "RiichiLab offers " + legal + " without a matching possible action");
   }
 
   /** 観測に入った mjai のイベントを 1 つ卓に書く。 */
@@ -438,48 +497,53 @@ public final class RiichiSession {
     switch (type) {
       case "start_kyoku" -> startRound(event);
       case "tsumo" -> {
-        int actor = event.get("actor").getAsInt();
+        int actor = integer(event.get("actor"));
         table()
             .draw(
                 actor,
-                actor == seat ? free(Face.parse(event.get("pai").getAsString())) : TurnEvent.NONE);
+                actor == seat ? free(parseFace(event.get("pai").getAsString())) : TurnEvent.NONE);
       }
-      case "dahai" ->
-          table()
-              .discard(
-                  event.get("actor").getAsInt(),
-                  representative(Face.parse(event.get("pai").getAsString())),
-                  event.get("tsumogiri").getAsBoolean());
+      case "dahai" -> {
+        int actor = integer(event.get("actor"));
+        table()
+            .discard(
+                actor,
+                representative(parseFace(event.get("pai").getAsString())),
+                event.get("tsumogiri").getAsBoolean());
+        if (actor == seat) {
+          pending = null;
+        }
+      }
       case "chi", "pon", "daiminkan" ->
           call(event, Meld.Type.valueOf(type.toUpperCase(Locale.ROOT)));
       case "ankan" ->
           table()
               .closedKan(
-                  event.get("actor").getAsInt(),
+                  integer(event.get("actor")),
                   faces(event.getAsJsonArray("consumed")).get(0).kind());
       case "kakan" ->
           table()
               .addedKan(
-                  event.get("actor").getAsInt(), Face.parse(event.get("pai").getAsString()).kind());
+                  integer(event.get("actor")), parseFace(event.get("pai").getAsString()).kind());
       case "kita" -> {
-        int actor = event.get("actor").getAsInt();
+        int actor = integer(event.get("actor"));
         table()
             .nuki(
                 actor,
-                actor == seat ? held(Face.parse(event.get("pai").getAsString())) : TurnEvent.NONE);
+                actor == seat ? held(parseFace(event.get("pai").getAsString())) : TurnEvent.NONE);
       }
       case "dora" ->
-          table().dora(representative(Face.parse(event.get("dora_marker").getAsString())));
+          table().dora(representative(parseFace(event.get("dora_marker").getAsString())));
       case "reach" -> {
-        int actor = event.get("actor").getAsInt();
+        int actor = integer(event.get("actor"));
         table().declareRiichi(actor);
-        if (actor == seat) {
-          riichiAccepted = true;
+        if (actor == seat && pending != null) {
+          pending = pending.accept();
         }
       }
-      case "reach_accepted" -> table().acceptRiichi(event.get("actor").getAsInt());
-      case "hora", "ryukyoku" -> log.info("RiichiLab round result: {}", event);
-      default -> log.debug("RiichiLab event {} is not read", type);
+      case "reach_accepted" -> table().acceptRiichi(integer(event.get("actor")));
+      case "hora", "ryukyoku" -> log.info("RiichiLab round result: {}", type);
+      default -> log.debug("Ignoring an unknown RiichiLab event");
     }
   }
 
@@ -490,17 +554,20 @@ public final class RiichiSession {
       throw new IllegalArgumentException(
           "RiichiLab plays " + hands.size() + " seats, not " + variant.seats());
     }
-    int wind = Face.parse(event.get("bakaze").getAsString()).kind() - Tiles.TON;
-    int round = wind * variant.seats() + event.get("kyoku").getAsInt() - 1;
+    int wind = parseFace(event.get("bakaze").getAsString()).kind() - Tiles.TON;
+    int round = wind * variant.seats() + integer(event.get("kyoku")) - 1;
     RoundStart start =
         new RoundStart(
-            variant, round, event.get("honba").getAsInt(), event.get("kyotaku").getAsInt(), scores);
-    if (event.get("oya").getAsInt() != variant.dealer(round)) {
-      throw new IllegalArgumentException(
-          "RiichiLab names dealer " + event.get("oya") + " in round " + round);
+            variant, round, integer(event.get("honba")), integer(event.get("kyotaku")), scores);
+    int dealer = integer(event.get("oya"));
+    if (dealer != variant.dealer(round)) {
+      throw new IllegalArgumentException("RiichiLab names dealer " + dealer + " in round " + round);
     }
     if (live == null) {
       live = new LiveTable(variant, seat, decider);
+    }
+    if (!hands.get(seat).isJsonArray()) {
+      throw new IllegalArgumentException("Invalid RiichiLab starting hand");
     }
     List<Face> faces = faces(hands.get(seat).getAsJsonArray());
     int[] hand = new int[faces.size()];
@@ -509,44 +576,31 @@ public final class RiichiSession {
       hand[index] = copy(faces.get(index), tile -> dealt[tile]);
       dealt[hand[index]] = true;
     }
-    live.startRound(
-        start, hand, representative(Face.parse(event.get("dora_marker").getAsString())));
-    riichiDiscard = LiveTable.NO_DECISION;
-    riichiAccepted = false;
+    live.startRound(start, hand, representative(parseFace(event.get("dora_marker").getAsString())));
+    pending = null;
     log.info("RiichiLab {} starts with this player at seat {}", start, seat);
   }
 
   private void call(JsonObject event, Meld.Type type) {
-    int actor = event.get("actor").getAsInt();
+    int actor = integer(event.get("actor"));
     Meld meld =
         Meld.call(
             type,
-            Meld.RelativeSource.of(actor, event.get("target").getAsInt(), variant.seats()),
-            Face.parse(event.get("pai").getAsString()),
+            Meld.RelativeSource.of(actor, integer(event.get("target")), variant.seats()),
+            parseFace(event.get("pai").getAsString()),
             faces(event.getAsJsonArray("consumed")));
     table().call(actor, meld.id());
   }
 
   private void acknowledge(JsonObject message) {
-    long id = message.get("request_id").getAsLong();
+    long id = number(message.get("request_id"), BigDecimal::longValueExact);
     Receipt receipt = Receipt.parse(message.get("status").getAsString());
-    log.info("RiichiLab receipt: {}", message);
-    switch (receipt) {
-      case REJECTED, UNPARSEABLE -> {
-        riichiDiscard = LiveTable.NO_DECISION;
-        throw new IllegalArgumentException(
-            "RiichiLab " + receipt + " request " + id + ": " + message.get("reason"));
-      }
-      case ACCEPTED -> {
-        if (id == requestId && submitted != LiveTable.NO_DECISION && riichiDiscard == submitted) {
-          riichiAccepted = true;
-        }
-      }
-      case DEFAULTED -> {
-        riichiDiscard = LiveTable.NO_DECISION;
-        log.warn("RiichiLab answers request {} by default", id);
-      }
-      case STALE -> riichiDiscard = LiveTable.NO_DECISION;
+    log.info("RiichiLab receipt: request={} status={}", id, receipt);
+    if (receipt == Receipt.REJECTED || receipt == Receipt.UNPARSEABLE) {
+      throw new IllegalArgumentException("RiichiLab " + receipt + " request " + id);
+    }
+    if (pending != null && pending.requestId() == id) {
+      pending = receipt == Receipt.ACCEPTED ? pending.accept() : null;
     }
   }
 
@@ -614,10 +668,18 @@ public final class RiichiSession {
     return true;
   }
 
+  private static Face parseFace(String name) {
+    try {
+      return Face.parse(name);
+    } catch (IllegalArgumentException failure) {
+      throw new IllegalArgumentException("Unknown RiichiLab tile");
+    }
+  }
+
   private static List<Face> faces(JsonArray names) {
     List<Face> faces = new ArrayList<>();
     for (JsonElement name : names) {
-      faces.add(Face.parse(name.getAsString()));
+      faces.add(parseFace(name.getAsString()));
     }
     return faces;
   }
@@ -625,9 +687,28 @@ public final class RiichiSession {
   private static int[] integers(JsonArray values) {
     int[] integers = new int[values.size()];
     for (int index = 0; index < integers.length; index++) {
-      integers[index] = values.get(index).getAsInt();
+      integers[index] = integer(values.get(index));
     }
     return integers;
+  }
+
+  private static int integer(JsonElement value) {
+    return number(value, BigDecimal::intValueExact);
+  }
+
+  /**
+   * 必須の数を読む。項目が無いとき、数でないとき、read で読めないとき（整数で読む値の端数や桁あふれ）は、値を載せずに
+   * IllegalArgumentException を投げる。
+   */
+  private static <T> T number(JsonElement value, Function<BigDecimal, T> read) {
+    if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
+      try {
+        return read.apply(value.getAsBigDecimal());
+      } catch (ArithmeticException | NumberFormatException unreadable) {
+        // 項目が無いときと同じエラーにする。
+      }
+    }
+    throw new IllegalArgumentException(INVALID_FIELD);
   }
 
   private static boolean expired(long receivedNanos, long deadlineMillis) {

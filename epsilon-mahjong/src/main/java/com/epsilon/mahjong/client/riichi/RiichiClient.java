@@ -6,11 +6,8 @@ import com.epsilon.mahjong.client.WebSocketTransport;
 import com.epsilon.mahjong.rules.Variant;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.WebSocketHandshakeException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
@@ -26,7 +23,8 @@ import org.slf4j.LoggerFactory;
  *
  * <p>接続が切れたら、待ってからつなぎ直す。待ち時間は 1 秒から倍にしていき、上限は 30 秒。続けて 12 回切れたら止める。つなぎ直しても
  * 直らない拒否や、プロトコルのエラーでも止める。エラーメッセージに出たトークンは伏せる。サーバのメッセージが 30 秒届かないたびに
- * Ping を送り、次の 30 秒のうちに何も届かなければ、接続が切れたものとして扱う。
+ * Ping を送り、次の 30 秒のうちに何も届かなければ、接続が切れたものとして扱う。席が決まった後は、Ping に応えがあっても、メッセージが
+ * 5 分届かなければ切れたものとして扱う。
  */
 public final class RiichiClient {
 
@@ -43,6 +41,12 @@ public final class RiichiClient {
 
   /** サーバのメッセージがこの時間届かないたびに、Ping を送って接続が生きているかを確かめる。 */
   private static final Duration PING_INTERVAL = Duration.ofSeconds(30);
+
+  /**
+   * 席が決まった後に、次のメッセージ（検証の結果も含む）を待つ時間の上限。自分の番が来るまで何も届かないので、他家の全員が
+   * 持ち時間（1 手に 20 秒ほど）を使い切る 1 巡より十分長くとる。
+   */
+  private static final Duration GAME_TIMEOUT = Duration.ofMinutes(5);
 
   /** 待ち時間を倍にする回数の上限（1 秒 × 2^5 = 32 秒で 30 秒を超える）。 */
   private static final int MAX_DOUBLINGS = 5;
@@ -67,7 +71,7 @@ public final class RiichiClient {
   /** 接続を作る。テストでは偽の接続を返す。 */
   @FunctionalInterface
   interface Connector {
-    Transport connect(URI uri, Map<String, String> headers)
+    Transport.Timed connect(URI uri, Map<String, String> headers)
         throws IOException, InterruptedException;
   }
 
@@ -82,10 +86,6 @@ public final class RiichiClient {
 
     TerminalFailure(String message) {
       super(message);
-    }
-
-    TerminalFailure(String message, Throwable cause) {
-      super(message, cause);
     }
   }
 
@@ -180,7 +180,8 @@ public final class RiichiClient {
         }
         failures++;
         if (failures >= MAX_FAILURES) {
-          throw new IOException("RiichiLab connection failure limit reached", lost);
+          throw new IOException(
+              "RiichiLab connection failure limit reached: " + redact(lost.toString()));
         }
         long delay =
             Math.min(MAX_DELAY_MILLIS, FIRST_DELAY_MILLIS << Math.min(failures - 1, MAX_DOUBLINGS));
@@ -220,62 +221,55 @@ public final class RiichiClient {
       throw new InterruptedException("RiichiLab play interrupted");
     }
     log.info("RiichiLab connects to {}", uri);
-    try (Transport transport = connector.connect(uri, headers)) {
+    try (Transport.Timed transport = connector.connect(uri, headers)) {
       while (!session.ended()) {
-        Transport.Frame frame = transport.read();
-        rejectError(frame.text(), session);
+        Transport.Frame frame = session.started() ? transport.read(GAME_TIMEOUT) : transport.read();
+        JsonObject message;
         String reply;
         try {
-          reply = session.handle(frame.text(), frame.receivedNanos());
+          message = RiichiSession.parse(frame.text());
+          rejectError(message, session);
+          reply = session.handle(message, frame.receivedNanos());
         } catch (IllegalArgumentException | IllegalStateException failure) {
-          throw new TerminalFailure("RiichiLab game protocol error", failure);
+          throw new TerminalFailure("RiichiLab game protocol error: " + redact(failure.toString()));
         }
         if (reply != null) {
           transport.send(reply);
-          log.info("RiichiLab action sent: {}", reply);
+          log.info("RiichiLab action sent for request {}", message.get("request_id").getAsLong());
         }
       }
-    } catch (IOException failure) {
-      throw classified(failure, session);
+      if (session.interrupted()) {
+        throw new IOException("RiichiLab ended a game without a seat or complete final scores");
+      }
+    } catch (WebSocketTransport.HandshakeFailure failure) {
+      int status = failure.status();
+      if (!session.started() && UNAUTHORIZED.contains(status)) {
+        throw new Rejection("HTTP " + status);
+      }
+      if (status >= CLIENT_ERRORS && status < SERVER_ERRORS && !RETRYABLE.contains(status)) {
+        throw new TerminalFailure("RiichiLab connection rejected: HTTP " + status);
+      }
+      throw failure;
     }
   }
 
   /** サーバのメッセージがエラーなら止める。対局の前の認証の拒否なら Rejection を、ほかは TerminalFailure を投げる。 */
-  private void rejectError(String text, RiichiSession session) throws TerminalFailure {
-    JsonElement error;
-    try {
-      JsonObject message = JsonParser.parseString(text).getAsJsonObject();
-      error = message.get("error");
-    } catch (JsonParseException | IllegalStateException failure) {
-      throw new TerminalFailure("RiichiLab received a frame that is not a JSON object", failure);
-    }
+  private void rejectError(JsonObject message, RiichiSession session) throws TerminalFailure {
+    JsonElement error = message.get("error");
     if (error == null) {
       return;
     }
-    String reason = redact(error.getAsString());
+    if (!error.isJsonPrimitive()) {
+      throw new TerminalFailure("Invalid RiichiLab error message");
+    }
+    String reason = error.getAsString();
     if (!session.started() && reason.startsWith(TOKEN_REJECTED)) {
-      throw new Rejection(reason);
+      throw new Rejection(redact(reason));
     }
-    throw new TerminalFailure(reason);
+    throw new TerminalFailure(redact(reason));
   }
 
-  /** WebSocket のハンドシェイクの拒否（HTTP 4xx）を、認証の拒否か、つなぎ直しても直らない拒否に分ける。ほかの失敗はそのまま返す。 */
-  private static IOException classified(IOException failure, RiichiSession session) {
-    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause instanceof WebSocketHandshakeException handshake) {
-        int status = handshake.getResponse().statusCode();
-        if (!session.started() && UNAUTHORIZED.contains(status)) {
-          return new Rejection("HTTP " + status);
-        }
-        if (status >= CLIENT_ERRORS && status < SERVER_ERRORS && !RETRYABLE.contains(status)) {
-          return new TerminalFailure("RiichiLab connection rejected: HTTP " + status);
-        }
-        return failure;
-      }
-    }
-    return failure;
-  }
-
+  /** 外から受け取った文はここでトークンを伏せてから使い、元の例外は原因にも残さない。 */
   private String redact(String message) {
     return token.isEmpty() ? message : message.replace(token, "<redacted>");
   }
